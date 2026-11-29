@@ -4,11 +4,19 @@
         return !gpuAvailable_ && !glWorker_.ready() && lastContentPaintCompletedMs_ != 0.0;
     }
 
-    double queuedSoftwarePaintDeadline(double nowMs, double interval) const {
-        const double deadline = lastContentPaintCompletedMs_ + interval;
-        if (lastContentPaintDurationMs_ < postedCallbackBudget_.count() || nowMs >= deadline ||
-            HIWORD(GetQueueStatus(QS_INPUT | QS_POSTMESSAGE)) == 0) return 0.0;
-        return deadline;
+    double queuedSoftwarePaintDeadline(double nowMs, double interval) {
+        if (lastContentPaintDurationMs_ < postedCallbackBudget_.count() ||
+            HIWORD(GetQueueStatus(QS_INPUT | QS_POSTMESSAGE)) == 0) {
+            queuedSoftwarePaintYieldUntilMs_ = 0.0;
+            return 0.0;
+        }
+        // Start one bounded input turn when drawing first contends with a
+        // queue. A frame timer may already have outlived the previous paint's
+        // deadline; using that old deadline would paint before a queued release.
+        // Do not extend this deadline on each callback: sustained work must paint.
+        if (queuedSoftwarePaintYieldUntilMs_ == 0.0)
+            queuedSoftwarePaintYieldUntilMs_ = nowMs + interval;
+        return nowMs < queuedSoftwarePaintYieldUntilMs_ ? queuedSoftwarePaintYieldUntilMs_ : 0.0;
     }
 
     bool postedPaintDue(bool timeBudgetExhausted) {

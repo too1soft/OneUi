@@ -54,7 +54,7 @@ def main():
                 return result.stdout.strip()
 
             sdk = Path(run('Fetch public UI SDK', cli, 'sdk', 'fetch', '--url', 'https://oneui.too1.net',
-                           '--version', args.sdk_version, '--target', target, '--linkage', 'shared',
+                           '--version', args.sdk_version, '--update', '--target', target, '--linkage', 'shared',
                            '--cache', cache, '--lock', project / 'oneui.lock.json'))
             if not sdk.resolve().is_relative_to(cache.resolve()):
                 raise RuntimeError('CLI returned an unexpected SDK cache path')

@@ -90,6 +90,7 @@
         const double nowMs = currentTimeMs();
         lastContentPaintCompletedMs_ = nowMs;
         lastContentPaintDurationMs_ = elapsedMs;
+        queuedSoftwarePaintYieldUntilMs_ = 0.0;
         if (interactiveResizeActive_ && interactiveSizeChanged_) lastLiveResizePaintMs_ = nowMs;
         double frameIntervalMs = 0.0;
         if (internal::scrollTraceEnabled()) {
