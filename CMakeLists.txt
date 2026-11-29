@@ -15,6 +15,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(MSVC)
     add_compile_options(/utf-8)
+    # Localized MSVC output can be misdecoded during CMake's compiler probe.
+    # A wrong prefix silently loses all Ninja header dependencies.
+    if(DEFINED ONEUI_MSVC_INCLUDE_PREFIX)
+        set(CMAKE_CL_SHOWINCLUDES_PREFIX "${ONEUI_MSVC_INCLUDE_PREFIX} ")
+    endif()
 endif()
 
 include(CTest)

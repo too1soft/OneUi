@@ -223,7 +223,7 @@ void Runtime::install(const std::shared_ptr<Instance> &instance, uint32_t owner,
         overrideProperty(r[1]);
         Binding binding{r, context.at(r[3] & 0xffff), BIND};
         const auto& contract = image.components[image.records[NODE][componentRoot(image, owner)][1]];
-        if (!(instance->ONEUI_COMPONENT_IS(element.component, Text) && contract.property(r[1]).name == "spans"))
+        if (!(ONEUI_COMPONENT_IS(instance->element.component, Text) && contract.property(r[1]).name == "spans"))
             apply(instance, binding);
         instance->bindings.push_back(std::move(binding));
     }

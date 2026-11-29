@@ -3,6 +3,7 @@
 Reuses the exact existing Ninja compiler command and replaces that single
 archive member. No widget/Skia dependency rebuild or extra SDK copy is made.
 """
+import argparse
 import hashlib
 import json
 import os
@@ -18,7 +19,10 @@ relative = 'CMakeFiles/oneui_android_application_host.dir/src/platform/android/'
 source = root / 'src/platform/android/application_text_android.cpp'
 header = root / 'include/oneui/mobile/widget_snapshot.h'
 
-for abi in ('arm64-v8a', 'x86_64'):
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--abi', action='append', choices=('arm64-v8a', 'x86_64'))
+abis = list(dict.fromkeys(parser.parse_args().abi or ('arm64-v8a', 'x86_64')))
+for abi in abis:
     build = root / 'out/mobile-current' / ('android-' + abi)
     sdk = root / 'out/mobile-current/widget-sdk' / abi
     archive = sdk / 'lib/liboneui_android_application.a'
@@ -28,8 +32,15 @@ for abi in ('arm64-v8a', 'x86_64'):
     matches = [line for line in command.splitlines() if ' -c ' in line and str(source.as_posix()) in line]
     if len(matches) != 1 or 'clang++.exe' not in matches[0] or '&&' in matches[0]:
         raise RuntimeError('Expected one direct, existing native compiler invocation')
+    # Keep all other declarations paired with this SDK's archive. Updating
+    # one inspection member must not import unrelated source-header ABI drift.
+    source_include = '-I' + (root / 'include').as_posix()
+    if source_include not in matches[0]:
+        raise RuntimeError('Expected the existing OneUI include directory')
+    command = matches[0].replace(source_include, '-I' + (sdk / 'include').as_posix())
+    shutil.copy2(header, sdk / 'include/oneui/mobile/widget_snapshot.h')
     # Windows CreateProcess parses the original Ninja command; no shell runs.
-    subprocess.run(matches[0], cwd=build, shell=False, check=True)
+    subprocess.run(command, cwd=build, shell=False, check=True)
     members_before = subprocess.check_output([str(archiver), 't', str(archive)], text=True).splitlines()
     if members_before.count(member) != 1:
         raise RuntimeError('Expected exactly one JNI inspection archive member')
@@ -47,4 +58,4 @@ for abi in ('arm64-v8a', 'x86_64'):
         'recompiled_members': [member], 'dependencies_rebuilt': False,
     }
     receipt.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
-print(json.dumps({'status': 'pass', 'abis': ['arm64-v8a', 'x86_64'], 'members_per_abi': 1}))
+print(json.dumps({'status': 'pass', 'abis': abis, 'members_per_abi': 1}))

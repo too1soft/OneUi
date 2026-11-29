@@ -1,9 +1,22 @@
 #include "touch_scroll.h"
+#include "oneui/layout/overlay_host.h"
+#include <algorithm>
 #include <cmath>
 namespace oneui::mobile {
 namespace {
 std::shared_ptr<ScrollView> findScroll(const std::shared_ptr<Widget> &widget, Point point) {
     if (!widget || !widget->visible() || widget->disabled() || !widget->hitTest(point)) return {};
+    if(auto host=std::dynamic_pointer_cast<OverlayHost>(widget)){
+        std::vector<const OverlayEntry*> order;
+        for(auto i=host->overlays().rbegin();i!=host->overlays().rend();++i)
+            if(i->child&&i->child->visible()&&!i->child->disabled())order.push_back(&*i);
+        std::stable_sort(order.begin(),order.end(),[](const auto *a,const auto *b){return a->layer>b->layer;});
+        for(const auto *entry:order){
+            if(entry->child->hitTest(point))return findScroll(entry->child,point);
+            if(entry->blocksOutsidePointer)return {};
+        }
+        return findScroll(host->content(),point);
+    }
     if (auto view = std::dynamic_pointer_cast<View>(widget)) {
         for (auto i = view->children().rbegin(); i != view->children().rend(); ++i)
             if (auto scroll = findScroll(*i, point)) return scroll;

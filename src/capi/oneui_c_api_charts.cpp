@@ -4,6 +4,7 @@
 #include "oneui/controls/slider.h"
 #include "oneui/controls/sparkline.h"
 #include "oneui/controls/time_series_chart.h"
+#include "oneui/mobile/puzzle_slider.h"
 #include <algorithm>
 #include <cmath>
 #include <climits>
@@ -20,6 +21,26 @@ using namespace oneui::capi;
 
 OneUiWidget* oneui_slider_create() {
     return wrap(std::make_shared<oneui::Slider>());
+}
+
+OneUiWidget* oneui_puzzle_slider_create(int dark) {
+    return wrap(std::make_shared<oneui::mobile::PuzzleSlider>(oneui::mobile::controlPalette(dark != 0)));
+}
+int oneui_puzzle_slider_set_challenge_utf8(OneUiWidget* slider, OneUiUtf8String background,
+    OneUiUtf8String piece, int width, int height, int side, int y, float displayWidth) {
+    auto* native = asWidget<oneui::mobile::PuzzleSlider>(slider);
+    if (!native || !background.data || !piece.data || background.length > 2 * 1024 * 1024 ||
+        piece.length > 512 * 1024 || !std::isfinite(displayWidth) || displayWidth < 64 || displayWidth > 1024) return 0;
+    if (!native->setChallenge(std::string(background.data, background.length), std::string(piece.data, piece.length),
+                              width, height, side, y)) return 0;
+    native->setDisplayWidth(displayWidth);
+    return 1;
+}
+void oneui_puzzle_slider_set_on_released(OneUiWidget* slider, OneUiIntCallback callback, void* userData) {
+    if (auto* native = asWidget<oneui::mobile::PuzzleSlider>(slider)) {
+        native->setOnReleased(callback ? std::function<void(int)>([callback, userData](int x) { callback(x, userData); })
+                                      : std::function<void(int)>{});
+    }
 }
 
 void oneui_slider_set_range(OneUiWidget* slider, double minimum, double maximum) {

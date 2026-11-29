@@ -6,6 +6,25 @@
 #include <vector>
 using namespace oneui::mobile;
 
+static void ownedFramesKeepStorageAndLifetime() {
+    FrameMailbox frames;
+    auto pixels = std::make_shared<std::vector<uint8_t>>(16, 42);
+    auto *storage = pixels->data();
+    std::weak_ptr<std::vector<uint8_t>> lifetime = pixels;
+    assert(frames.submitOwned(std::move(pixels), 2, 2, 8));
+    assert(!pixels && !lifetime.expired());
+    auto frame = frames.take();
+    assert(frame.pixels->data() == storage && frame.sequence == 1);
+    frames.clear();
+    assert(!lifetime.expired() && frame.pixels->at(0) == 42);
+    frame = {};
+    assert(lifetime.expired());
+    assert(!frames.submitOwned({}, 2, 2, 8));
+    assert(!frames.submitOwned(std::make_shared<std::vector<uint8_t>>(15), 2, 2, 8));
+    assert(!frames.submitOwned(std::make_shared<std::vector<uint8_t>>(16), 2, 2, 7));
+    assert(frames.sequence() == 1);
+}
+
 static void zoomedClickTargetsTheDrawnPixel() {
     RemoteViewport viewport;
     std::vector<RemoteMouseAction> events;
@@ -86,7 +105,47 @@ static void trackpadScrollsWhileZoomed() {
     assert(events.empty() && std::abs(viewport.zoom() - 1.4f) < .01f);
 }
 
+static void portraitFrameBuffers(){
+    assert(validFrameDimensions(2160,3840)&&validFrameDimensions(7680,4320)&&validFrameDimensions(4320,7680));
+    assert(!validFrameDimensions(8192,8192)&&!validFrameDimensions(0,1080));
+    const int width=2160,height=3840;
+    std::vector<uint8_t> rgba(size_t(width)*height*4,47);
+    FrameMailbox frames;
+    assert(frames.submit(rgba.data(),rgba.size(),width,height,width*4));
+    auto frame=frames.take();
+    assert(frame.width==width&&frame.height==height&&frame.pixels->size()==rgba.size()&&frame.pixels->back()==47);
+    rgba.clear();rgba.shrink_to_fit();frame={};
+    std::vector<uint8_t> nv12(size_t(width)*height*3/2,128);
+    assert(frames.submitNv12(nv12.data(),nv12.size(),width,height,width));
+    frame=frames.take();assert(frame.width==width&&frame.height==height&&frame.pixels->back()==255);
+}
+static void queuedStateCannotDiscardNewerPixels() {
+    FrameMailbox frames;
+    const uint8_t oldPixel[4] = {1, 2, 3, 255};
+    const uint8_t newPixel[4] = {4, 5, 6, 255};
+    assert(frames.submit(oldPixel, 4, 1, 1, 4));
+    const auto waitingStateCutoff = frames.sequence();
+    assert(frames.submit(newPixel, 4, 1, 1, 4));
+    // Reproduce the delivery order: pixels arrive before an older state callback.
+    frames.clearThrough(waitingStateCutoff);
+    const auto received = frames.take();
+    assert(received.pixels && received.sequence > waitingStateCutoff && received.pixels->at(0) == 4);
+    assert(frames.sequence() == received.sequence);
+    assert(frames.submit(oldPixel, 4, 1, 1, 4));
+    frames.clearThrough(frames.sequence());
+    assert(!frames.take().pixels);
+    // Sequence remains monotonic across take/clear, including empty lifecycle callbacks.
+    const auto retryCutoff = frames.sequence();
+    frames.clear();
+    assert(frames.submit(newPixel, 4, 1, 1, 4));
+    frames.clearThrough(retryCutoff);
+    assert(frames.take().pixels);
+}
+
 int main() {
+    ownedFramesKeepStorageAndLifetime();
+    queuedStateCannotDiscardNewerPixels();
+    portraitFrameBuffers();
     zoomedClickTargetsTheDrawnPixel();
     trackpadScrollsWhileZoomed();
     std::vector<RemoteMouseAction> events;
