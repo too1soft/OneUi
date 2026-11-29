@@ -82,6 +82,9 @@ public final class EditorSurface extends SurfaceView {
         manager = (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
         selection = new EditorSelection(this);
         setFocusable(true); setFocusableInTouchMode(true);
+        // OneUI paints focus inside the GPU surface. Android's fallback
+        // highlight would tint the entire canvas after keyboard navigation.
+        if (android.os.Build.VERSION.SDK_INT >= 26) setDefaultFocusHighlightEnabled(false);
         // Stylus handwriting/geometry is not exposed by this adapter yet.
         if (android.os.Build.VERSION.SDK_INT >= 33) setAutoHandwritingEnabled(false);
     }
@@ -120,10 +123,9 @@ public final class EditorSurface extends SurfaceView {
                 // connection without changing the native editor's session.
                 // Rebind on an explicit tap before showing the keyboard.
                 manager.restartInput(this);
+                manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
                 if (android.os.Build.VERSION.SDK_INT >= 30 && getWindowInsetsController() != null) {
                     getWindowInsetsController().show(android.view.WindowInsets.Type.ime());
-                } else {
-                    manager.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
                 }
             });
         }
