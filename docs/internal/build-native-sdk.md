@@ -134,18 +134,12 @@ python3 -B plugins/uuid/package.py --build <独立UUID构建目录> --prefix <UU
 
 Status 0.1.1 要求 UI SDK ABI 47；历史 Status 0.1.0 的 ABI 46 产物保持不可变。使用已校验、解压的**动态 SDK**，而不是源码构建树。以下从本次选定的干净 Git 来源执行，Windows 在匹配 MSVC 开发者环境中运行：
 
-```sh
-cmake -S plugins/status -B out/plugins-current/status-release/build -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
-  -DOneUI_DIR=<动态SDK绝对目录>/cmake \
-  -DCMAKE_INSTALL_PREFIX=<当前仓库绝对目录>/out/plugins-current/status-release/prefix
+```powershell
+cmake -S plugins/status -B out/plugins-current/status-release/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DOneUI_DIR=<动态SDK绝对目录>/cmake" "-DCMAKE_INSTALL_PREFIX=<当前仓库绝对目录>/out/plugins-current/status-release/prefix"
 cmake --build out/plugins-current/status-release/build --parallel 4
 cmake --install out/plugins-current/status-release/build
-python -B scripts/package-plugins.py --build out/plugins-current/status-release/build \
-  --prefix out/plugins-current/status-release/prefix --target windows-modern-x86_64 \
-  --linkage shared --package oneui.status --output dist/oneui-plugins/0.1.1
-python -B scripts/test-component-sdk.py --sdk <动态SDK绝对目录> \
-  --plugin out/plugins-current/status-release/prefix
+python -B scripts/package-plugins.py --build out/plugins-current/status-release/build --prefix out/plugins-current/status-release/prefix --target windows-modern-x86_64 --linkage shared --package oneui.status --output dist/oneui-plugins/0.1.1
+python -B scripts/test-component-sdk.py --sdk "<动态SDK绝对目录>" --plugin out/plugins-current/status-release/prefix
 ```
 
 Mac 使用目标 `macos-native-arm64`，配置时增加 `-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0`，去掉 MSVC 参数。这个工程只编译组件包。`test-component-sdk.py` 默认会清理临时消费者，因此不能把它清理掉的 plugin-build 当成正式打包输入；上面的 status-release 是单独、固定的组件发行目录。
@@ -154,7 +148,7 @@ Mac 使用目标 `macos-native-arm64`，配置时增加 `-DCMAKE_OSX_DEPLOYMENT_
 
 公网实跑入口（两端在各自原生主机执行；不会重编框架）：
 
-```sh
+```text
 python -B scripts/test-status-public.py --cli <正式CLI绝对路径> \\
   --work out/plugins-current/status-public-current
 ```
