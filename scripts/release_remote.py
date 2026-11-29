@@ -78,7 +78,8 @@ def check_mount(config, root):
 
 def health(config, expected):
     last = None
-    for _ in range(20):
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
         try:
             with urllib.request.urlopen(config['healthUrl'], timeout=3) as response:
                 value = json.load(response)

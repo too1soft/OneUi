@@ -63,7 +63,7 @@ def main():
     if work.exists():
         assert work.resolve().is_relative_to(root / 'out/plugins-current')
         shutil.rmtree(work)
-    work.mkdir()
+    work.mkdir(parents=True)
     build = args.build.resolve()
     env = os.environ.copy()
     if os.name == 'nt':

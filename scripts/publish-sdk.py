@@ -14,7 +14,8 @@ from release_ssh import connect, python
 
 def remote(client, config, action, **fields):
     source = Path(__file__).with_name('release_remote.py').read_text(encoding='utf-8')
-    return json.loads(python(client, source, dict(config=config, action=action, **fields)))
+    return json.loads(python(client, source, dict(config=config, action=action, **fields),
+                             timeout=420 if action in ('commit', 'rollback') else 120))
 
 
 class SameOrigin(urllib.request.HTTPRedirectHandler):

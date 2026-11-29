@@ -1,5 +1,7 @@
 """Release transaction regressions; no SSH, builds, containers or real downloads."""
 import hashlib
+import io
+import itertools
 import importlib.util
 import json
 from pathlib import Path
@@ -110,6 +112,26 @@ class Transactions(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Another deployment'):
             remote.rollback({}, self.root, self.state, 'a-different-transaction-hash')
         self.assertEqual((self.root / 'releases.json').read_bytes(), self.new_bytes)
+
+
+class Health(unittest.TestCase):
+    def test_waits_for_complete_catalog_verification_after_restart(self):
+        catalog = {'schemaVersion': 1, 'releases': []}
+        responses = [ConnectionResetError()] * 25 + [
+            io.BytesIO(b'{"status":"ok"}'),
+            io.BytesIO(json.dumps(catalog).encode())]
+        with patch.object(remote.urllib.request, 'urlopen', side_effect=responses), \
+             patch.object(remote.time, 'sleep'), \
+             patch.object(remote.time, 'monotonic', side_effect=itertools.count()):
+            self.assertEqual(remote.health({'healthUrl': 'http://127.0.0.1:23187/healthz'}, catalog),
+                             {'status': 'ok'})
+
+    def test_health_wait_has_a_deadline(self):
+        with patch.object(remote.urllib.request, 'urlopen', side_effect=ConnectionResetError()), \
+             patch.object(remote.time, 'sleep'), \
+             patch.object(remote.time, 'monotonic', side_effect=[0, 0, 121]):
+            with self.assertRaisesRegex(RuntimeError, 'ConnectionResetError'):
+                remote.health({'healthUrl': 'http://127.0.0.1:23187/healthz'}, {})
 
 
 class Payload(unittest.TestCase):
