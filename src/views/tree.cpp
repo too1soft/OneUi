@@ -118,7 +118,7 @@ std::shared_ptr<Instance> Runtime::build(uint32_t node, const Scopes &context, c
         repeat(result);
         return result;
     }
-    if (image.components[n[1]].ONEUI_COMPONENT_IS(name, VirtualTemplateList)) return buildVirtual(node, context);
+    if (ONEUI_COMPONENT_IS(image.components[n[1]].name, VirtualTemplateList)) return buildVirtual(node, context);
     std::vector<ui::Element> children;
     children.reserve(n[4]);
     result->children.reserve(n[4]);
