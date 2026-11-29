@@ -174,9 +174,13 @@ class Verification:
         self.report['rustConsumers'] = json.loads((self.root / 'rust-sdk-consumers.json').read_text())
         # Python's ZIP extractor omits Unix execute bits; restore only the safe
         # executable/file modes the CLI extractor also preserves.
-        extracted = self.root / 'shared-sdk'
+        extracted = self.root / 'shared-sdk' / self.payload['version']
+        shared = next(a for a in self.report['sdkArtifacts'] if a['linkage'] == 'shared')
+        if extracted.is_symlink():
+            raise RuntimeError('Unexpected linked SDK fixture')
+        if extracted.exists() and hashlib.sha256((extracted / 'sdk-manifest.json').read_bytes()).hexdigest() != shared['manifestSha256']:
+            raise RuntimeError('Stale extracted SDK fixture; retain evidence and clean it before reuse')
         if not extracted.exists():
-            shared = next(a for a in self.report['sdkArtifacts'] if a['linkage'] == 'shared')
             with zipfile.ZipFile(packages / shared['file']) as archive:
                 for entry in archive.infolist():
                     relative = Path(entry.filename)
