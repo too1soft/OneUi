@@ -149,6 +149,20 @@ if ($LASTEXITCODE -ne 0) { throw 'Publication failed; inspect receipt and rollba
 
 `--site-only` 保留**整个核心 SDK 目录**；此时 `--sdk`、`--published-at` 仍是必填参数，但不用于准备核心 SDK，因此无需为了发布文档重新构建或下载 SDK。若要同时发布新核心 SDK，去掉该标记；当前 portal 构造器固定核心目标 `windows-modern-x86_64`，不要据此发布其他目标。
 
+核心 SDK 与 CLI 版本不相同时分两步发布。例如 SDK preview.5（Windows x64 + Mac arm64）、CLI preview.7：先在同一正式包目录收齐四个 ZIP 和两个 `artifacts-<target>.json`，验证共同来源及所有消费者，再执行：
+
+```powershell
+python -X utf8 -B scripts/portal-ops.py --config $config @auth publish-sdk -- `
+  --packages D:/oneui-sdk/dist --version 0.1.0-preview.5 `
+  --targets windows-modern-x86_64 macos-native-arm64 `
+  --report D:/oneui-sdk/release-current/sdk-publication.json
+# 计划与消费者通过后，在 portal-ops 公共参数处加 --apply 执行。
+# 再按上文 --site-only 发布 CLI preview.7、官网与新增插件，保留完整 SDK 目录。
+```
+
+两次事务分别留回执。若第二步失败，先检查它的自动回滚结果；第一步成功发布的 SDK 仍然有效。不要用 CLI 版本去选择不同版本的 SDK ZIP，也不要把 UI ABI 47 的组件包覆盖到历史 ABI 46 的包版本。
+
+
 实际发布器：只读核对现场与 stamp → 持发布锁 → 上传缺少的文件 → 全量哈希、历史和目录预检 → 用候选程序 `--check` → 保存前次程序/三清单/校验清单 → 原子切换 → 仅重启 `oneui` → 核对实际加载清单 → 公网核对三个 API、页面、每个输入文件完整 SHA256。失败会尝试恢复；必须检查返回结果，不能把“已上传”当成成功。
 
 发布后独立检查：

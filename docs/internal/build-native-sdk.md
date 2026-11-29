@@ -85,10 +85,14 @@ Linux 同样原生构建，改用对应固定依赖路径并去掉 macOS 部署�
 ```powershell
 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 oneui-mac 'sw_vers; uname -m'
 $sourceCommit = (git rev-parse HEAD).Trim()  # 先推送指定提交
-python -X utf8 -B scripts/verify-plugins-macos.py --source-commit $sourceCommit --jobs 4
+# 先完成原生回归，再冻结新版本；--native-only 不生成正式包。
+python -X utf8 -B scripts/verify-plugins-macos.py --source-commit $sourceCommit --version $sdkVersion --native-only --jobs 4
+python -X utf8 -B scripts/verify-plugins-macos.py --source-commit $sourceCommit --version $sdkVersion --jobs 4
 ```
 
-该脚本复用远端 `~/.cache/oneui-release-review/plugins-current`，包含原生 SDK/组件/消费者；报告不能替代 Developer ID、公证或 Intel 验证。POSIX 核心包用 `package-versioned-sdk.py --platform macos|linux --build ... --source-commit ...`，须在原生宿主执行；`--licenses`、目标、工具链、最低系统和版本均为必填项。随后跑 `test-versioned-sdk.py`，需要 Rust 接入时增加 `test-versioned-rust-sdk.py`。
+该脚本复用远端 `~/.cache/oneui-release-review/plugins-current`，包含原生 SDK/组件/消费者；报告不能替代 Developer ID、公证或 Intel 验证。Windows/Mac 同一版本的 sourceCommit、sourceDirty、sourceTreeSha256 与 ABI 必须一致。sourceTreeSha256 由共用的 `sdk_provenance.py` 对 include/src/cmake 和固定构建脚本计算；仓库强制 LF。冻结后只有测试/手册变化时，可继续验证冻结的明确提交，不能把它标成后续提交的二进制。
+
+POSIX 核心包用 `package-versioned-sdk.py --platform macos|linux --build ... --source-commit ...`，须在原生宿主执行；`--licenses`、目标、工具链、最低系统和版本均为必填项。随后跑 `test-versioned-sdk.py`，需要 Rust 接入时增加 `test-versioned-rust-sdk.py`。
 
 ## 独立 Plugin SDK 与 UUID
 
