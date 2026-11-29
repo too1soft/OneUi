@@ -116,13 +116,16 @@ bool canCreateWeightsLazily(SkTypeface& face) {
 
 sk_sp<SkFontMgr> makeEmbeddedFontManager() { return embeddedProvider(); }
 
-bool registerFontFromMemory(const void* data, std::size_t size, const std::string& familyAlias) {
+namespace {
+bool registerFontFromMemoryImpl(const void* data, std::size_t size,
+                                const std::string& familyAlias, bool copyData) {
     if (!data || !size || familyAlias.empty()) return false;
     std::lock_guard<std::mutex> lock(embeddedFontMutex());
     for (const auto& font : registeredFonts())
         if (font.family == familyAlias && font.data->size() == size &&
             std::memcmp(font.data->data(), data, size) == 0) return true;
-    auto fontData = SkData::MakeWithCopy(data, size);
+    auto fontData = copyData ? SkData::MakeWithCopy(data, size)
+                             : SkData::MakeWithoutCopy(data, size);
     auto base = makeTypefaceFromData(fontData);
     if (!base) return false;
     const SkString alias(familyAlias.c_str());
@@ -146,6 +149,15 @@ bool registerFontFromMemory(const void* data, std::size_t size, const std::strin
     if (!registered) embeddedProvider()->append(std::move(base), alias);
     registeredFonts().push_back({familyAlias, std::move(fontData)});
     return true;
+}
+} // namespace
+
+bool registerFontFromMemory(const void* data, std::size_t size, const std::string& familyAlias) {
+    return registerFontFromMemoryImpl(data, size, familyAlias, true);
+}
+
+bool registerFontFromStaticMemory(const void* data, std::size_t size, const std::string& familyAlias) {
+    return registerFontFromMemoryImpl(data, size, familyAlias, false);
 }
 } // namespace oneui::rendering
 

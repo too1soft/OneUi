@@ -56,8 +56,8 @@ def package(source, prefix, recipe, package_id, target, linkage, output):
                     'lib/oneui_vpn_plugin.lib' if windows else 'lib/liboneui_vpn_plugin.a']
         files = selected_files(prefix, patterns)
     else:
-        if recipe.get('coreABI')!=46 or linkage!='shared':
-            raise ValueError('Status 0.1 requires shared OneUI ABI 46')
+        if recipe.get('coreABI')!=47 or linkage!='shared':
+            raise ValueError('Status 0.1.1 requires shared OneUI ABI 47')
         patterns=['include/oneui/plugins/status.h','lib/cmake/OneUIStatus/*',
                   'share/oneui/plugins/oneui.status/*','lib/oneui_status.lib' if windows else 'lib/liboneui_status.a']
         files=selected_files(prefix,patterns)
@@ -94,7 +94,7 @@ def package(source, prefix, recipe, package_id, target, linkage, output):
                 'systemDependencies': []}
     description = {'oneui.native-sdk': '无渲染依赖的插件运行时与原生 VPN SDK。',
                    'oneui.vpn': '通过插件服务接入 OneUI VPN 会话与原生宿主。',
-                   'oneui.status': '带进度显示、键盘激活和无障碍语义的状态组件，适用于 OneUI ABI 46。'}[package_id]
+                   'oneui.status': '带进度显示、键盘激活和无障碍语义的状态组件，适用于 OneUI ABI 47。'}[package_id]
     return {'manifest': manifest, 'description': description,
             'sourceCommit': recipe['sourceCommit'], 'artifacts': [artifact]}
 
