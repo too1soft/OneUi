@@ -422,8 +422,13 @@ void testSlowSoftwarePaintLetsQueuedInputRun(QueuedPaintSource source, const cha
                 });
             });
         }
-        return window.run() == 0 && posted && before >= 2 && repainted &&
+        const int exit = window.run();
+        const bool passed = exit == 0 && posted && before >= 2 && repainted &&
             surface->paintsAtRelease == before && (!timerSource || tickedBeforeRelease);
+        if (!passed) std::cerr << "queued paint: exit=" << exit << " posted=" << posted
+            << " before=" << before << " atRelease=" << surface->paintsAtRelease
+            << " repainted=" << repainted << " tickedBeforeRelease=" << tickedBeforeRelease << '\n';
+        return passed;
     });
 }
 
