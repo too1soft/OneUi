@@ -33,7 +33,7 @@ void Runtime::applyRichTableRows(Instance& instance,ListState& state,
     const bool prune=reread || (reset && std::any_of(state.applied.begin(),state.applied.end(),
                                                     [](const Delta& d){return d.kind==ONEUI_LIST_REMOVE;}));
     std::unordered_map<std::string,size_t> indices;
-    if(!stableScopes)
+    if(!stableScopes && !dirty.empty())
         for(size_t i=0;i<state.keys.size();++i)indices.emplace(state.keys[i],i);
     std::vector<std::pair<std::string,Cache::Row>> prepared;
     prepared.reserve(dirty.size());
@@ -118,11 +118,12 @@ void Runtime::applyRichTableRows(Instance& instance,ListState& state,
         updatedCells.insert(key);
         prepared.emplace_back(key,std::move(row));
     }
-    const bool projectFilter=filterChanged && !reset && updatedCells.empty();
+    const bool doReset=reset||visibilityChanged||filterChanged;
+    const bool projectFilter=doReset && !reread && updatedCells.empty() && prepared.empty() && !cache->rows.empty();
     auto commit=[cache,prepared=std::move(prepared),metadata=std::move(metadata),keys=state.keys,serial=state.serial,
                  updatedCells=std::move(updatedCells),filter=std::move(filter),source=&state,
                  projectFilter,
-                 reset=reset||visibilityChanged||filterChanged,prune,&instance]() mutable {
+                 reset=doReset,prune,&instance]() mutable {
         ONEUI_VIEW_TIME(Rows);
         struct Applying {Instance& node;bool old;Applying(Instance& n):node(n),old(n.applying){n.applying=true;}
             ~Applying(){node.applying=old;}} applying(instance);
@@ -153,22 +154,39 @@ void Runtime::applyRichTableRows(Instance& instance,ListState& state,
         const auto allKeys=prune ? keys : std::vector<std::string>{};
         std::vector<std::shared_ptr<const std::vector<TableCell>>> snapshots;
         std::vector<size_t> projection;
+        std::vector<std::string> visibleKeys;
+        cache->selected.clear();
         if(projectFilter) {
-            snapshots.reserve(keys.size());projection.reserve(keys.size());
-            for(size_t i=0;i<keys.size();++i) {
-                const auto& row=cache->rows.at(keys[i]);
-                snapshots.push_back(row.value);
-                if(row.visible && (!filter.active || filter.keys.count(keys[i])))projection.push_back(i);
-            }
-        }
-        keys.erase(std::remove_if(keys.begin(),keys.end(),
-            [&](const auto& key){return !cache->rows.at(key).visible || (filter.active && !filter.keys.count(key));}),keys.end());
-        if(reset) {
-            std::vector<std::vector<TableCell>> rows;rows.reserve(keys.size());
+            snapshots.reserve(keys.size());
+            projection.reserve(keys.size());
+            visibleKeys.reserve(keys.size());
             for(auto& [_,row]:cache->rows)row.nextIndex=-1;
             for(size_t i=0;i<keys.size();++i) {
-                auto& row=cache->rows.at(keys[i]);row.nextIndex=int(i);
-                if(!projectFilter)rows.push_back(*row.value);
+                auto& row=cache->rows.at(keys[i]);
+                snapshots.push_back(row.value);
+                if(row.visible && (!filter.active || filter.keys.count(keys[i]))) {
+                    const int nextIdx=int(visibleKeys.size());
+                    row.nextIndex=nextIdx;
+                    projection.push_back(i);
+                    visibleKeys.push_back(keys[i]);
+                    if(row.selected)cache->selected.push_back(nextIdx);
+                }
+            }
+            keys=std::move(visibleKeys);
+        } else {
+            keys.erase(std::remove_if(keys.begin(),keys.end(),
+                [&](const auto& key){return !cache->rows.at(key).visible || (filter.active && !filter.keys.count(key));}),keys.end());
+        }
+        if(reset) {
+            std::vector<std::vector<TableCell>> rows;
+            if(!projectFilter) {
+                rows.reserve(keys.size());
+                for(auto& [_,row]:cache->rows)row.nextIndex=-1;
+                for(size_t i=0;i<keys.size();++i) {
+                    auto& row=cache->rows.at(keys[i]);row.nextIndex=int(i);
+                    rows.push_back(*row.value);
+                    if(row.selected)cache->selected.push_back(int(i));
+                }
             }
             std::vector<int> mapping;
             mapping.reserve(cache->keys.size());
@@ -190,11 +208,12 @@ void Runtime::applyRichTableRows(Instance& instance,ListState& state,
                 }
             }
         } else {
-            for(size_t i=0;i<keys.size();++i)
-                if(updatedCells.count(keys[i]))table->updateRichRow(i,*cache->rows.at(keys[i]).value);
+            for(size_t i=0;i<keys.size();++i) {
+                const auto& row=cache->rows.at(keys[i]);
+                if(updatedCells.count(keys[i]))table->updateRichRow(i,*row.value);
+                if(row.selected)cache->selected.push_back(int(i));
+            }
         }
-        cache->selected.clear();
-        for(size_t i=0;i<keys.size();++i)if(cache->rows.at(keys[i]).selected)cache->selected.push_back(int(i));
         // A redundant selection setter would discard the keyboard range anchor.
         if (table->selectedIndices()!=cache->selected) table->setSelectedIndices(cache->selected);
         auto top=std::find(keys.begin(),keys.end(),topKey);

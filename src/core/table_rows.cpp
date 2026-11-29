@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <numeric>
 #include <cmath>
+#include <unordered_map>
 namespace oneui {
 void Table::setColumnLayout(std::optional<std::vector<float>> widths,
                             std::optional<float> selectionWidth) {
@@ -79,25 +80,6 @@ bool Table::projectRichRows(
     }
     if (std::any_of(source.begin(), source.end(), [](const auto& row) { return !row; })) return false;
     auto& owner = internal::WidgetPresentationAccess::table(*this, columns_).rows;
-    auto next = std::make_unique<internal::TableRowProjection>();
-    next->source = source;
-    next->active = visible;
-    next->payloads.reserve(source.size());
-    for (size_t i = 0; i < source.size(); ++i) {
-        if (owner && i < owner->source.size() && owner->source[i] == source[i]) {
-            next->payloads.push_back(owner->payloads[i]);
-        } else {
-            auto row = std::make_shared<internal::TableRowProjection::Payload>();
-            row->rich = *source[i];
-            row->plain.reserve(source[i]->size());
-            for (const auto& cell : *source[i]) row->plain.push_back(cell.text);
-            next->payloads.push_back(std::move(row));
-        }
-    }
-    std::vector<std::vector<TableCell>> rich;
-    std::vector<std::vector<std::wstring>> plain;
-    rich.reserve(visible.size());
-    plain.reserve(visible.size());
     // Prepare new row storage before moving any visible cell data.
     // Active slots own no duplicate cell vectors; hiding restores their payload.
     if (owner) for (size_t i = 0; i < owner->active.size(); ++i) {
@@ -105,6 +87,56 @@ bool Table::projectRichRows(
         row.rich = std::move(richRows_[i]);
         row.plain = std::move(rows_[i]);
     }
+    auto next = std::make_unique<internal::TableRowProjection>();
+    next->source = source;
+    next->active = visible;
+    next->payloads.reserve(source.size());
+    std::vector<int> sourceToOld;
+    if (!owner && !oldToNew.empty()) {
+        sourceToOld.assign(source.size(), -1);
+        for (size_t oldIdx = 0; oldIdx < oldToNew.size(); ++oldIdx) {
+            const int newIdx = oldToNew[oldIdx];
+            if (newIdx >= 0) sourceToOld[visible[size_t(newIdx)]] = int(oldIdx);
+        }
+    }
+    std::unordered_map<const std::vector<TableCell>*, std::shared_ptr<internal::TableRowProjection::Payload>> bySource;
+    bool bySourceBuilt = false;
+    for (size_t i = 0; i < source.size(); ++i) {
+        if (!bySourceBuilt && owner && i < owner->source.size() && owner->source[i] == source[i]) {
+            next->payloads.push_back(owner->payloads[i]);
+            continue;
+        }
+        if (owner && !bySourceBuilt) {
+            bySource.reserve(owner->source.size() > i ? owner->source.size() - i : 0);
+            for (size_t j = i; j < owner->source.size(); ++j) {
+                bySource.emplace(owner->source[j].get(), owner->payloads[j]);
+            }
+            bySourceBuilt = true;
+        }
+        if (bySourceBuilt) {
+            auto it = bySource.find(source[i].get());
+            if (it != bySource.end()) {
+                next->payloads.push_back(std::move(it->second));
+                bySource.erase(it);
+                continue;
+            }
+        }
+        auto row = std::make_shared<internal::TableRowProjection::Payload>();
+        if (!sourceToOld.empty() && sourceToOld[i] >= 0) {
+            const size_t oldIdx = size_t(sourceToOld[i]);
+            row->rich = std::move(richRows_[oldIdx]);
+            row->plain = std::move(rows_[oldIdx]);
+        } else {
+            row->rich = *source[i];
+            row->plain.reserve(source[i]->size());
+            for (const auto& cell : *source[i]) row->plain.push_back(cell.text);
+        }
+        next->payloads.push_back(std::move(row));
+    }
+    std::vector<std::vector<TableCell>> rich;
+    std::vector<std::vector<std::wstring>> plain;
+    rich.reserve(visible.size());
+    plain.reserve(visible.size());
     for (const auto index : visible) {
         plain.push_back(std::move(next->payloads[index]->plain));
         rich.push_back(std::move(next->payloads[index]->rich));
