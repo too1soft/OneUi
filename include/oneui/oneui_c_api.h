@@ -585,6 +585,13 @@ ONEUI_API int oneui_text_measure_width_utf8(OneUiUtf8String text, OneUiUtf8Strin
 ONEUI_API int oneui_font_warm_glyph_metrics_utf8(OneUiUtf8String text, OneUiUtf8String family,
     float size, int weight);
 
+/* Prepare horizontal glyph masks in the shared Win32 Skia cache. Size is in
+ * logical pixels, scale is the device transform, and colors are 0xAARRGGBB.
+ * Use small character sets on a background thread. No window is required.
+ * Returns 1 if glyphs were prepared, 0 for unsupported builds or unusable hints. */
+ONEUI_API int oneui_font_warm_glyph_masks_utf8(OneUiUtf8String text, OneUiUtf8String family,
+    float size, int weight, float scale, const uint32_t* colors, size_t color_count);
+
 typedef enum OneUiWindowBackend {
     OneUiWindowBackendUnknown = 0,
     OneUiWindowBackendWin32 = 1,
@@ -730,6 +737,14 @@ ONEUI_API void oneui_window_post(OneUiWindow* window, OneUiVoidCallback callback
  * exactly once. The callback owns user_data after a successful return.
  */
 ONEUI_API int oneui_window_post_owned(
+    OneUiWindow* window,
+    OneUiVoidCallback callback,
+    void* user_data,
+    OneUiDestroyCallback cleanup);
+/* On the Win32 UI thread during this window's left-button release, run after
+ * widget dispatch and before the next native message. In other contexts this
+ * queues ordinary work. Ownership and cancellation match oneui_window_post_owned. */
+ONEUI_API int oneui_window_post_after_pointer_release_owned(
     OneUiWindow* window,
     OneUiVoidCallback callback,
     void* user_data,

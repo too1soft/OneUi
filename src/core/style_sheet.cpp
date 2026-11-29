@@ -4,6 +4,7 @@
 #include "internal/unicode.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -21,10 +22,18 @@ void appendCacheId(std::string& key, std::size_t id) {
 }
 } // namespace
 
+StyleSheet::RuleData::RuleData(const RuleData& source)
+    : prefix(source.prefix), rules(source.rules), selectors(source.selectors),
+      candidatesByTag(source.candidatesByTag), candidatesByClass(source.candidatesByClass),
+      selectorClasses(source.selectorClasses), selectorTags(source.selectorTags),
+      selectorStates(source.selectorStates), hasLayoutRules(source.hasLayoutRules),
+      hasQueries(source.hasQueries) {}
+
 void StyleSheet::RuleData::indexLastRule() {
     const auto& rule = rules.back();
     const auto& selector = selectors.back();
     hasLayoutRules = hasLayoutRules || ruleLayout(rule) != nullptr;
+    hasQueries = hasQueries || bool(rule.query);
     if (!selector.valid) return;
     for (const auto& klass : selector.node.classes) {
         selectorClasses.try_emplace(klass, selectorClasses.size() + 1);
@@ -44,26 +53,30 @@ void StyleSheet::RuleData::indexLastRule() {
 void StyleSheet::detachRules() {
     if (!ruleData_) ruleData_ = std::make_shared<RuleData>();
     else if (!ruleData_.unique()) ruleData_ = std::make_shared<RuleData>(*ruleData_);
+    else if (ruleData_->prefix) ruleData_->flatRules.reset();
 }
 void StyleSheet::addRule(StyleRule rule) {
-    detachRules();
-    auto& rules_ = ruleData_->rules;
-    auto& selectors_ = ruleData_->selectors;
+    auto selector = parseSelector(rule.selector);
+    RuleCompiler::append(*this, std::move(rule), std::move(selector));
+}
+
+void style_detail::RuleCompiler::append(StyleSheet& sheet, StyleRule rule, ParsedSelector selector) {
+    sheet.detachRules();
+    auto& data = *sheet.ruleData_;
     if (rule.order == 0) {
-        rule.order = static_cast<int>(rules_.size()) + 1;
+        rule.order = static_cast<int>(data.size()) + 1;
     }
-    const ParsedSelector parsed = parseSelector(rule.selector);
-    CompiledSelector compiled;
-    compiled.node = StyleNode{parsed.tag, parsed.classes, parsed.pseudos};
-    compiled.valid = parsed.valid;
-    compiled.specificity = selectorSpecificity(rule.selector);
-    rules_.push_back(std::move(rule));
-    selectors_.push_back(std::move(compiled));
-    ruleData_->indexLastRule();
-    resolveCache_.clear();
-    declarationCache_.clear();
-    layoutCache_.clear();
-    ++version_;
+    const int specificity = selector.specificity();
+    data.rules.push_back(std::move(rule));
+    data.selectors.push_back(StyleSheet::CompiledSelector{
+        StyleNode{std::move(selector.tag), std::move(selector.classes), selector.pseudos},
+        selector.valid, specificity
+    });
+    data.indexLastRule();
+    sheet.resolveCache_.clear();
+    sheet.declarationCache_.clear();
+    sheet.layoutCache_.clear();
+    ++sheet.version_;
 }
 
 void StyleSheet::setCustomProperty(std::string name, std::string value) {
@@ -95,40 +108,46 @@ std::optional<std::string> StyleSheet::customProperty(const std::string& name) c
     return found->second;
 }
 
-std::vector<const StyleRule*> StyleSheet::matchingRules(const StyleNode& node) const {
-    std::vector<const StyleRule*> matches;
-    if (!ruleData_) return matches;
-    const auto& rules_ = ruleData_->rules;
-    const auto& selectors_ = ruleData_->selectors;
-    const auto appendMatches = [&](const auto& buckets, const std::string& key) {
-        const auto candidates = buckets.find(key);
-        if (candidates == buckets.end()) return;
-        for (const auto index : candidates->second) {
-            const auto& selector = selectors_[index].node;
-            if ((selector.tag.empty() || selector.tag == node.tag) &&
-                (node.state & selector.state) == selector.state &&
-                std::all_of(selector.classes.begin(), selector.classes.end(),
-                    [&](const std::string& klass) { return hasClass(node, klass); })) {
-                matches.push_back(&rules_[index]);
+std::vector<StyleSheet::RuleData::Match> StyleSheet::RuleData::match(const StyleNode& node) const {
+    std::vector<Match> matches;
+    const auto appendSegment = [&](const RuleData& segment, std::size_t offset) {
+        const auto appendBucket = [&](const auto& buckets, const std::string& key) {
+            const auto candidates = buckets.find(key);
+            if (candidates == buckets.end()) return;
+            for (const auto index : candidates->second) {
+                const auto& compiled = segment.selectors[index];
+                const auto& selector = compiled.node;
+                if ((selector.tag.empty() || selector.tag == node.tag) &&
+                    (node.state & selector.state) == selector.state &&
+                    std::all_of(selector.classes.begin(), selector.classes.end(),
+                        [&](const std::string& klass) { return hasClass(node, klass); })) {
+                    matches.push_back({&segment.rules[index], offset + index, compiled.specificity});
+                }
             }
-        }
+        };
+        appendBucket(segment.candidatesByTag, {});
+        if (!node.tag.empty()) appendBucket(segment.candidatesByTag, node.tag);
+        for (auto klass = node.classes.begin(); klass != node.classes.end(); ++klass)
+            if (std::find(node.classes.begin(), klass, *klass) == klass)
+                appendBucket(segment.candidatesByClass, *klass);
     };
-    appendMatches(ruleData_->candidatesByTag, {});
-    if (!node.tag.empty()) appendMatches(ruleData_->candidatesByTag, node.tag);
-    for (auto klass = node.classes.begin(); klass != node.classes.end(); ++klass)
-        if (std::find(node.classes.begin(), klass, *klass) == klass)
-            appendMatches(ruleData_->candidatesByClass, *klass);
-    std::sort(matches.begin(), matches.end(), [&](const StyleRule* lhs, const StyleRule* rhs) {
-        const auto left = selectors_[size_t(lhs - rules_.data())].specificity;
-        const auto right = selectors_[size_t(rhs - rules_.data())].specificity;
-        if (left != right) {
-            return left < right;
-        }
-        if (lhs->order != rhs->order) return lhs->order < rhs->order;
-        // Candidate buckets are collected separately. Ties still use source order.
-        return lhs < rhs;
+    if (prefix) appendSegment(*prefix, 0);
+    appendSegment(*this, prefixSize());
+    std::sort(matches.begin(), matches.end(), [](const Match& a, const Match& b) {
+        if (a.specificity != b.specificity) return a.specificity < b.specificity;
+        if (a.rule->order != b.rule->order) return a.rule->order < b.rule->order;
+        return a.index < b.index;
     });
     return matches;
+}
+
+std::vector<const StyleRule*> StyleSheet::matchingRules(const StyleNode& node) const {
+    if (!ruleData_) return {};
+    const auto matches = ruleData_->match(node);
+    std::vector<const StyleRule*> rules;
+    rules.reserve(matches.size());
+    for (const auto& match : matches) rules.push_back(match.rule);
+    return rules;
 }
 
 std::string StyleSheet::nodeCacheKey(const StyleNode& node) const {
@@ -142,39 +161,46 @@ std::string StyleSheet::nodeCacheKey(const StyleNode& node) const {
         relevant = overflow.data();
     }
     std::size_t count = 0;
+    const auto layeredId = [](const auto& ids, const auto* prefix, const std::string& key) {
+        if (auto found = ids.find(key); found != ids.end())
+            return (prefix ? prefix->size() : 0) + found->second;
+        if (prefix)
+            if (auto found = prefix->find(key); found != prefix->end()) return found->second;
+        return std::size_t{0};
+    };
+    const auto* prefix = ruleData_->prefix.get();
     for (const auto& klass : node.classes) {
-        const auto found = ruleData_->selectorClasses.find(klass);
-        if (found != ruleData_->selectorClasses.end()) relevant[count++] = found->second;
+        const auto id = layeredId(ruleData_->selectorClasses, prefix ? &prefix->selectorClasses : nullptr, klass);
+        if (id) relevant[count++] = id;
     }
     // Selector matching tests class membership, never order or multiplicity.
     // A new unmatched mount scope must not allocate a new cached result.
     std::sort(relevant, relevant + count);
     const auto end = std::unique(relevant, relevant + count);
     std::string key;
-    const auto tag = ruleData_->selectorTags.find(node.tag);
-    appendCacheId(key, tag == ruleData_->selectorTags.end() ? 0 : tag->second);
+    appendCacheId(key, layeredId(ruleData_->selectorTags, prefix ? &prefix->selectorTags : nullptr, node.tag));
     appendCacheId(key, node.state & ruleData_->selectorStates);
     for (auto it = relevant; it != end; ++it) appendCacheId(key, *it);
     return key;
 }
 
 StyleBox StyleSheet::resolve(const StyleNode& node) const {
-    if (!ruleData_ || ruleData_->rules.empty()) return {};
+    if (!ruleData_ || ruleData_->size() == 0) return {};
     const std::string cacheKey = nodeCacheKey(node);
     if (auto cached = resolveCache_.find(cacheKey); cached != resolveCache_.end()) return cached->second;
     StyleBox resolved;
-    for (const auto* rule : matchingRules(node)) {
-        StyleBox current = rule->box;
-        if (!rule->declarations.empty()) {
-            // A declaration depends on this sheet's tokens, not on the node
-            // matching its selector. Share it across classes and pseudo-states.
-            // Token/rule edits already invalidate the entire resolve cache.
-            const auto declarationKey = std::size_t(rule - ruleData_->rules.data());
-            if (auto cached = declarationCache_.find(declarationKey); cached != declarationCache_.end()) {
-                current = cached->second;
-                resolved = mergeStyleBox(std::move(resolved), current);
-                continue;
-            }
+    for (const auto& match : ruleData_->match(node)) {
+        const auto* rule = match.rule;
+        if (rule->declarations.empty()) {
+            mergeStyleBoxInto(resolved, rule->box);
+            continue;
+        }
+        // A declaration depends on this sheet's tokens, not on the node
+        // matching its selector. Share it across classes and pseudo-states.
+        // Token/rule edits already invalidate the entire resolve cache.
+        const auto declarationKey = match.index;
+        auto cached = declarationCache_.find(declarationKey);
+        if (cached == declarationCache_.end()) {
             StyleRule dynamicRule;
             for (const auto& [property, value] : rule->declarations) {
                 // The declaration was validated when the CSS was loaded. A
@@ -186,19 +212,29 @@ StyleBox StyleSheet::resolve(const StyleNode& node) const {
                     break;
                 }
             }
-            current = mergeStyleBox(std::move(current), dynamicRule.box);
-            declarationCache_.emplace(declarationKey, current);
+            auto current = rule->box;
+            mergeStyleBoxInto(current, dynamicRule.box);
+            cached = declarationCache_.emplace(declarationKey, std::move(current)).first;
         }
-        resolved = mergeStyleBox(std::move(resolved), current);
+        mergeStyleBoxInto(resolved, cached->second);
     }
-    resolved = resolveBackgroundOpacity(std::move(resolved));
+    applyBackgroundOpacity(resolved);
     rememberNodeStyle(resolveCache_, cacheKey, resolved);
     return resolved;
 }
 
 const std::vector<StyleRule>& StyleSheet::rules() const {
     static const std::vector<StyleRule> empty;
-    return ruleData_ ? ruleData_->rules : empty;
+    if (!ruleData_) return empty;
+    if (!ruleData_->prefix) return ruleData_->rules;
+    auto cached = std::atomic_load(&ruleData_->flatRules);
+    if (cached) return *cached;
+    auto merged = std::make_shared<std::vector<StyleRule>>();
+    merged->reserve(ruleData_->size());
+    visitRules([&](const StyleRule& rule) { merged->push_back(rule); });
+    std::shared_ptr<const std::vector<StyleRule>> view = std::move(merged);
+    if (std::atomic_compare_exchange_strong(&ruleData_->flatRules, &cached, view)) return *view;
+    return *cached;
 }
 
 StyleBox StyleSheet::resolveTokens(const std::string& declarations) const {

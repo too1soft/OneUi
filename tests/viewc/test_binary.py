@@ -98,6 +98,27 @@ class BinaryTests(CompilerCase):
         data[80:112] = hashlib.sha256(section(data, 3)).digest()
         self.verify_bytes(data, 'contract')
 
+    def test_source_span_parent_depth(self):
+        data = bytearray(self.compile('<Column>' + '<Text/>' * 67 + '</Column>'))
+        _, _, start, _, count, stride = directory(data)[17]
+        self.assertGreaterEqual(count, 67)
+
+        def set_parent(span, parent):
+            struct.pack_into('<I', data, start + span * stride + 20, parent)
+
+        set_parent(0, 0xffffffff)
+        for span in range(1, 65):
+            set_parent(span, span - 1)
+        set_parent(65, 63)
+        set_parent(66, 63)
+        self.verify_bytes(data, error=None)
+
+        set_parent(66, 65)
+        self.verify_bytes(data, 'source map cycle')
+
+        set_parent(65, 66)
+        self.verify_bytes(data, 'source map cycle')
+
     def test_optional_section_forward_compatibility(self):
         original = bytearray(self.compile())
         # Change SMAP into an unknown optional extension and clear every span.
@@ -150,6 +171,28 @@ class BinaryTests(CompilerCase):
         struct.pack_into('<I', data, at, 1)
         data[48:80] = hashlib.sha256(section(data, 2)).digest()
         self.verify_bytes(data, 'BAD_IR')
+
+    def test_wide_component_assignments_are_unique(self):
+        fields = '\n'.join(f'property {1000 + i} field{i} bool 3' for i in range(60))
+        components = self.write('Wide.components',
+                                f'oneui-components 1\ncomponent Demo_Wide 1 leaf\n{fields}\nend\n')
+        source = self.write('Wide.one', '<template view-model="Wide">'
+                            '<Demo_Wide field53="true" field54="false" :field55="enabled"/>'
+                            '</template>')
+        schema = self.write('Wide.oneschema', 'model Wide {r enabled:bool}')
+        output = self.root / 'Wide.oneview'
+        self.run_cli('--input', source, '--schema', schema, '--components', components,
+                     '--output', output, '--emit', 'ir')
+        self.run_cli('--verify', output, '--components', components)
+        original = output.read_bytes()
+        binding_id = directory(original)[9][2] + 4
+        # Ten common members put field53 and field54 on either side of ordinal 64.
+        for property_id in (1053, 1054):
+            with self.subTest(property_id=property_id):
+                data = bytearray(original)
+                struct.pack_into('<I', data, binding_id, property_id)
+                self.run_cli('--verify', self.write('Duplicate.oneview', data),
+                             '--components', components, error='BAD_IR: duplicate binding/property')
 
 
 if __name__ == '__main__':

@@ -1,4 +1,19 @@
     LRESULT handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
+        if (interactiveResizeActive_) {
+            switch (message) {
+            case WM_WINDOWPOSCHANGING: traceResizeDispatch("resize_pos_changing", message); break;
+            case WM_WINDOWPOSCHANGED: traceResizeDispatch("resize_pos_changed", message); break;
+            case WM_SIZE: traceResizeDispatch("resize_size_enter", message); break;
+            case WM_PAINT: traceResizeDispatch("resize_paint_enter", message); break;
+            }
+        }
+        if (win32::StartupRaster::enabled() && !startupRasterInputSeen_ && win32::handoffInputMessage(message)) {
+            startupRasterInputSeen_ = true;
+            if (startupRaster_.cancel()) queueInvalidation(nullptr);
+        }
+        std::optional<win32::HandoffInputScope> feedback;
+        if (feedbackOnlyHandoff_) feedback.emplace(hwnd_, message);
+        if (coalesceHandoffRefresh_ && !feedbackOnlyHandoff_) handoffRefresh_.observeInput(hwnd_, message);
         if (message == WM_SHOWWINDOW || message == WM_SIZE || message == WM_ACTIVATE ||
             message == WM_STYLECHANGED || message == WM_DPICHANGED) {
             queueStateChange();
@@ -135,8 +150,10 @@
                 const auto alive = callbackWindowAlive_;
                 deliverClientSizeChanged();
                 if (!alive->load(std::memory_order_acquire)) return 0;
+                traceResizeDispatch("resize_client_callback_done", message);
             }
             submitInvalidations();
+            traceResizeDispatch("resize_before_paint", message);
             paint();
             return 0;
         case kOneUiFlushInvalidations:
@@ -144,6 +161,9 @@
             // Input mutations and visual animation are sampled together. Do
             // not expose an intermediate state before their scheduled frame.
             if (!inputPaintPending_ && !coalescedEditPaintPending_) submitInvalidations();
+            return 0;
+        case win32::startupRasterReadyMessage:
+            if (startupRaster_.matches(wParam)) InvalidateRect(hwnd_, nullptr, FALSE);
             return 0;
         case oneui::kTrayCallbackMessage:
             switch (LOWORD(lParam)) {
@@ -193,6 +213,10 @@
             flushDeferredFullPaint();
             return 0;
         case WM_TIMER:
+            if (wParam == win32::SoftwareHandoffRefresh::timer) {
+                handoffRefresh_.synchronize(hwnd_, !glWorker_.ready() || glWorker_.softwareHandoffPending());
+                return 0;
+            }
             if (wParam == win32::TextAtlasWarmup::timer) {
                 textAtlasWarmup_.onTimer(hwnd_, glContext_, glDC_, gpuAvailable_ ? grContext_.get() : nullptr,
                     paintSurface_.get(), interactiveResizeActive_);
@@ -203,6 +227,7 @@
                 return 0;
             }
             if (wParam == kOneUiInteractivePaintTimer) {
+                traceResizeDispatch("resize_paint_timer", message);
                 runInteractivePaintFrame();
                 return 0;
             }
@@ -235,31 +260,36 @@
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_MOUSELEAVE:
-            mouseLeaveTracking_ = false;
-            lastCursorKind_ = CursorKind::Default;
-            hasLastCursorPoint_ = false;
-            SetCursor(cursorForKind(CursorKind::Default));
-            clearTooltip();
-            tooltipWaitForMove_ = false;
-            if (content_) {
-                if (content_->clearInteractionState()) {
-                    requestInteractiveRedraw();
-                }
-            }
+            dispatchMouseLeave();
+            return 0;
+        case WM_CAPTURECHANGED:
+            dispatchLeftCaptureLost();
             return 0;
         case WM_ENTERSIZEMOVE:
             interactiveResizeActive_ = true;
+            resizeOverlayFailed_ = false;
             interactiveSizeChanged_ = false;
             presentedResizeGeneration_ = liveResizeGeneration_;
             lastLiveResizePaintMs_ = 0.0;
             return 0;
-        case WM_EXITSIZEMOVE:
+        case WM_EXITSIZEMOVE: {
             interactiveResizeActive_ = false;
+            const bool resized = std::exchange(interactiveSizeChanged_, false);
             // A full frame already presented for the last size also covers
             // the exit. Leave any pending widget and OS damage in the queue.
-            if (std::exchange(interactiveSizeChanged_, false) &&
-                liveResizeGeneration_ != presentedResizeGeneration_) requestDeferredFullPaint();
+            if (glWorker_.finishSoftwareResize()) {
+                requestDeferredFullPaint();
+            } else if (resized && liveResizeGeneration_ != presentedResizeGeneration_) {
+                const bool presented = glWorker_.hasPresentedResize(liveResizeGeneration_);
+                internal::traceInteractionPaint({reinterpret_cast<std::uintptr_t>(hwnd_)},
+                    presented ? "worker_resize_exit_covered" : "resize_exit_full_damage");
+                if (!presented) requestDeferredFullPaint();
+            }
             printRenderTrace(true);
+            return 0;
+        }
+        case win32::glWorkerResizeResumedMessage:
+            finishResizeOverlay();
             return 0;
         case WM_MOUSEWHEEL:
             dispatchMouseWheel(wParam, lParam);
@@ -281,18 +311,13 @@
                         return beginBorderlessCaptionDrag(screenPosition);
                 }
             }
-            SetFocus(hwnd_);
-            SetCapture(hwnd_);
-            dispatchMouseDown(lParam, MouseButton::Left);
+            dispatchLeftPress(lParam);
             return 0;
         case WM_LBUTTONDBLCLK:
-            SetFocus(hwnd_);
-            SetCapture(hwnd_);
-            dispatchMouseDown(lParam, MouseButton::Left, 2);
+            dispatchLeftPress(lParam, 2);
             return 0;
         case WM_LBUTTONUP:
-            ReleaseCapture();
-            dispatchMouseUp(lParam, MouseButton::Left);
+            dispatchLeftRelease(lParam);
             return 0;
         case WM_RBUTTONDOWN:
             dispatchMouseDown(lParam, MouseButton::Right);
@@ -322,6 +347,8 @@
             const LRESULT r = DefWindowProcW(hwnd_, message, wParam, lParam);
             captureNormalPlacement();
             updateShadowWindow();
+            traceResizeDispatch("resize_pos_done", message);
+            if (interactiveResizeActive_) scheduleResizeFeedback();
             return r;
         }
         case WM_DISPLAYCHANGE:
@@ -381,7 +408,8 @@
             return 0;
         }
         case WM_SIZE:
-            invalidateWorkerExtent();
+            invalidateWorkerExtent(interactiveResizeActive_ && !resizeOverlayFailed_ && wParam != SIZE_MINIMIZED);
+            traceResizeDispatch("resize_size_worker_done", message);
             if (interactiveResizeActive_) {
                 interactiveSizeChanged_ = true;
                 ++liveResizeGeneration_;
@@ -406,11 +434,13 @@
             }
             if (applyingWindowState_) {
                 windowStatePaintPending_ = true;
+                traceResizeDispatch("resize_size_done", message);
                 return 0;
             }
             if (wParam != SIZE_MINIMIZED) {
                 requestDeferredFullPaint();
             }
+            traceResizeDispatch("resize_size_done", message);
             return 0;
         case kOneUiDpiChanged:
             invalidateWorkerExtent();
@@ -513,6 +543,7 @@
             retireAccessibilityProvider();
             return 0;
         case WM_NCDESTROY:
+            startupRaster_.cancel();
             textAtlasWarmup_.cancel(hwnd_);
         {
             callbackWindowAlive_->store(false, std::memory_order_release);

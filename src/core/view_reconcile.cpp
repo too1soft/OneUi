@@ -1,4 +1,5 @@
 #include "oneui/view.h"
+#include "internal/virtual_row_paint.h"
 #include <algorithm>
 #include <stdexcept>
 #include <unordered_set>
@@ -70,7 +71,11 @@ void View::reconcileChildren(std::vector<std::shared_ptr<Widget>> children) {
     }
     for (const auto& child : children)
         if (!previous.count(child.get())) installChildCallbacks(*child);
+    using Paint = internal::VirtualRowPaint;
+    const Widget* covered = Paint::publishingRows == this && (children_.empty() || Paint::resizeOverlay)
+        ? this : nullptr;
     children_ = std::move(children);
+    const Paint::Scope<const Widget*> publish(Paint::commit, covered);
     invalidate();
 }
 }

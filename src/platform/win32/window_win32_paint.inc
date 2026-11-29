@@ -23,7 +23,9 @@
     }
 #endif
     void paint() {
+        finishResizeOverlay();
         if (IsIconic(hwnd_)) {
+            startupRaster_.cancel();
             // A minimized HWND can still receive WM_PAINT with the shell's
             // icon-sized client rectangle. Validate it without replacing the
             // live backing. WM_SIZE requests a full repaint when restored.
@@ -65,6 +67,17 @@
         const auto resizeGeneration = interactiveResizeActive_ ? liveResizeGeneration_ : 0;
         RECT clientRect{};
         GetClientRect(hwnd_, &clientRect);
+        const SIZE pixelSize{clientRect.right - clientRect.left, clientRect.bottom - clientRect.top};
+        const float scale = normalizedDpiScale();
+        const auto handoffFeedbackEpoch = handoffRefresh_.feedbackEpoch();
+        bool deferHandoffRaster = false;
+        if (coalesceHandoffRefresh_) {
+            deferHandoffRaster = glWorker_.softwareHandoffPending() && !interactiveResizeActive_ &&
+                handoffRefresh_.defer(hwnd_, pixelSize, scale, paintStartMs);
+            if (!deferHandoffRaster) {
+                handoffRefresh_.synchronize(hwnd_, !glWorker_.ready() || glWorker_.softwareHandoffPending());
+            }
+        }
 
         if (gpuAvailable_ && angleContext_ && !angleContext_->makeCurrent()) {
             shutdownGPU();
@@ -83,6 +96,35 @@
                 static_cast<GLsizei>(clientRect.bottom - clientRect.top));
         }
         paintTrace.mark(PaintTrace::GlSetup);
+        win32::StartupRaster::Frame rasterFrame;
+        bool retainFollowupDamage = false;
+        if (startupRaster_.pending()) {
+            auto completed = startupRaster_.takeComplete();
+            if (!completed && !useGPU && !glWorker_.ready() && !interactiveResizeActive_) {
+                // Leave ordinary damage pending until the current raster job
+                // finishes. Native input and extent changes cancel immediately.
+                PAINTSTRUCT deferred{};
+                BeginPaint(hwnd_, &deferred);
+                EndPaint(hwnd_, &deferred);
+                internal::traceInteractionPaint(interactionPaint, "startup_raster_wait", "software");
+                internal::traceInteractionPaint(interactionPaint, "paint_end", "software", 0);
+                return;
+            }
+            const bool firstUpdateWithDamage = completed && completed->firstUpdate && completed->surface &&
+                completed->contentRevision == startupRasterContentRevision_ && invalidationPending_ &&
+                !useGPU && !glWorker_.ready() && !interactiveResizeActive_ && IsWindowVisible(hwnd_) &&
+                completed->width == pixelSize.cx && completed->height == pixelSize.cy && completed->scale == scale;
+            if (completed && (!invalidationPending_ || firstUpdateWithDamage)) {
+                rasterFrame = std::move(*completed);
+                retainFollowupDamage = firstUpdateWithDamage;
+            } else if (completed) {
+                internal::traceInteractionPaint(completed->trace, "startup_raster_discard", "software");
+            } else {
+                startupRaster_.cancel();
+            }
+            if (!retainFollowupDamage) submitInvalidations();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
         PAINTSTRUCT paintStruct{};
         HDC paintDc = BeginPaint(hwnd_, &paintStruct);
         paintTrace.mark(PaintTrace::NativePaint);
@@ -96,7 +138,30 @@
 #endif
         const int width = std::max<LONG>(1, clientRect.right - clientRect.left);
         const int height = std::max<LONG>(1, clientRect.bottom - clientRect.top);
-        const bool threadedGl = glWorker_.ready() && !IsRectEmpty(&dirtyRect);
+        const bool softwareResize = !useGPU && !IsRectEmpty(&dirtyRect) && glWorker_.drawsSoftwareResize();
+        if (softwareResize) dirtyRect = clientRect;
+        const bool threadedGl = !softwareResize && glWorker_.ready() && !IsRectEmpty(&dirtyRect);
+        if (rasterFrame.surface && !threadedGl && !useGPU && !interactiveResizeActive_ && IsWindowVisible(hwnd_) &&
+            rasterFrame.contentRevision == startupRasterContentRevision_ &&
+            rasterFrame.width == width && rasterFrame.height == height && rasterFrame.scale == scale) {
+            const auto rasterTrace = rasterFrame.trace;
+            const bool presented = presentStartupRaster(paintStruct, std::move(rasterFrame), clientRect, paintStartMs);
+            if (retainFollowupDamage) {
+                // No later frame has been presented. Publish the first visible
+                // client update, then return the merged damage for the next frame.
+                internal::traceInteractionPaint(rasterTrace, "startup_raster_first_update_before_followup",
+                    "software", presented ? 1 : 0);
+                submitInvalidations();
+            }
+            flushDeferredImePosition();
+            finishDiagnostics();
+            internal::traceInteractionPaint(interactionPaint, "paint_end", "software", 0);
+            return;
+        }
+        if (rasterFrame.picture) {
+            internal::traceInteractionPaint(rasterFrame.trace, "startup_raster_discard", "software");
+            if (retainFollowupDamage) submitInvalidations();
+        }
         if (threadedGl && workerRecordingBlocked()) {
             // Exposure paints can arrive without going through queueInvalidation.
             // Validate the native region and keep its damage until the worker takes the pending scene.
@@ -114,12 +179,20 @@
             invalidationPending_ = false;
             invalidateAll_ = false;
         }
-        const float scale = normalizedDpiScale();
         const float logicalWidth = static_cast<float>(width) / scale;
         const float logicalHeight = static_cast<float>(height) / scale;
 
+        win32::GlRenderWorker::Frame workerFrame;
+        if (threadedGl) {
+            workerFrame = glWorker_.plan(width, height, dirtyRect, interactiveResizeActive_, resizeGeneration);
+            dirtyRect = workerFrame.damage;
+        }
         const double surfaceStartMs = currentTimeMs();
-        const auto surfaceUpdate = threadedGl ? PaintSurfaceUpdate{} : preparePaintSurfaces(width, height);
+        const bool deferredHandoffPaint = deferHandoffRaster && workerFrame.softwareHandoff;
+        const bool rasterHandoff = workerFrame.softwareHandoff && !deferredHandoffPaint && !workerFrame.skipResizeRaster;
+        const auto surfaceUpdate = !threadedGl || rasterHandoff
+            ? preparePaintSurfaces(width, height) : PaintSurfaceUpdate{};
+        const bool handoffPaint = rasterHandoff && paintSurface_;
         const double surfaceMs = currentTimeMs() - surfaceStartMs;
         paintTrace.mark(PaintTrace::Surface);
         if (traceLayout && surfaceUpdate.allocatedBacking) {
@@ -131,15 +204,13 @@
 
         if (!threadedGl && !paintSurface_) {
             EndPaint(hwnd_, &paintStruct);
+            if (softwareResize) abortResizeOverlay();
             internal::traceInteractionPaint(interactionPaint, "paint_end", "unknown", 0);
             return;
         }
-        win32::GlRenderWorker::Frame workerFrame;
-        if (threadedGl) {
-            workerFrame = glWorker_.plan(width, height, dirtyRect, interactiveResizeActive_);
-            dirtyRect = workerFrame.damage;
-        } else if (surfaceUpdate.repaint) {
+        if (surfaceUpdate.repaint) {
             dirtyRect = clientRect;
+            workerFrame.damage = clientRect;
         }
         const int dirtyX = std::clamp<LONG>(dirtyRect.left, 0, width);
         const int dirtyY = std::clamp<LONG>(dirtyRect.top, 0, height);
@@ -149,21 +220,49 @@
         const int dirtyHeight = dirtyBottom - dirtyY;
         if (dirtyWidth <= 0 || dirtyHeight <= 0) {
             EndPaint(hwnd_, &paintStruct);
+            if (workerFrame.softwareHandoff) InvalidateRect(hwnd_, nullptr, FALSE);
             internal::traceInteractionPaint(interactionPaint, "paint_end", "unknown", 0);
             return;
         }
 
+        if (!threadedGl && !useGPU && content_ && content_->visible() && startupTablePreparationEnabled()) {
+            const auto content = content_;
+            const auto alive = callbackWindowAlive_;
+            internal::TableLayoutTurn turn(std::chrono::milliseconds(2));
+            content->setFrame({0.0f, 0.0f, logicalWidth, logicalHeight});
+            internal::layoutWidgetSubtree(*content);
+            if (!alive->load(std::memory_order_acquire)) return;
+            if (turn.deferred() || content_ != content) {
+                // The surface has not been cleared or drawn into. Let input
+                // dispatch run before we prepare the rest of the viewport.
+                EndPaint(hwnd_, &paintStruct);
+                InvalidateRect(hwnd_, &dirtyRect, FALSE);
+                internal::traceInteractionPaint(interactionPaint, "startup_table_yield", "software");
+                internal::traceInteractionPaint(interactionPaint, "paint_end", "software", 0);
+                return;
+            }
+        }
+
         SkCanvas* skCanvas = threadedGl ? nullptr : paintSurface_->getCanvas();
         const bool fullPaint = dirtyX == 0 && dirtyY == 0 && dirtyWidth == width && dirtyHeight == height;
-        const bool captureWorkerStartup = !useGPU && fullPaint && IsWindowVisible(hwnd_) &&
+        const bool captureWorkerStartup = !useGPU && !softwareResize && fullPaint && IsWindowVisible(hwnd_) &&
             ((glWorkerWaitingForSoftwareFrame_ && (win32::experimentalAngleWorkerEnabled() ||
                 win32::experimentalGlWorkerPrewarm())) ||
              glWorker_.wantsStartupPicture());
         std::optional<SkPictureRecorder> recorder;
+        std::optional<SkNWayCanvas> startupFanout;
+        const bool drawAndRecord = !threadedGl && captureWorkerStartup && !win32::experimentalAngleWorkerEnabled() &&
+            win32::wglStartupCapture() == win32::WglStartupCapture::DrawAndRecord;
         if (threadedGl || captureWorkerStartup ||
             (!useGPU && fullPaint && IsWindowVisible(hwnd_) && deferredStartupGl_.shouldCapture())) {
             recorder.emplace();
             skCanvas = recorder->beginRecording(SkRect::MakeWH(static_cast<float>(width), static_cast<float>(height)));
+            if (drawAndRecord) {
+                startupFanout.emplace(width, height);
+                startupFanout->addCanvas(paintSurface_->getCanvas());
+                startupFanout->addCanvas(skCanvas);
+                skCanvas = &*startupFanout;
+            }
         }
         if (threadedGl && !fullPaint) {
             skCanvas->clipRect(SkRect::MakeLTRB(static_cast<float>(dirtyX), static_cast<float>(dirtyY),
@@ -197,6 +296,28 @@
                 presentedResizeGeneration_ = resizeGeneration;
             }
         };
+        std::optional<win32::VirtualRowDamage> virtualRowDamage;
+        if (fullPaint && softwareResize && win32::VirtualRowDamage::resizeOverlayEnabled()) {
+            virtualRowDamage.emplace(hwnd_, nullptr, clientRect, callbackWindowAlive_,
+                                     win32::VirtualRowDamage::Presentation::ResizeOverlay);
+        } else if (fullPaint && !interactiveResizeActive_) {
+            if (threadedGl) {
+                if (workerFrame.retained && !workerFrame.softwareHandoff && win32::workerFoldsVirtualRowDamage()) {
+                    virtualRowDamage.emplace(hwnd_, nullptr, clientRect, callbackWindowAlive_,
+                                             win32::VirtualRowDamage::Presentation::Worker);
+                }
+            } else if (!useGPU && dc && win32::VirtualRowDamage::softwareEnabled()) {
+                virtualRowDamage.emplace(hwnd_, dc, clientRect, callbackWindowAlive_);
+            } else if (useWgl && !angleContext_ && win32::VirtualRowDamage::directWglEnabled() &&
+                       gpuAvailable_ && windowSurface_ && paintSurface_ &&
+                       windowSurface_->width() == width && windowSurface_->height() == height &&
+                       paintSurface_->width() == width && paintSurface_->height() == height &&
+                       wglGetCurrentContext() == glContext_ && wglGetCurrentDC() == glDC_) {
+                // This path draws the full retained surface to the drawable
+                // and swaps the entire buffer, independent of the GDI clip.
+                virtualRowDamage.emplace(hwnd_, nullptr, clientRect, callbackWindowAlive_);
+            }
+        }
         paintTrace.mark(PaintTrace::Canvas);
         if (content_ && content_->visible()) {
             const double contentStartMs = currentTimeMs();
@@ -220,23 +341,77 @@
         sk_sp<SkPicture> startupPicture;
         if (recorder) {
             canvasOwner.reset();
+            startupFanout.reset();
+            const bool traceSoftwareReplay = !threadedGl && !drawAndRecord && internal::traceSoftwarePictureReplay();
+            if (traceSoftwareReplay) {
+                internal::traceInteractionPaint(interactionPaint, "software_picture_finish_begin", "software");
+            }
             startupPicture = recorder->finishRecordingAsPicture();
-            if (!threadedGl) paintSurface_->getCanvas()->drawPicture(startupPicture);
+            if (traceSoftwareReplay) {
+                internal::traceInteractionPaint(interactionPaint, "software_picture_finish_end", "software");
+            }
+            const bool asyncRaster = !threadedGl && captureWorkerStartup && !drawAndRecord &&
+                !glWorkerWaitingForSoftwareFrame_ && !interactiveResizeActive_ &&
+                (!invalidationPending_ || win32::StartupRaster::acceptsFollowupDamage()) &&
+                !startupRasterInputSeen_ && win32::StartupRaster::enabled() &&
+                !win32::experimentalAngleWorkerEnabled() && !win32::experimentalWglWorkerStartsEarly();
+            const bool presentFirstUpdate = asyncRaster && rendererInfo_.paints == 1 &&
+                win32::StartupRaster::policy() == win32::StartupRaster::Policy::PresentFirstUpdate;
+            if (asyncRaster && startupRaster_.submit(hwnd_, {startupPicture, width, height, scale,
+                    interactionPaint, startupRasterContentRevision_, presentFirstUpdate}, *paintSurface_)) {
+                EndPaint(hwnd_, &paintStruct);
+                if (virtualRowDamage) virtualRowDamage->covered();
+                if (invalidationPending_) {
+                    internal::traceInteractionPaint(interactionPaint, "startup_raster_followup_pending", "software");
+                }
+                internal::traceInteractionPaint(interactionPaint, "worker_startup_picture_recorded", "software", 1);
+                internal::traceInteractionPaint(interactionPaint, "startup_raster_queued", "software", 1);
+                paintTrace.mark(PaintTrace::End);
+                paintTrace.write(interactionPaint.window, static_cast<double>(interactionPaint.paintSequence),
+                    RECT{dirtyX, dirtyY, dirtyRight, dirtyBottom}, profile.data);
+                flushDeferredImePosition();
+                finishDiagnostics();
+                internal::traceInteractionPaint(interactionPaint, "paint_end", "software", 0);
+                return;
+            }
+            if (drawAndRecord) {
+                if (win32::verifyWglStartupCaptureEnabled()) {
+                    const bool same = startupPicture && win32::matchesStartupReplay(*paintSurface_, *startupPicture);
+                    internal::traceInteractionPaint(interactionPaint, "worker_startup_raster_verified",
+                        "software", same ? 1 : 0);
+                }
+            } else if (!threadedGl || handoffPaint) {
+                if (traceSoftwareReplay) {
+                    internal::traceInteractionPaint(interactionPaint, "software_picture_replay_begin", "software");
+                }
+                paintSurface_->getCanvas()->drawPicture(startupPicture);
+                if (traceSoftwareReplay) {
+                    internal::traceInteractionPaint(interactionPaint, "software_picture_replay_end", "software");
+                }
+            }
+            if (captureWorkerStartup) {
+                internal::traceInteractionPaint(interactionPaint, "worker_startup_picture_recorded",
+                    "software", startupPicture ? 1 : 0);
+            }
         }
         paintTrace.mark(PaintTrace::End);
 
-        if (threadedGl) {
-            internal::traceInteractionPaint(interactionPaint, "worker_scene_ready", "opengl-worker");
+        if (threadedGl && !handoffPaint) {
+            if (workerFrame.skipResizeRaster) {
+                internal::traceInteractionPaint(interactionPaint, "worker_resize_gpu_only", "opengl-worker");
+            }
+            if (deferredHandoffPaint) {
+                handoffRefresh_.retainDamage(paintStruct.rcPaint);
+                internal::traceInteractionPaint(interactionPaint, "worker_handoff_raster_deferred", "software");
+            }
             EndPaint(hwnd_, &paintStruct);
-            const bool accepted = glWorker_.enqueue(std::move(startupPicture), workerFrame, interactionPaint);
+            const bool accepted = enqueueWorkerPaint(std::move(startupPicture), workerFrame, interactionPaint);
             if (accepted) {
-                setRenderBackend(RenderBackend::OpenGL);
-                rendererInfo_.reason.clear();
-                rendererInfo_.vsync = glWorker_.vsync();
+                // The mailbox carries the full damage to any replacement. If
+                // rendering fails, the worker invalidates the client for raster paint.
+                if (virtualRowDamage) virtualRowDamage->covered();
                 ++rendererInfo_.paints;
                 rendererInfo_.paintMs += currentTimeMs() - paintStartMs;
-            } else {
-                InvalidateRect(hwnd_, nullptr, FALSE);
             }
             flushDeferredImePosition();
             finishDiagnostics();
@@ -345,6 +520,7 @@
             traceSubmitMs_ += submitMs;
             rendererInfo_.submitMs += submitMs;
             if (swapped) {
+                if (virtualRowDamage) virtualRowDamage->covered();
                 if (!angleResize) recordResizePresentation();
                 textAtlasWarmup_.arm(hwnd_);
                 EndPaint(hwnd_, &paintStruct);
@@ -372,81 +548,41 @@
             return;
         }
 
-        SkPixmap pixmap;
-        bool blitSucceeded = false;
-        if (paintSurface_->peekPixels(&pixmap)) {
-            internal::traceInteractionPaint(interactionPaint, "blit_begin", "software");
-            const double blitStartMs = currentTimeMs();
-            if (fullPaint) {
-                BITMAPINFO bitmapInfo{};
-                bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-                bitmapInfo.bmiHeader.biWidth = paintSurfaceWidth_;
-                bitmapInfo.bmiHeader.biHeight = -paintSurfaceHeight_;
-                bitmapInfo.bmiHeader.biPlanes = 1;
-                bitmapInfo.bmiHeader.biBitCount = 32;
-                bitmapInfo.bmiHeader.biCompression = BI_RGB;
-
-                const int copied = StretchDIBits(
-                    dc,
-                    0,
-                    0,
-                    width,
-                    height,
-                    0,
-                    0,
-                    width,
-                    height,
-                    pixmap.addr(),
-                    &bitmapInfo,
-                    DIB_RGB_COLORS,
-                    SRCCOPY);
-                blitSucceeded = copied != 0 && copied != GDI_ERROR;
-            } else {
-                const std::size_t pixelCount = static_cast<std::size_t>(dirtyWidth) * static_cast<std::size_t>(dirtyHeight);
-                blitScratch_.resize(pixelCount);
-                const std::size_t rowBytes = static_cast<std::size_t>(dirtyWidth) * 4;
-                for (int row = 0; row < dirtyHeight; ++row) {
-                    const void* src = pixmap.addr(dirtyX, dirtyY + row);
-                    std::memcpy(
-                        reinterpret_cast<unsigned char*>(blitScratch_.data()) + static_cast<std::size_t>(row) * rowBytes,
-                        src,
-                        rowBytes);
-                }
-
-                BITMAPINFO bitmapInfo{};
-                bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-                bitmapInfo.bmiHeader.biWidth = dirtyWidth;
-                bitmapInfo.bmiHeader.biHeight = -dirtyHeight;
-                bitmapInfo.bmiHeader.biPlanes = 1;
-                bitmapInfo.bmiHeader.biBitCount = 32;
-                bitmapInfo.bmiHeader.biCompression = BI_RGB;
-
-                blitSucceeded = SetDIBitsToDevice(
-                    dc,
-                    dirtyX,
-                    dirtyY,
-                    dirtyWidth,
-                    dirtyHeight,
-                    0,
-                    0,
-                    0,
-                    dirtyHeight,
-                    blitScratch_.data(),
-                    &bitmapInfo,
-                    DIB_RGB_COLORS) != 0;
-            }
-            internal::traceInteractionPaint(interactionPaint, "blit_return", "software", blitSucceeded ? 1 : 0);
-            recordBlit(currentTimeMs() - blitStartMs);
+        if (softwareResize && (!interactiveResizeActive_ || resizeGeneration != liveResizeGeneration_ ||
+                              scale != normalizedDpiScale())) {
+            EndPaint(hwnd_, &paintStruct);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            internal::traceInteractionPaint(interactionPaint, "resize_overlay_stale", "software", 0);
+            finishDiagnostics();
+            return;
         }
+        const bool blitSucceeded = softwareResize
+            ? blitResizeOverlay(clientRect, interactionPaint, virtualRowDamage ? &*virtualRowDamage : nullptr)
+            : blitSoftwareSurface(dc, *paintSurface_, RECT{dirtyX, dirtyY, dirtyRight, dirtyBottom}, fullPaint, interactionPaint);
 
         EndPaint(hwnd_, &paintStruct);
-        if (blitSucceeded) recordResizePresentation();
+        if (softwareResize && !blitSucceeded) abortResizeOverlay();
+        if (blitSucceeded) {
+            if (virtualRowDamage && (!softwareResize || (interactiveResizeActive_ &&
+                resizeGeneration == liveResizeGeneration_ && scale == normalizedDpiScale()))) {
+                virtualRowDamage->covered();
+            }
+            recordResizePresentation();
+            if (coalesceHandoffRefresh_) {
+                handoffRefresh_.painted(pixelSize, scale, fullPaint, currentTimeMs(), handoffFeedbackEpoch);
+            }
+        }
+        if (handoffPaint) {
+            // The worker cannot claim presentation until the software paint has
+            // ended and the same immutable scene is ready for GPU playback.
+            enqueueWorkerPaint(std::move(startupPicture), workerFrame, interactionPaint);
+        }
         if (blitSucceeded && glWorkerWaitingForSoftwareFrame_ &&
             IsWindowVisible(hwnd_) && !IsIconic(hwnd_)) {
             glWorkerWaitingForSoftwareFrame_ = false;
             // Start WGL after the first successful visible software presentation.
             const bool started = captureWorkerStartup
-                ? glWorker_.start(hwnd_, {std::move(startupPicture), width, height})
+                ? glWorker_.start(hwnd_, {std::move(startupPicture), width, height, interactionPaint.paintSequence})
                 : glWorker_.start(hwnd_);
             rendererInfo_.reason = started ? "opengl-worker-starting" : "opengl-worker-start-failed";
             internal::traceInteractionPaint(interactionPaint, "worker_start_after_software",
@@ -454,7 +590,9 @@
         }
         if (blitSucceeded && startupPicture) {
             if (captureWorkerStartup) {
-                glWorker_.setStartupPicture({std::move(startupPicture), width, height});
+                if (glWorker_.setStartupPicture({std::move(startupPicture), width, height, interactionPaint.paintSequence})) {
+                    internal::traceInteractionPaint(interactionPaint, "worker_first_software_frame", "software", 1);
+                }
             } else {
                 deferredStartupGl_.submitPicture(std::move(startupPicture), width, height);
             }

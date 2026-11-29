@@ -133,6 +133,7 @@
     }
 
     void setContent(std::shared_ptr<Widget> widget) override {
+        ++startupRasterContentRevision_;
         applicationContent_ = widget;
         if (menuHost_) { menuHost_->setApplicationContent(std::move(widget)); widget = menuHost_; }
         if (content_) {
@@ -270,9 +271,14 @@
 
     void initialize() override {
         ensureCreated();
-        if (hwnd_ && runtimeConfig_.gpuEnabled && !gpuInitializationAttempted_ && !options_.visible &&
-            !win32::AngleD3D11Context::requested() &&
-            !deferredStartupGl_.arm(hwnd_) && !win32::experimentalGlWorkerDefersCensus()) {
+        if (!hwnd_ || !runtimeConfig_.gpuEnabled || gpuInitializationAttempted_ || options_.visible) return;
+        if (win32::experimentalAngleWorkerStartsEarly()) {
+            initGPU();
+        } else if (win32::experimentalWglWorkerStartsEarly() && glWorker_.startBeforeSoftwareFrame(hwnd_)) {
+            gpuInitializationAttempted_ = true;
+            rendererInfo_.reason = "opengl-worker-preparing-drawable";
+        } else if (!win32::AngleD3D11Context::requested() && !deferredStartupGl_.arm(hwnd_) &&
+                   !win32::experimentalGlWorkerDefersCensus()) {
             gpuWarmup_.start(hwnd_);
         }
     }
