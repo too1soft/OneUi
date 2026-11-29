@@ -4,13 +4,12 @@
 #include "include/core/SkFontMgr.h"
 #include "include/core/SkTypeface.h"
 #include "modules/skparagraph/include/TypefaceFontProvider.h"
-#include "oneui/fonts.h"
+#include "font_catalog.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <map>
 #include <mutex>
-#include <stdexcept>
 
 namespace oneui::rendering {
 namespace {
@@ -159,44 +158,8 @@ bool registerFontFromMemory(const void* data, std::size_t size, const std::strin
 bool registerFontFromStaticMemory(const void* data, std::size_t size, const std::string& familyAlias) {
     return registerFontFromMemoryImpl(data, size, familyAlias, false);
 }
-} // namespace oneui::rendering
-
-
-namespace oneui {
-namespace {
-std::vector<FontFamilyInfo> fontCatalog(bool includeRegistered) {
-    auto manager = rendering::makePlatformFontManager();
-    if (!manager && !includeRegistered) throw std::runtime_error("System font manager unavailable");
-    std::vector<FontFamilyInfo> result;
-    const auto append = [&](const sk_sp<SkFontMgr>& fonts) {
-        if (!fonts) return;
-        const int count = fonts->countFamilies();
-        for (int i = 0; i < count; ++i) {
-            SkString name;
-            fonts->getFamilyName(i, &name);
-            if (name.isEmpty()) continue;
-            auto styles = fonts->createStyleSet(i);
-            auto face = styles ? styles->matchStyle(SkFontStyle::Normal()) : nullptr;
-            result.push_back({std::string(name.c_str(), name.size()), face && face->isFixedPitch()});
-        }
-    };
-    if (includeRegistered) {
-        std::lock_guard<std::mutex> lock(rendering::embeddedFontMutex());
-        append(rendering::makeEmbeddedFontManager());
-    }
-    append(manager);
-    if (!manager && result.empty()) throw std::runtime_error("System font manager unavailable");
-    // Match painting: application fonts take precedence over installed names.
-    std::stable_sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
-        return a.family < b.family;
-    });
-    result.erase(std::unique(result.begin(), result.end(), [](const auto& a, const auto& b) {
-        return a.family == b.family;
-    }), result.end());
-    return result;
+std::vector<FontFamilyInfo> registeredFontFamilies() {
+    std::lock_guard<std::mutex> lock(embeddedFontMutex());
+    return describeFontFamilies(*makeEmbeddedFontManager());
 }
-} // namespace
-
-std::vector<FontFamilyInfo> enumerateSystemFonts() { return fontCatalog(false); }
-std::vector<FontFamilyInfo> enumerateAvailableFonts() { return fontCatalog(true); }
-} // namespace oneui
+} // namespace oneui::rendering

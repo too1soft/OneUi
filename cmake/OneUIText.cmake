@@ -26,7 +26,7 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/OneUIIcuData.cmake")
 option(ONEUI_LAZY_EMBEDDED_FONTS "Create embedded variable-font weight instances on first use" ON)
 add_library(oneui_text STATIC src/text/text_layout.cpp src/text/font_manager.cpp
-    src/text/embedded_fonts.cpp src/text/canvas_text.cpp src/text/glyph_metrics.cpp)
+    src/text/embedded_fonts.cpp src/text/font_catalog.cpp src/text/canvas_text.cpp src/text/glyph_metrics.cpp)
 target_compile_definitions(oneui_text PRIVATE ONEUI_LAZY_EMBEDDED_FONTS=$<BOOL:${ONEUI_LAZY_EMBEDDED_FONTS}>)
 set_property(SOURCE src/text/embedded_fonts.cpp APPEND PROPERTY COMPILE_OPTIONS
     "$<$<CXX_COMPILER_ID:MSVC>:/GR->" "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-rtti>")
