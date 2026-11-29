@@ -226,6 +226,8 @@ OneUI 目前是 **0.1 开发版**：声明式开发、多语言视图协议、�
 
 ## 文档导航
 
+维护框架、SDK、官网或发布流程，请先读[构建、部署与发布手册](docs/internal/build-release.md)。AI 工程入口为根目录 [AGENTS.md](AGENTS.md)。
+
 | 我想…… | 去看 |
 |---|---|
 | 在项目里接入 OneUI | [预编译 SDK 接入](docs/sdk-quick-start.md) · [C++ 构建](docs/12-getting-started.md) · [Rust 绑定](bindings/rust/README.md) |

@@ -1,6 +1,8 @@
-# 官网 SDK 自动构建与发布
+# SDK 自动发布入口与 preview.2 历史实录
 
-## 当前已上线版本
+当前维护流程见[构建、部署与发布手册](internal/build-release.md)，官网/CLI/插件事务见[官网发布手册](internal/publish-portal.md)。下文保留 2026-10-13 的 preview.2 发布记录；版本、下载数量及当时的验证范围是历史快照，不作为当前线上状态或现场操作入口。
+
+## 2026-10-13 发布记录
 
 2026-10-13 已向 https://oneui.too1.net 发布 `0.1.0-preview.2`，ABI 44，Windows 10/11 x64：
 

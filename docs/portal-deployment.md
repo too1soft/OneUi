@@ -2,6 +2,8 @@
 
 官网由一个 Go 程序提供服务，页面、样式、脚本与文档已嵌入程序。运行机器不需要 Node.js、Go 编译器或 OneUI 开发工具链。
 
+本文是独立部署示例。维护 OneUI 现有生产站点请使用[官网构建与事务发布手册](internal/publish-portal.md)，该站点使用现有容器与绑定目录；不要按下文 systemd 示例替换它。
+
 ## 目录
 
 ```text
@@ -16,9 +18,9 @@ oneui-website/
   oneui.too1.net.nginx.conf
 ```
 
-选择对应系统的程序，其他程序文件可以不上传。保留 releases.json 引用的全部 SDK ZIP 和单独 DLL 文件。当前共 12 个 ZIP、4 个 DLL；只上传程序不能提供下载。不要把源码、私钥或其他业务数据放入分发目录。
+选择对应系统的程序，其他程序文件可以不上传。保留 releases.json 引用的全部 SDK ZIP 和单独 DLL 文件；启用插件和工具目录时还要保留 plugins.json、tools.json 及它们引用的文件。示例文件名使用 preview.1，实际以清单为准。只上传程序不能提供下载。不要把源码、私钥或其他业务数据放入分发目录。
 
-正式域名确定为 `oneui.too1.net`，对外入口为 `https://oneui.too1.net/downloads`。域名已确定不代表已经上线；以下配置须在实际服务器安装并验证。
+正式站点为 `https://oneui.too1.net/downloads`。独立部署时使用自己的域名、目录和服务配置，并验证实际运行结果。
 
 ## Linux 启动
 
@@ -52,7 +54,7 @@ Linux 默认监听 `0.0.0.0:23187`（所有 IPv4 网卡），可通过 `http://�
 3. 将服务示例复制到 `/etc/systemd/system/oneui-site.service`。执行 `sudo systemctl daemon-reload` 和 `sudo systemctl enable --now oneui-site`；用 `systemctl status oneui-site` 查看状态。
 4. 设置域名 DNS 指向服务器；准备该域名的有效 TLS 证书。示例使用 `/etc/letsencrypt/live/oneui.too1.net/`，使用其他证书位置时需修改两条证书路径。
 5. 将 Nginx 示例加入服务器现有配置。先 `sudo nginx -t`，通过后再 reload。示例是完整的 HTTP→HTTPS 跳转与 HTTPS 反代；证书未准备好时不要启用 TLS 配置。
-6. 对外验证 `https://oneui.too1.net/healthz`，应显示 `downloads: 16`；访问 `/downloads`，下载一个 SDK 和一个 DLL，核对页面列出的 SHA256。
+6. 对外验证 `/healthz`，状态应为 `ok`，下载数量应与实际清单一致；访问 `/downloads`，下载 SDK 和运行库，核对页面列出的 SHA256。
 
 ```sh
 # 上线后执行；要求 DNS、证书和服务均已配置
@@ -74,4 +76,4 @@ Linux 程序默认监听 `0.0.0.0:23187`；需要仅允许本机访问时使用 
 - 升级时先上传新版本全部文件，再更新程序及清单，运行 `--check` 后重启。保留上一份程序和清单可用于回滚；回滚不得删除已对外发布的旧版本下载文件。
 - 使用服务管理器收集 stdout/stderr，并设置日志轮转。服务不会记录令牌或 SDK 下载内容。
 
-当前交付完成的是可部署程序与文件；域名解析、生产服务器进程和 HTTPS 配置需要在实际服务器部署后再验证。
+独立部署完成后，核对域名解析、实际加载的程序与清单，以及 HTTPS 下载；后续维护沿用已验证的部署拓扑。
