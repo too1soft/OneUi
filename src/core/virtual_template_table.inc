@@ -1,3 +1,6 @@
+#include "internal/scroll_phase_trace.h"
+#include "internal/table_layout_turn.h"
+
 namespace oneui {
 namespace {
 bool sameTableRect(const Rect& a, const Rect& b) {
@@ -31,8 +34,14 @@ void VirtualTemplateList::layoutInTable(Rect content, Rect viewport) {
 
 void VirtualTemplateList::layoutTableRows() {
     if (!tableLayoutPending_ && tableLayoutVisible_ == visible()) return;
+    auto* turn = children().empty() ? internal::TableLayoutTurn::current : nullptr;
+    if (turn && (turn->skipUnpublishedViewport(tableClip_) || (turn->deferred() && turn->budgetElapsed()))) {
+        turn->defer();
+        return;
+    }
     const bool tracing = internal::scrollTraceEnabled();
     const double started = tracing ? internal::scrollTraceNowMs() : 0.0;
+    internal::ScrollPhaseTrace<3> phases(internal::tablePhaseTraceEnabled());
     size_t created = 0;
     tableLayoutVisible_ = visible();
     auto content = frame().inset(tableInsets_);
@@ -41,6 +50,7 @@ void VirtualTemplateList::layoutTableRows() {
     const float bottom = top + tableClip_.height;
     std::set<std::string> keep;
     const bool hasViewport = content.width > 0.0f && tableClip_.width > 0.0f && tableClip_.height > 0.0f;
+    phases.mark();
     if (visible() && !hasViewport) {
         // Minimizing can deliver a zero client area before the next layout.
         // Keep already realized rows, but retire keys removed from the model.
@@ -55,14 +65,30 @@ void VirtualTemplateList::layoutTableRows() {
         for (auto i = first; i <= last; ++i) {
             if (tops_[i + 1] == tops_[i]) continue;
             if (!mounted_.count(keys_[i])) {
+                if (turn && created && turn->budgetElapsed()) {
+                    // Keep the previous presentation and input geometry until
+                    // every required row can be published in one transaction.
+                    tableLayoutPending_ = true;
+                    turn->defer();
+                    if (tracing)
+                        internal::writeScrollTrace(internal::ScrollTraceEvent{
+                            "virtual_template", "table_prepare_slice", reinterpret_cast<std::uintptr_t>(this),
+                            tableClip_.height, top, tops_.back(), static_cast<double>(mounted_.size()), 0, 0,
+                            internal::scrollTraceNowMs() - started, static_cast<double>(created), content.y});
+                    return;
+                }
                 mountRow(i);
                 ++created;
             }
             keep.insert(keys_[i]);
         }
     }
+    phases.mark();
     publishRows(std::move(keep), content, 0.0f);
+    phases.mark();
     tableLayoutPending_ = false;
+    phases.write("virtual_table_phases", reinterpret_cast<std::uintptr_t>(this),
+        static_cast<double>(created), {"viewport", "mount_rows", "publish_rows"});
     if (tracing && !mounted_.empty()) {
         internal::writeScrollTrace(internal::ScrollTraceEvent{
             "virtual_template", "table_layout", reinterpret_cast<std::uintptr_t>(this),

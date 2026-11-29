@@ -11,6 +11,7 @@
     // are merged here and submitted once per message turn; anything that
     // paints or reads the update region submits the pending rect first.
     void mergeInvalidation(const RECT* rect) {
+        if (startupRaster_.pending()) rect = nullptr;
         if (rect) {
             if (!invalidateAll_) {
                 if (invalidationPending_) {
@@ -25,7 +26,15 @@
         invalidationPending_ = true;
     }
 
-    void queueInvalidation(const RECT* rect) {
+    void prioritizeHandoffFeedback() {
+        if (feedbackOnlyHandoff_ && !clientContentPainting_ && win32::HandoffInputScope::active(hwnd_)) {
+            handoffRefresh_.requestFeedback();
+        }
+    }
+
+    void queueInvalidation(const RECT* rect, bool requestsFeedback = true) {
+        if (rect && win32::VirtualRowDamage::hold(this, hwnd_)) return;
+        if (requestsFeedback) prioritizeHandoffFeedback();
         const bool wasPending = invalidationPending_;
         mergeInvalidation(rect);
         if (!wasPending) {
@@ -40,9 +49,10 @@
         return glWorker_.ready() && win32::experimentalGlWorkerPacesRecording() && glWorker_.deferRecording();
     }
 
-    void invalidateWorkerExtent() {
+    void invalidateWorkerExtent(bool duringInteractiveSizeChange = false) {
+        if (startupRaster_.cancel()) queueInvalidation(nullptr, false);
         if (!glWorker_.ready()) return;
-        glWorker_.invalidateExtent();
+        glWorker_.invalidateExtent(duringInteractiveSizeChange);
         if (invalidationPending_ && win32::experimentalGlWorkerPacesRecording()) {
             mergeInvalidation(nullptr);
             InvalidateRect(hwnd_, nullptr, FALSE);
@@ -50,7 +60,8 @@
     }
 
     void submitInvalidations() {
-        if (!invalidationPending_ || (hwnd_ && IsIconic(hwnd_)) || workerRecordingBlocked()) {
+        if (!invalidationPending_ || startupRaster_.pending() || (hwnd_ && IsIconic(hwnd_)) ||
+            workerRecordingBlocked()) {
             return;
         }
         invalidationPending_ = false;

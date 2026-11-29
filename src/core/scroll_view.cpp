@@ -1,4 +1,5 @@
 #include "oneui/layout/scroll_view.h"
+#include "internal/virtual_row_paint.h"
 
 #include "oneui/style.h"
 #include "oneui/layout/stack.h"
@@ -19,6 +20,10 @@ void ScrollView::setContent(std::shared_ptr<Widget> content) {
     clearChildren();
     content_ = std::move(content);
     if (content_) {
+        if (auto* rows = dynamic_cast<VirtualTemplateList*>(content_.get());
+            rows && !rows->tableViewport_ && !rows->tableRowHeightField().empty()) {
+            rows->useTableViewport();
+        }
         add(content_);
     }
     horizontalScrollOffset_ = clampHorizontalOffset(horizontalScrollOffset_);
@@ -136,7 +141,13 @@ void ScrollView::paint(Canvas& canvas) {
     canvas.save();
     canvas.clipRect(viewport);
     if (content_ && content_->visible()) {
-        content_->paint(canvas);
+        using Paint = internal::VirtualRowPaint;
+        if (Paint::fullClientPaint) {
+            const Paint::Scope<const Widget*> clipped(Paint::clippedContents, content_.get());
+            content_->paint(canvas);
+        } else {
+            content_->paint(canvas);
+        }
     }
     canvas.restore();
 

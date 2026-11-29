@@ -42,7 +42,7 @@ public:
         if (dc_) ReleaseDC(window_, dc_);
     }
 
-    bool initialize(bool warmDriver, double* censusFinishMs = nullptr) {
+    bool openDrawable() {
         if (angle_) {
             angleContext_ = AngleD3D11Context::open(window_, context_);
             return angleContext_ && angleContext_->makeCurrent();
@@ -69,14 +69,22 @@ public:
         const auto bindStarted = now();
         const bool bound = wglMakeCurrent(dc_, gl_) != FALSE;
         trace("wgl_worker_bind_context", bindStarted, bound);
-        if (!bound) return false;
+        return bound;
+    }
+
+    bool initializeWglGanesh(bool warmDriver, double* censusFinishMs) {
         if (warmDriver) warmDriverCensus(censusFinishMs);
-        const auto ganeshStarted = now();
+        const bool tracing = internal::scrollTraceEnabled();
+        const auto ganeshStarted = tracing ? internal::scrollTraceNowMs() : 0.0;
         GrContextOptions options;
         options.fPersistentCache = rendering::shaderCache();
         context_ = GrDirectContexts::MakeGL(
             internal::makeWin32GaneshGlInterface(internal::win32GlNvidiaVendor()), options);
-        trace("wgl_worker_ganesh_context", ganeshStarted, static_cast<bool>(context_));
+        if (tracing) {
+            internal::writeScrollTrace(internal::ScrollTraceEvent{
+                "win32", "wgl_worker_ganesh_context", 0, 0, 0, 0, 0, 0, 0,
+                internal::scrollTraceNowMs() - ganeshStarted, context_ ? 1.0 : 0.0, 0});
+        }
         return static_cast<bool>(context_);
     }
 
@@ -131,19 +139,29 @@ public:
             return GetEnvironmentVariableW(L"ONEUI_WIN32_GL_WORKER_REUSE_WARM_BACKING", value, 2) == 1 &&
                 value[0] == L'1';
         }();
-        return prewarmStartupGlScene(*context_, scene, retained, reuse && retained ? &retained_ : nullptr);
+        static const bool asyncAngleSubmit = [] {
+            wchar_t value[2]{};
+            return GetEnvironmentVariableW(L"ONEUI_WIN32_ANGLE_ASYNC_PREWARM_SUBMIT", value, 2) == 1 &&
+                value[0] == L'1';
+        }();
+        // ANGLE keeps the same EGLContext and worker thread when rebinding
+        // to the live drawable. Both batches remain ordered in that context.
+        const auto sync = angleContext_ && asyncAngleSubmit ? GrSyncCpu::kNo : GrSyncCpu::kYes;
+        return prewarmStartupGlScene(*context_, scene, retained, reuse && retained ? &retained_ : nullptr, sync);
     }
 
-    bool rehearsePresents() {
-        return rehearseStartupGlPresents(*context_, dc_);
+    bool rehearsePresents(int passes) {
+        return rehearseStartupGlPresents(*context_, dc_, passes);
     }
 
     const AngleD3D11Context* angleContext() const { return angleContext_.get(); }
 
+    template<class ClaimPresent>
     RenderResult render(const SkPicture& picture, const GlRenderWorker::Frame& frame,
                         const internal::InteractionSnapshot& snapshot,
                         const std::atomic_uint64_t& extent,
-                        const std::atomic_uint64_t& queuedSerial, bool maySupersede) {
+                        const std::atomic_uint64_t& queuedSerial, bool maySupersede,
+                        ClaimPresent&& claimPresent) {
         const auto width = frame.width;
         const auto height = frame.height;
         const auto current = [&] {
@@ -153,11 +171,9 @@ public:
         const bool warmedBackingFits = !surface_ && retained_ &&
             retained_->width() == width && retained_->height() == height;
         const bool clientChanged = !surface_ || width_ != width || height_ != height;
-        const bool full = frame.damage.left == 0 && frame.damage.top == 0 &&
-            frame.damage.right == width && frame.damage.bottom == height;
         const bool needsFullRecording = frame.retained &&
             (!retained_ || retainedExtent_ != frame.extent || clientChanged);
-        if (needsFullRecording && !full) return RenderResult::Obsolete;
+        if (needsFullRecording && !frame.coversClient()) return RenderResult::Obsolete;
         if (clientChanged || angleDrawableScaled_) {
             int bufferWidth = width;
             int bufferHeight = height;
@@ -200,6 +216,7 @@ public:
             }
             retainedExtent_ = frame.extent;
         }
+        const bool traceCalls = snapshot.paintSequence && internal::win32GlTraceEnabled();
         trace("worker_draw_begin");
         auto* canvas = surface_->getCanvas();
         if (angleDrawableScaled_) {
@@ -208,14 +225,19 @@ public:
                           static_cast<float>(surface_->height()) / height);
         }
         if (frame.retained) {
+            if (traceCalls) trace("worker_picture_replay_begin");
             retained_->getCanvas()->drawPicture(&picture);
+            if (traceCalls) trace("worker_picture_replay_end");
             canvas->clear(SK_ColorBLACK);
+            if (traceCalls) trace("worker_backing_draw_begin");
             retained_->draw(canvas, 0.0f, 0.0f);
+            if (traceCalls) trace("worker_backing_draw_end");
         } else {
+            if (traceCalls) trace("worker_picture_replay_begin");
             canvas->drawPicture(&picture);
+            if (traceCalls) trace("worker_picture_replay_end");
         }
         if (angleDrawableScaled_) canvas->restore();
-        const bool traceCalls = snapshot.paintSequence && internal::win32GlTraceEnabled();
         const bool tracing = traceCalls && internal::scrollTraceEnabled();
         trace("worker_flush_begin");
         if (traceCalls) {
@@ -245,6 +267,7 @@ public:
             trace("worker_present_superseded");
             return RenderResult::Superseded;
         }
+        if (!claimPresent()) return RenderResult::Superseded;
         trace("swap_begin");
         const bool swapped = angleContext_ ? angleContext_->present() : SwapBuffers(dc_) != FALSE;
         trace("swap_return", swapped ? 1 : 0);

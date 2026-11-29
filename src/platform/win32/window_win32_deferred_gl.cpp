@@ -54,7 +54,7 @@ void flushStartupGlScene(GrDirectContext& context, double started) {
 } // namespace
 
 bool prewarmStartupGlScene(GrDirectContext& context, const StartupGlScene& scene, bool retained,
-                          sk_sp<SkSurface>* warmedBacking) {
+                          sk_sp<SkSurface>* warmedBacking, GrSyncCpu sync) {
     const auto started = [] {
         return internal::scrollTraceEnabled() ? internal::scrollTraceNowMs() : -1.0;
     };
@@ -82,15 +82,14 @@ bool prewarmStartupGlScene(GrDirectContext& context, const StartupGlScene& scene
     }
     trace("wgl_prewarm_draw", drawStarted);
     flushStartupGlScene(context, started());
-    // Complete the scratch work before any live-window draw or ownership change.
     const double submitStarted = started();
-    const bool submitted = context.submit(GrSyncCpu::kYes);
-    trace("wgl_prewarm_submit", submitStarted, submitted ? 1.0 : 0.0);
+    const bool submitted = context.submit(sync);
+    trace("wgl_prewarm_submit", submitStarted, submitted ? 1.0 : 0.0, sync == GrSyncCpu::kNo ? 1.0 : 0.0);
     if (submitted && warmedBacking) *warmedBacking = std::move(source);
     return submitted;
 }
 
-bool rehearseStartupGlPresents(GrDirectContext& context, HDC scratchDc) {
+bool rehearseStartupGlPresents(GrDirectContext& context, HDC scratchDc, int passes) {
     RECT bounds{};
     if (!GetClientRect(WindowFromDC(scratchDc), &bounds) || bounds.right <= 0 || bounds.bottom <= 0) return false;
     GrGLFramebufferInfo framebuffer{};
@@ -101,7 +100,7 @@ bool rehearseStartupGlPresents(GrDirectContext& context, HDC scratchDc) {
     if (!surface) return false;
     const bool tracing = internal::scrollTraceEnabled();
     const auto now = [tracing] { return tracing ? internal::scrollTraceNowMs() : -1.0; };
-    for (int pass = 1; pass <= 2; ++pass) {
+    for (int pass = 1; pass <= passes; ++pass) {
         surface->getCanvas()->clear(pass == 1 ? SK_ColorBLACK : SK_ColorWHITE);
         const auto flush = now();
         context.flush();

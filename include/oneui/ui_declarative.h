@@ -67,6 +67,7 @@ public:
     // Resolve authored CSS dimensions into the parent's Yoga constraints after
     // assembly. Native leaf measurement must not override explicit CSS sizes.
     void applyBaseLayouts();
+    void applyDetachedBaseLayouts(const std::shared_ptr<Widget>& root);
     void refreshBaseLayouts();
     void invalidateBaseLayouts() { ++baseLayoutRevision_; }
     // Bound layout attributes remain the base beneath CSS/container overrides.
@@ -74,7 +75,26 @@ public:
     struct Source { std::string component, file; int line=0; };
 private:
     friend class Mount;
-    struct Entry { std::weak_ptr<Widget> widget; std::string component, classes; std::weak_ptr<Stack> content; std::string tone, file; int line=0; bool invalid=false; mutable bool initialStylePending=false; std::string appearance,variant; };
+    struct LayoutDefaults {
+        Size size;
+        StackDirection direction = StackDirection::Column;
+        bool wrap = false;
+        std::optional<StackFlex> flex;
+        std::weak_ptr<Stack> parent;
+    };
+    struct Entry {
+        std::weak_ptr<Widget> widget;
+        std::string component, classes;
+        std::weak_ptr<Stack> content;
+        std::string tone, file;
+        int line = 0;
+        bool invalid = false;
+        mutable bool initialStylePending = false;
+        std::string appearance, variant;
+        // Captured just before the first style override, with the same lifetime
+        // as the registration. Mounting a row needs no separate map node.
+        mutable std::optional<LayoutDefaults> layoutDefaults;
+    };
     std::vector<Entry> entries_;
     StyleSheet sheet_;
     Density density_=Density::Comfortable;
@@ -88,13 +108,12 @@ private:
         std::size_t effectiveVersion=~size_t{};
         std::vector<bool> effectiveMatches;
     };
-    struct LayoutDefaults {Size size;StackDirection direction=StackDirection::Column;bool wrap=false;std::optional<StackFlex> flex;std::weak_ptr<Stack> parent;std::weak_ptr<Widget> widget;};
     size_t treeVersion_=0;
     std::map<const Widget*,QueryState> queries_;
-    std::map<const Widget*,LayoutDefaults> layoutDefaults_;
     std::unordered_map<const Widget*, std::weak_ptr<Stack>> baseLayoutParents_;
     std::uint64_t baseLayoutRevision_ = 1;
     std::uint64_t appliedBaseLayoutRevision_ = 0;
+    bool hasCapturedLayoutDefaults_ = false;
     std::shared_ptr<int> queryLifetime_=std::make_shared<int>(0);
     std::vector<std::string> queryDiagnostics_;
     std::map<const Widget*,std::shared_ptr<StyleSheet>> localThemes_;
@@ -107,6 +126,8 @@ private:
     void configureQuery(const std::shared_ptr<Widget>&,const StyleBox&);
     bool evaluateQuery(const std::shared_ptr<Stack>&);
     void applyLayout(const Entry&,const StyleBox&,const std::shared_ptr<Stack>&,const StyleLayout& = {});
+    struct BaseLayoutStyle { StyleBox box; StyleLayout layout; bool applies = false; };
+    BaseLayoutStyle resolveBaseLayout(const Entry&) const;
     void applyBaseLayouts(bool force);
     void restoreQueryLayouts();
     void apply(const Entry& entry, const StyleSheet& supplied) {
@@ -144,9 +165,11 @@ private:
         }
         auto box = sheet.resolve(n);
         if (w->hasExtensionOwner()) w->applyExtensionStyle(sheet,n);
+        // The control adapters own their working node. Once this branch has
+        // finished reading the selector, transfer its class storage to them.
         if(entry.component=="DataMenu") {
             auto menu=std::dynamic_pointer_cast<Menu>(std::dynamic_pointer_cast<View>(w)->children().front());
-            menu->setStyleSheet(std::make_shared<StyleSheet>(sheet),n); return;
+            menu->setStyleSheet(std::make_shared<StyleSheet>(sheet),std::move(n)); return;
         }
         rememberStyleDiagnostic(w,n,box);
         configureQuery(w,box);
@@ -185,10 +208,10 @@ private:
             if(host->themed() && !host->children().empty())applyNativeTheme(*host->children().front(),sheet,host->hasCompositionOwner());return;
         }
         if(auto card=std::dynamic_pointer_cast<Card>(w)){card->setStyleBox(box);return;}
-        if(auto state=std::dynamic_pointer_cast<StateView>(w)){state->setStyleSheet(std::make_shared<StyleSheet>(sheet),n);return;}
-        if(auto menu=std::dynamic_pointer_cast<Menu>(w)){menu->setStyleSheet(std::make_shared<StyleSheet>(sheet),n);return;}
+        if(auto state=std::dynamic_pointer_cast<StateView>(w)){state->setStyleSheet(std::make_shared<StyleSheet>(sheet),std::move(n));return;}
+        if(auto menu=std::dynamic_pointer_cast<Menu>(w)){menu->setStyleSheet(std::make_shared<StyleSheet>(sheet),std::move(n));return;}
         if(auto surface=std::dynamic_pointer_cast<InteractiveSurface>(w)) {
-            surface->setStyle(interactiveSurfaceStyleFromStyleSheet(sheet,n));
+            surface->setStyle(interactiveSurfaceStyleFromStyleSheet(sheet,std::move(n)));
             surface->setPadding(box.padding.value_or(Insets{}));return;
         }
         if(auto slider=std::dynamic_pointer_cast<Slider>(w)){applyNativeTheme(*slider,sheet);return;}
@@ -197,18 +220,20 @@ private:
         if(auto tabs=std::dynamic_pointer_cast<Tabs>(w)) {
             bool authored=false;
             for(auto state:{StyleStateNone,StyleStateHover,StyleStateActive,StyleStateSelected,StyleStateDisabled,StyleStateFocus}) {
-                auto node=n;node.state=state;const auto value=sheet.resolve(node);
+                n.state = state;
+                const auto value = sheet.resolve(n);
                 authored|=value.background.color.has_value() || value.foreground.has_value() || value.borderColor.has_value() ||
                     value.borderWidth.has_value() || value.radius.has_value() || value.content.backgroundColor.has_value() ||
                     value.content.radius.has_value() || value.padding.has_value() || value.fontSize.has_value() ||
                     value.fontWeight.has_value() || value.textInset.has_value() || value.outlineColor.has_value() || value.outlineWidth.has_value() || value.outlineOffset.has_value();
             }
+            n.state = StyleStateNone;
             if(authored)tabs->setStyleOverride(tabsStyleOverrideFromStyleSheet(sheet,n));
             else applyNativeTheme(*tabs,sheet);
             return;
         }
         if(auto progress=std::dynamic_pointer_cast<ProgressBar>(w)) {
-            auto style=progressBarStyleOverrideFromStyleSheet(sheet,n);
+            auto style=progressBarStyleOverrideFromStyleSheet(sheet,std::move(n));
             const auto palette=nativePalette(sheet);
             style.trackBackground=style.trackBackground.value_or(palette.line);
             style.fill=style.fill.value_or(palette.accent);
@@ -220,22 +245,22 @@ private:
         if (auto v = std::dynamic_pointer_cast<Button>(w)) {
             v->setIconColor(sheet.resolveLayout(n).iconColor);
             v->setCaptionOffsetY(box.titleOffsetY.value_or(0));
-            v->setStyleOverride(buttonStyleOverrideFromStyleSheet(sheet,n));
+            v->setStyleOverride(buttonStyleOverrideFromStyleSheet(sheet,std::move(n)));
         }
         else if (auto v = std::dynamic_pointer_cast<TextField>(w)) {
-            v->setStyleOverride(textFieldStyleOverrideFromStyleSheet(sheet,n));
+            v->setStyleOverride(textFieldStyleOverrideFromStyleSheet(sheet,std::move(n)));
             v->setFontSize(box.fontSize.value_or(14));
         }
-        else if (auto v = std::dynamic_pointer_cast<Checkbox>(w)) v->setStyleOverride(checkboxStyleOverrideFromStyleSheet(sheet,n));
-        else if (auto v = std::dynamic_pointer_cast<TreeView>(w)) v->setStyleOverride(treeViewStyleOverrideFromStyleSheet(sheet,n));
-        else if (auto v = std::dynamic_pointer_cast<DataGrid>(w)) v->setStyleOverride(tableStyleOverrideFromStyleSheet(sheet,n));
-        else if (auto v = std::dynamic_pointer_cast<CodeEditor>(w)) v->setStyle(codeEditorStyleFromStyleSheet(sheet,n));
-        else if (auto v = std::dynamic_pointer_cast<Switch>(w)) v->setStyleOverride(switchStyleOverrideFromStyleSheet(sheet,n));
-        else if (auto v = std::dynamic_pointer_cast<Select>(w)) v->setStyleOverride(selectStyleOverrideFromStyleSheet(sheet,n));
-        else if (auto v = std::dynamic_pointer_cast<Dialog>(w)) v->setStyleSheet(std::make_shared<StyleSheet>(sheet),n);
-        else if (auto v = std::dynamic_pointer_cast<Popup>(w)) v->setStyleOverride(popupStyleOverrideFromStyleSheet(sheet,n));
-        else if (auto v = std::dynamic_pointer_cast<List>(w)) v->setStyleOverride(listStyleOverrideFromStyleSheet(sheet,n));
-        else if (auto v = std::dynamic_pointer_cast<VirtualList>(w)) v->setStyleOverride(listStyleOverrideFromStyleSheet(sheet,n));
+        else if (auto v = std::dynamic_pointer_cast<Checkbox>(w)) v->setStyleOverride(checkboxStyleOverrideFromStyleSheet(sheet,std::move(n)));
+        else if (auto v = std::dynamic_pointer_cast<TreeView>(w)) v->setStyleOverride(treeViewStyleOverrideFromStyleSheet(sheet,std::move(n)));
+        else if (auto v = std::dynamic_pointer_cast<DataGrid>(w)) v->setStyleOverride(tableStyleOverrideFromStyleSheet(sheet,std::move(n)));
+        else if (auto v = std::dynamic_pointer_cast<CodeEditor>(w)) v->setStyle(codeEditorStyleFromStyleSheet(sheet,std::move(n)));
+        else if (auto v = std::dynamic_pointer_cast<Switch>(w)) v->setStyleOverride(switchStyleOverrideFromStyleSheet(sheet,std::move(n)));
+        else if (auto v = std::dynamic_pointer_cast<Select>(w)) v->setStyleOverride(selectStyleOverrideFromStyleSheet(sheet,std::move(n)));
+        else if (auto v = std::dynamic_pointer_cast<Dialog>(w)) v->setStyleSheet(std::make_shared<StyleSheet>(sheet),std::move(n));
+        else if (auto v = std::dynamic_pointer_cast<Popup>(w)) v->setStyleOverride(popupStyleOverrideFromStyleSheet(sheet,std::move(n)));
+        else if (auto v = std::dynamic_pointer_cast<List>(w)) v->setStyleOverride(listStyleOverrideFromStyleSheet(sheet,std::move(n)));
+        else if (auto v = std::dynamic_pointer_cast<VirtualList>(w)) v->setStyleOverride(listStyleOverrideFromStyleSheet(sheet,std::move(n)));
         else if (auto v = std::dynamic_pointer_cast<Table>(w)) {
             v->setStyleOverride(tableStyleOverrideFromStyleSheet(sheet,n));
             const auto layout = sheet.resolveLayout(n);
@@ -339,11 +364,12 @@ public:
         if (!next.addRulesFromCss(validatedCss,&error)) throw std::invalid_argument(error);
         // Validate resolved tokens too: var(--gradient) must not bypass the
         // strict entry's component consumption checks.
-        for(const auto& rule:next.rules()) if(rule.box.background.gradient || rule.box.background.gradientStart) {
+        next.visitRules([](const StyleRule& rule) {
+            if (!rule.box.background.gradient && !rule.box.background.gradientStart) return;
             const auto tag=rule.selector.substr(0,rule.selector.find_first_of(".:"));
             if(tag!="stack" && tag!="scroll-view" && tag!="button" && tag!="input" && tag!="card")
                 throw std::invalid_argument("Gradient is not consumed by "+tag+" in "+rule.selector);
-        }
+        });
         // Force variable resolution before committing the sheet.
         for (auto& entry : entries_) { StyleNode n{syntax::componentTag(entry.component), {"one-"+entry.component},0}; next.resolve(n); }
         next.setTransientStyleSheet(sheet_.transientStyleSheet());
@@ -360,10 +386,12 @@ public:
         for(auto& entry:entries_)apply(entry,sheet_);
     }
     void remapWidgets(const std::map<const Widget*,std::shared_ptr<Widget>>& replacements) {
-        queries_.clear();layoutDefaults_.clear();++treeVersion_;
+        queries_.clear();++treeVersion_;
+        hasCapturedLayoutDefaults_ = false;
         invalidateBaseLayouts();
         entryIndices_.reset();
         for(auto& entry:entries_) {
+            entry.layoutDefaults.reset();
             if(auto widget=entry.widget.lock()) {
                 auto found=replacements.find(widget.get());
                 if(found!=replacements.end())entry.widget=found->second;
@@ -396,6 +424,10 @@ class Mount {
     std::shared_ptr<NativeEntries> natives_ = std::make_shared<NativeEntries>();
     std::shared_ptr<Clipboard> clipboard_;
     std::shared_ptr<const oneui::views::components::Registry> components_;
+    static bool isPlainStack(const std::string& type) {
+        return type == "Row" || type == "Column" || type == "Surface";
+    }
+    Element makePlainStack(std::string type, std::vector<Node> children, std::string classes, bool deferStyle);
     Element makeImpl(std::string type, std::vector<Element> children, std::string classes, bool deferStyle);
     void finishInitialStyle(const Element& e) { styles_->finishInitialStyle(e); }
 public:

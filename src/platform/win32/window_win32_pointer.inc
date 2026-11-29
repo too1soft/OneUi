@@ -1,5 +1,5 @@
     void updateCursor(Point point, bool force = false) {
-        if (!prepareInputLayout()) return;
+        if (!prepareInputLayout(point)) return;
         CursorKind next = CursorKind::Default;
         if (content_ && content_->visible()) {
             next = content_->cursor(point);
@@ -24,7 +24,7 @@
     void dispatchMouseMove(Point point) {
         trackMouseLeave();
         const auto alive = callbackWindowAlive_;
-        if (!prepareInputLayout()) {
+        if (!prepareInputLayout(point)) {
             if (alive->load(std::memory_order_acquire)) clearTooltip();
             return;
         }
@@ -167,6 +167,34 @@
         dispatchMouse(lParam, button, 1, "pointer_up", [](Widget& widget, const MouseEvent& event) {
             return widget.onMouseUp(event);
         });
+    }
+
+    void dispatchLeftPress(LPARAM lParam, int clickCount = 1) {
+        const auto alive = callbackWindowAlive_;
+        SetFocus(hwnd_);
+        if (!alive->load(std::memory_order_acquire)) return;
+        SetCapture(hwnd_);
+        if (!alive->load(std::memory_order_acquire)) return;
+        leftMouseCaptured_ = GetCapture() == hwnd_;
+        dispatchMouseDown(lParam, MouseButton::Left, clickCount);
+    }
+
+    void dispatchLeftRelease(LPARAM lParam) {
+        const auto alive = callbackWindowAlive_;
+        // ReleaseCapture sends WM_CAPTURECHANGED synchronously. A normal release
+        // must still reach the pressed widget even though capture has ended.
+        leftMouseCaptured_ = false;
+        if (GetCapture() == hwnd_) ReleaseCapture();
+        if (!alive->load(std::memory_order_acquire)) return;
+        internal::PointerReleaseCallbacks::Actions actions;
+        {
+            internal::PointerReleaseCallbacks scope(*this, actions);
+            dispatchMouseUp(lParam, MouseButton::Left);
+        }
+        for (auto& action : actions) {
+            if (!alive->load(std::memory_order_acquire)) break;
+            action();
+        }
     }
 
     void dispatchMouseWheel(WPARAM wParam, LPARAM lParam) {
