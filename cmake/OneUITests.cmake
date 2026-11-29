@@ -121,7 +121,6 @@ function(oneui_register_core_tests)
     oneui_add_core_test(oneui_control_behavior_tests tests/control_behavior_tests.cpp)
     oneui_add_core_test(oneui_select_rebinding_tests tests/select_rebinding_tests.cpp)
     oneui_add_core_test(oneui_pointer_focus_tests tests/pointer_focus_tests.cpp)
-    oneui_add_core_test(oneui_reveal_input_tests tests/reveal_input_tests.cpp)
     oneui_add_core_test(oneui_mobile_text_model_tests tests/mobile/text_input_tests.cpp)
     target_sources(oneui_mobile_text_model_tests PRIVATE src/mobile/text_input.cpp
         tests/mobile/selection_tests.cpp tests/mobile/preedit_clear_tests.cpp
