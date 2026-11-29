@@ -1053,6 +1053,12 @@ ONEUI_API void oneui_label_set_line_height(OneUiWidget* label, float line_height
  * Setters never dispatch these phases. Callbacks execute on the UI thread. */
 typedef void (*OneUiSliderInteractionCallback)(int phase, double value, void* user_data);
 ONEUI_API OneUiWidget* oneui_slider_create(void);
+/* Shared interactive puzzle presentation. Verification remains in the host. */
+ONEUI_API OneUiWidget* oneui_puzzle_slider_create(int dark);
+ONEUI_API int oneui_puzzle_slider_set_challenge_utf8(OneUiWidget* slider,
+    OneUiUtf8String background_png, OneUiUtf8String piece_png,
+    int width, int height, int piece_size, int y, float display_width);
+ONEUI_API void oneui_puzzle_slider_set_on_released(OneUiWidget* slider, OneUiIntCallback callback, void* user_data);
 ONEUI_API void oneui_slider_set_range(OneUiWidget* slider, double minimum, double maximum);
 ONEUI_API void oneui_slider_set_step(OneUiWidget* slider, double step);
 ONEUI_API void oneui_slider_set_value(OneUiWidget* slider, double value);

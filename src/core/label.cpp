@@ -148,6 +148,7 @@ Size Label::naturalTextSize() const {
     options.size = fontSize_;
     options.weight = fontWeight_;
     options.scale = textDpiScale();
+    options.lineHeight = lineHeight_;
     options.spans = textSpans_;
     const auto layout = text::Layout::make(text(), options);
     const float inset = indicatorDiameter_ > 0 ? indicatorDiameter_ + indicatorGap_ : 0.0f;
@@ -215,6 +216,7 @@ void Label::paint(Canvas& canvas) {
     style.options = textOptions_;
     style.fontSize = fontSize_; style.fontWeight = fontWeight_;
     style.fontFamily = textFontFamily(); style.align = align_;
+    style.lineHeight = lineHeight_;
     style.ellipsis = true;
     style.spans = textSpans_;
     if (textWrapping_) {

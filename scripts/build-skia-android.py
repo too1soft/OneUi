@@ -15,7 +15,7 @@ from mobile_build_budget import guarded_run
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ndk', type=Path, required=True)
-    parser.add_argument('--abi', choices=['x86_64', 'arm64-v8a'], default='x86_64')
+    parser.add_argument('--abi', choices=['x86_64', 'arm64-v8a', 'armeabi-v7a'], default='x86_64')
     parser.add_argument('--jobs', type=int, choices=range(1, 9), default=3)
     parser.add_argument('--artifact-audit', type=Path)
     parser.add_argument('--ssh-host')
@@ -35,7 +35,8 @@ def main():
                     '-P', str(root / 'scripts/apply-skia-patches.cmake')], check=True)
     flags = {
         'is_debug': False, 'is_official_build': True,
-        'target_os': 'android', 'target_cpu': 'x64' if args.abi == 'x86_64' else 'arm64',
+        'target_os': 'android',
+        'target_cpu': {'x86_64': 'x64', 'arm64-v8a': 'arm64', 'armeabi-v7a': 'arm'}[args.abi],
         'ndk': ndk.as_posix(), 'ndk_api': 28,
         'skia_use_system_expat': False, 'skia_use_system_harfbuzz': False,
         'skia_use_system_icu': False, 'skia_use_system_freetype2': False,

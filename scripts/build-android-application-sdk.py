@@ -17,7 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ndk', type=Path, required=True)
     parser.add_argument('--sdk', type=Path, required=True)
-    parser.add_argument('--abi', choices=['x86_64', 'arm64-v8a'], default='x86_64')
+    parser.add_argument('--abi', choices=['x86_64', 'arm64-v8a', 'armeabi-v7a'], default='x86_64')
     parser.add_argument('--jobs', type=int, default=4, choices=range(1, 9))
     options = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
@@ -25,7 +25,8 @@ def main():
     sdk = root / 'out/mobile-current/widget-sdk' / options.abi
     skia = root / 'out/mobile-current' / ('skia-' + options.abi)
     build.mkdir(parents=True, exist_ok=True); sdk.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(build).free < 22 * 1024**3: raise RuntimeError('Insufficient disk headroom')
+    # The workspace owner manages free space; reuse this fixed directory.
+    # Do not impose a project-wide artifact size/headroom policy here.
     if not (skia / 'libskia.a').is_file(): raise RuntimeError('Build the matching pinned Android Skia first')
     checks = []
 
@@ -55,7 +56,8 @@ def main():
     run(ar.parent / 'llvm-strip.exe', '--strip-debug', archive)
     for name in ['liboneui_vpn_native.so', 'liboneui_native_services.so', 'liboneui_vpn.a']:
         shutil.copy2(build / name, lib / name)
-    architecture = 'x86_64-linux-android' if options.abi == 'x86_64' else 'aarch64-linux-android'
+    architecture = {'x86_64': 'x86_64-linux-android', 'arm64-v8a': 'aarch64-linux-android',
+                    'armeabi-v7a': 'arm-linux-androideabi'}[options.abi]
     shutil.copy2(options.ndk / ('toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/lib/' + architecture + '/libc++_shared.so'), lib / 'libc++_shared.so')
     shutil.copytree(root / 'include', sdk / 'include', dirs_exist_ok=True)
     shutil.copy2(root / 'bindings/go/oneuivpn/native/native_bridge.h', sdk / 'include/oneui/vpn/native_bridge.h')

@@ -188,6 +188,7 @@ set(ONEUI_C_API_SOURCES
     src/capi/oneui_c_api_table.cpp
     src/capi/oneui_c_api_media.cpp
     src/capi/oneui_c_api_selection.cpp
+    src/capi/oneui_c_api_control_palette.cpp
     src/capi/oneui_c_api_navigation.cpp
     src/capi/oneui_c_api_overlays.cpp
     src/capi/oneui_c_api_virtual_list.cpp
