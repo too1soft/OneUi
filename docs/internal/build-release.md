@@ -31,7 +31,7 @@ git worktree list
 - Plugin SDK/插件版本来自各自 `oneui-plugin.json`；服务 ABI 来自公开 C 函数表。ABI 不变也可发布补丁版。
 - 官网/CLI 版本由 Go `main.buildVersion` 指定；`/healthz.version` 是程序版本，不是 SDK 版本。
 
-2026-11-29 的只读核对：官网/CLI preview.6，核心 SDK 最新 preview.4，UUID/独立 Plugin SDK 0.1.1，47 个下载。**这只是核对快照，执行时重新查询：**
+2026-11-29 的发布核对：官网/CLI preview.7，核心 SDK preview.5 / ABI 47（Windows modern x64 与 Mac arm64），Status 0.1.1 / ABI 47，UUID/独立 Plugin SDK 0.1.1 / Plugin ABI 1，共 57 个下载。来源与验收见[当前发布记录](release-current.md)。**这只是核对快照，执行时重新查询：**
 
 ```powershell
 Invoke-RestMethod https://oneui.too1.net/healthz

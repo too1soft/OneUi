@@ -152,6 +152,15 @@ Mac 使用目标 `macos-native-arm64`，配置时增加 `-DCMAKE_OSX_DEPLOYMENT_
 
 不同平台的 Status 包必须来自相同干净源码提交，合并 artifacts 前核对 manifest、description、sourceCommit 和每个 ZIP 的 SHA256。官网发布使用 `--site-only` 追加该新版本，同时保留旧版本。上线后用正式 CLI 安装插件、从公网获取匹配核心 SDK，再编译独立消费者。
 
+公网实跑入口（两端在各自原生主机执行；不会重编框架）：
+
+```sh
+python -B scripts/test-status-public.py --cli <正式CLI绝对路径> \\
+  --work out/plugins-current/status-public-current
+```
+
+该验证器核对 CLI 的公开 SHA256，下载 SDK preview.5，安装 Status 0.1.1，编译并运行独立消费者，再离线恢复。记录保存在固定 work 下的 verification.json/log；覆盖其他版本时显式传 `--sdk-version`、`--plugin-version`，并先核对 ABI。
+
 ## 移动端与证据
 
 Android/iOS/HarmonyOS 分别使用 `build-android-application-sdk.py`、`build-ios-application-sdk.py`、`build-harmony-application-sdk.py`，先读 `--help`、[移动宿主](../mobile-support.md)及对应平台文档。它们不是官网/桌面发布命令。真实目标、设备运行和签名需要独立证据；本手册不把脚本存在当作平台验收成功。

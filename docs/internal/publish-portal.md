@@ -8,7 +8,7 @@
 - 主机和当前认证方式以用户维护的 `E:/project/document/pwd/统一环境清单.md` 为准，OneUI 在其中的**主机 B**。该文件含实际凭据，不要输出全文/表格行，也不要复制进仓库、日志或普通知识文档。
 - 本机忽略配置 `website/deploy/oneui-production.json`，不能提交。新检出参考 [配置模板](../../website/deploy/oneui-production.example.json)；本机现有真实配置在 `E:/project/byname/oneui/website/deploy/oneui-production.json`。复用其绝对路径即可。
 - 2026-11-29 已按清单第 2.3 节核对：生产 SSH 仅接受公钥，使用清单登记的既有运维私钥。本机文件引用为 `C:/Users/Administrator/.ssh/wyc_incident_ops_ed25519`。配置必须使用 `authentication: key` 和绝对 `identityFile`；私钥内容不进入仓库。换机或轮换后重新查统一清单，不恢复旧密码登录、不擅自复用别的产品部署账号。
-- 本轮通过 [portal-ops.py](../../scripts/portal-ops.py) 的 `inspect` 实际核对了 key 认证、known_hosts、Docker 挂载与三个目录；没有发布/重启。旧配置的密码方式会被服务器拒绝，已修正本机忽略配置。
+- 建立手册时通过 [portal-ops.py](../../scripts/portal-ops.py) 的 `inspect` 核对了 key 认证、known_hosts、Docker 挂载与三个目录。随后正式发布了 SDK preview.5 和官网/CLI preview.7，见[当前发布记录](release-current.md)。旧配置的密码方式会被服务器拒绝，本机忽略配置已修正。
 - 历史密码环境的桥接仍保留：MyStudio `https://hkoosstudio.too1.net`，项目引用 `-l9ttZtpJcpAUs6fUrkp`，旧 SSH 密码记录 `DfNnXQYOQ5wyc7UaiRRC`。这些 ID 不是密码，**旧记录不适用于当前公钥端点**。`--vault` 只在已确认支持密码认证的授权环境使用。
 - 私有头部助手默认在 `~/.mystudio/clients/mystudio_hkoosstudio_too1_net/codex/headers.py`。桥接只向上述固定 HTTPS origin 请求凭据，拒绝重定向，把密码放在内存/stdin；不保存密码、不修改客户端权限。文档核对、`--help` 和本地回归无需读取生产密码。
 
@@ -161,6 +161,8 @@ python -X utf8 -B scripts/portal-ops.py --config $config @auth publish-sdk -- `
 ```
 
 两次事务分别留回执。若第二步失败，先检查它的自动回滚结果；第一步成功发布的 SDK 仍然有效。不要用 CLI 版本去选择不同版本的 SDK ZIP，也不要把 UI ABI 47 的组件包覆盖到历史 ABI 46 的包版本。
+
+服务启动会校验全部下载。SDK 与 portal 的启动健康检查最多等待 120 秒；SDK 的 commit/rollback SSH 请求允许 420 秒。旧 SDK 发布器约 10 秒的等待会误判尚在校验的进程。重启失败先检查目录哈希、回执、实际公网版本和容器状态，不能盲目重试或仅凭上传完成判断发布成功。
 
 
 实际发布器：只读核对现场与 stamp → 持发布锁 → 上传缺少的文件 → 全量哈希、历史和目录预检 → 用候选程序 `--check` → 保存前次程序/三清单/校验清单 → 原子切换 → 仅重启 `oneui` → 核对实际加载清单 → 公网核对三个 API、页面、每个输入文件完整 SHA256。失败会尝试恢复；必须检查返回结果，不能把“已上传”当成成功。
