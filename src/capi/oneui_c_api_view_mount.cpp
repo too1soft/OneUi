@@ -206,6 +206,25 @@ void oneui_view_mount_destroy(OneUiViewMount *handle) {
         mount->close();
     });
 }
+namespace {
+std::string cachedLowerCss(const std::string& raw) {
+    struct Entry {
+        std::string raw;
+        std::string lowered;
+    };
+    thread_local std::vector<Entry> cache;
+    for (const auto& entry : cache) {
+        if (entry.raw == raw) return entry.lowered;
+    }
+    auto lowered = oneui::ui::syntax::css(raw);
+    if (raw.size() <= 256 * 1024) {
+        if (cache.size() >= 16) cache.erase(cache.begin());
+        cache.push_back(Entry{raw, lowered});
+    }
+    return lowered;
+}
+} // namespace
+
 OneUiViewResult oneui_view_mount_set_styles(OneUiViewMount *handle, OneUiUtf8String css,
                                             uint32_t density) {
     return call(__func__, [&] {
@@ -220,7 +239,7 @@ OneUiViewResult oneui_view_mount_set_styles(OneUiViewMount *handle, OneUiUtf8Str
         catch (...) { }
         auto mark = [&] { return trace ? oneui::internal::scrollTraceNowMs() : 0.0; };
         const double start = mark();
-        auto external = oneui::ui::syntax::css(text(css));
+        auto external = cachedLowerCss(text(css));
         const double lowered = mark();
         auto combined = external;
         auto view = mount->active.lock();
