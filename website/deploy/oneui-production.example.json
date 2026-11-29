@@ -1,0 +1,14 @@
+{
+  "host": "HOST_FROM_APPROVED_LOCAL_CONFIGURATION",
+  "port": 22,
+  "user": "USER_FROM_APPROVED_LOCAL_CONFIGURATION",
+  "authentication": "key",
+  "identityFile": "ABSOLUTE_PATH_TO_APPROVED_PRIVATE_KEY",
+  "knownHosts": "~/.ssh/known_hosts",
+  "directory": "/apps/oneui",
+  "container": "oneui",
+  "containerDirectory": "/app",
+  "binary": "oneui",
+  "healthUrl": "http://127.0.0.1:23187/healthz",
+  "publicUrl": "https://oneui.too1.net"
+}
