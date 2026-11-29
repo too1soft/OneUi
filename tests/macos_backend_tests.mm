@@ -5,14 +5,28 @@
 #include "oneui/controls/progress_bar.h"
 #include "oneui/platform/window.h"
 #include "oneui/oneui_c_api.h"
+#include "oneui/ui_declarative.h"
 #include "platform/shared/desktop_window.h"
 #include "platform/shared/native_desktop_services.h"
+#include "support/recording_canvas.h"
 #include <iostream>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <thread>
 #include <vector>
+#include <string_view>
+
+@interface OneUiTestWheelEvent : NSEvent
+@property(nonatomic) CGFloat sampleDelta;
+@property(nonatomic) BOOL precise;
+@end
+@implementation OneUiTestWheelEvent
+- (NSPoint)locationInWindow { return NSMakePoint(24, 24); }
+- (CGFloat)scrollingDeltaY { return self.sampleDelta; }
+- (BOOL)hasPreciseScrollingDeltas { return self.precise; }
+- (NSEventModifierFlags)modifierFlags { return 0; }
+@end
 
 // Deliberately calls the real NSView input protocol on the process main
 // thread. These tests require AppKit; portable offset tests run on every OS.
@@ -20,6 +34,61 @@ namespace {
 int failures = 0;
 void check(bool value, const char* name) {
     if (!value) { std::cerr << name << '\n'; ++failures; }
+}
+void testWheelUnits() {
+    class WheelProbe final : public oneui::Widget {
+    public:
+        float delta = 0.f;
+        int calls = 0;
+        bool onMouseWheel(const oneui::MouseWheelEvent& event) override {
+            delta = event.deltaY;
+            ++calls;
+            return true;
+        }
+        void paint(oneui::Canvas&) override {}
+    };
+    auto window = oneui::Window::create(L"Cocoa wheel units", 320, 200);
+    window->initialize();
+    auto probe = std::make_shared<WheelProbe>();
+    window->setContent(probe);
+    probe->setFrame({0, 0, 320, 200});
+    NSWindow* native = (__bridge NSWindow*)window->nativeHandle();
+    OneUiTestWheelEvent* event = [OneUiTestWheelEvent new];
+    event.sampleDelta = -1.;
+    [native.contentView scrollWheel:event];
+    check(probe->calls == 1 && std::abs(probe->delta + 1.f) < .0001f,
+          "Discrete Mac wheel retains one step instead of forty steps");
+    event.precise = YES;
+    event.sampleDelta = -40.;
+    [native.contentView scrollWheel:event];
+    check(probe->calls == 2 && std::abs(probe->delta + 1.f) < .0001f,
+          "Forty trackpad points normalize to one wheel step");
+    event.sampleDelta = .25;
+    [native.contentView scrollWheel:event];
+    check(probe->calls == 3 && std::abs(probe->delta - .00625f) < .00001f,
+          "Trackpad fractional deltas and direction remain precise");
+    window->close();
+}
+void testRecoverableContainerQuery() {
+    oneui::ui::Mount mount({}, std::make_shared<oneui::ui::StyleRegistry>(), {});
+    auto inner = mount.make("Column", {mount.make("Text")}, "inner");
+    auto outer = mount.make("Column", {inner}, "outer");
+    mount.styles()->replace(".outer{container-name:o;container-type:size;}"
+        ".inner{container-name:i;container-type:size;}"
+        "@container o (width > 1px){.inner{height:200px;}}");
+    auto window = oneui::Window::create(L"Recoverable terminal layout", 500, 500);
+    window->initialize();
+    window->setContent(outer.widget);
+    bool continued = false;
+    window->post([&] {
+        oneui::test_support::RecordingCanvas canvas;
+        outer.widget->setFrame({0, 0, 500, 500});
+        outer.widget->paint(canvas);
+        check(!mount.styles()->queryDiagnostics().empty(), "Invalid nested query records a diagnostic");
+        window->post([&] { continued = true; window->close(); });
+    });
+    const auto result = window->run();
+    check(result == 0 && continued, "Invalid query does not unwind the Cocoa event loop");
 }
 NSEvent* modifierEvent(NSWindow* window, unsigned short key, NSEventModifierFlags flags) {
     return [NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint
@@ -295,9 +364,18 @@ void testModalLifetimeAndScaling() {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     @autoreleasepool {
-        @try { testApplicationMenu(); testNativeInput(); testNativeServices(); testModalLifetimeAndScaling(); testNativeAccessibility(); testNativeAccessibleTextAndValue(); }
+        @try {
+            if (argc > 1 && std::string_view(argv[1]) == "--container-recovery") {
+                testRecoverableContainerQuery();
+                return failures ? 1 : 0;
+            }
+            testWheelUnits();
+            if (argc > 1 && std::string_view(argv[1]) == "--wheel-units") return failures ? 1 : 0;
+            testRecoverableContainerQuery();
+            testApplicationMenu(); testNativeInput(); testNativeServices(); testModalLifetimeAndScaling(); testNativeAccessibility(); testNativeAccessibleTextAndValue();
+        }
         @catch (NSException* error) {
             std::cerr << "AppKit exception: " << error.reason.UTF8String << '\n';
             return 1;

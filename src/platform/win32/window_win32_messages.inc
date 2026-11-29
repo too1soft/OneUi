@@ -1,5 +1,8 @@
     LRESULT handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
-        if(message==WM_SHOWWINDOW||message==WM_SIZE||message==WM_ACTIVATE||message==WM_WINDOWPOSCHANGED||message==WM_STYLECHANGED||message==WM_DPICHANGED)queueStateChange();
+        if (message == WM_SHOWWINDOW || message == WM_SIZE || message == WM_ACTIVATE ||
+            message == WM_STYLECHANGED || message == WM_DPICHANGED) {
+            queueStateChange();
+        }
         if (taskbarCreatedMessage_ != 0 && message == taskbarCreatedMessage_) {
             internalTrayVisible_ = false;
             if (closeToTray_ || trayEnabled_) {
@@ -8,23 +11,43 @@
             return 0;
         }
         switch (message) {
-        case WM_GETOBJECT:
-            if (static_cast<DWORD>(lParam)==static_cast<DWORD>(OBJID_CLIENT) && content_
+        case WM_GETOBJECT: {
+            const auto objectId = static_cast<LONG>(lParam);
+            if ((objectId == OBJID_CLIENT || objectId == UiaRootObjectId) && content_
                 && SUCCEEDED(accessibilityComResult_) && callbackWindowAlive_->load()) {
-                if(!accessibilityProvider_){
-                    auto context=std::make_shared<win32_accessibility::Context>();
-                    context->window=hwnd_;context->alive=callbackWindowAlive_;
-                    context->root=[this]{return content_;};
-                    context->focus=[this](Widget* widget){return requestFocus(widget,true);};
-                    context->scale=[this]{return dpiScale();};
-                    accessibilityProvider_=new win32_accessibility::Provider(context);
-                    context->provider=accessibilityProvider_;
+                if (!accessibilityProvider_) {
+                    auto context = std::make_shared<win32_accessibility::Context>();
+                    context->window = hwnd_;
+                    context->alive = callbackWindowAlive_;
+                    context->root = [this] { return content_; };
+                    context->focus = [this](Widget* widget) { return requestFocus(widget, true); };
+                    context->scale = [this] { return dpiScale(); };
+                    context->frameRevision = [] { return internal::accessibilityFrameRevision; };
+                    if (internal::scrollTraceEnabled()) {
+                        const auto window = reinterpret_cast<std::uintptr_t>(hwnd_);
+                        context->recordSnapshot = [window](double elapsed, std::size_t visited, std::size_t children) {
+                            internal::ScrollTraceEvent event{"win32-a11y", "snapshot_rebuild", window};
+                            event.durationMs = elapsed;
+                            event.detailA = static_cast<double>(visited);
+                            event.detailB = static_cast<double>(children);
+                            internal::writeScrollTrace(event);
+                        };
+                    }
+                    accessibilityProvider_ = new win32_accessibility::Provider(context);
+                    context->provider = accessibilityProvider_;
                 }
-                return LresultFromObject(IID_IAccessible,wParam,accessibilityProvider_);
+                if (objectId == OBJID_CLIENT) {
+                    const win32::DispatchTraceScope trace("msaa_marshal",
+                        reinterpret_cast<std::uintptr_t>(hwnd_), WM_GETOBJECT);
+                    return LresultFromObject(IID_IAccessible, wParam, accessibilityProvider_);
+                }
+                if (const auto result = accessibilityAutomation_.reply(hwnd_, wParam, lParam, accessibilityProvider_))
+                    return result;
             }
             // Do not create an OS proxy while our provider is shutting down.
             if (!callbackWindowAlive_->load()) return 0;
             return DefWindowProcW(hwnd_,message,wParam,lParam);
+        }
         case WM_DROPFILES:
         {
             const HDROP drop = reinterpret_cast<HDROP>(wParam);
@@ -88,6 +111,7 @@
             setPlatformMotionEnabled(clientAreaAnimationsEnabled());
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_CLOSE:
+            internal::traceInteractionPaint({reinterpret_cast<std::uintptr_t>(hwnd_)}, "close_received");
             if(dispatchCloseRequest())return 0;
             if (onCloseRequested_) { auto callback = onCloseRequested_; callback(false); }
             else close();
@@ -103,12 +127,23 @@
             return 0;
         case WM_ERASEBKGND:
             return 1;
+        case WM_PRINTCLIENT:
+            printClient(reinterpret_cast<HDC>(wParam), lParam);
+            return 0;
         case WM_PAINT:
+            if (clientSizeChangedAtPaint_ && !IsIconic(hwnd_)) {
+                const auto alive = callbackWindowAlive_;
+                deliverClientSizeChanged();
+                if (!alive->load(std::memory_order_acquire)) return 0;
+            }
             submitInvalidations();
             paint();
             return 0;
         case kOneUiFlushInvalidations:
-            submitInvalidations();
+        case win32::glWorkerRecordingReadyMessage:
+            // Input mutations and visual animation are sampled together. Do
+            // not expose an intermediate state before their scheduled frame.
+            if (!inputPaintPending_ && !coalescedEditPaintPending_) submitInvalidations();
             return 0;
         case oneui::kTrayCallbackMessage:
             switch (LOWORD(lParam)) {
@@ -145,6 +180,12 @@
         case kOneUiRunPostedCallbacks:
             runPostedCallbacks();
             return 0;
+        case win32::deferredGlReadyMessage:
+            if (deferredStartupGl_.pending()) {
+                deferredGlReady_ = true;
+                scheduleDeferredGlAdoption();
+            }
+            return 0;
         case kOneUiFinishWindowStatePaint:
             flushWindowStatePaint();
             return 0;
@@ -152,6 +193,11 @@
             flushDeferredFullPaint();
             return 0;
         case WM_TIMER:
+            if (wParam == win32::TextAtlasWarmup::timer) {
+                textAtlasWarmup_.onTimer(hwnd_, glContext_, glDC_, gpuAvailable_ ? grContext_.get() : nullptr,
+                    paintSurface_.get(), interactiveResizeActive_);
+                return 0;
+            }
             if (wParam == kOneUiAnimationTimer) {
                 runAnimationFrameCallbacks();
                 return 0;
@@ -171,9 +217,10 @@
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_MOUSEMOVE:
         {
+            const auto alive = callbackWindowAlive_;
             const Point point = logicalPointFromLParam(lParam);
             dispatchMouseMove(point);
-            updateCursor(point);
+            if (alive->load(std::memory_order_acquire)) updateCursor(point);
             return 0;
         }
         case WM_SETCURSOR:
@@ -193,6 +240,7 @@
             hasLastCursorPoint_ = false;
             SetCursor(cursorForKind(CursorKind::Default));
             clearTooltip();
+            tooltipWaitForMove_ = false;
             if (content_) {
                 if (content_->clearInteractionState()) {
                     requestInteractiveRedraw();
@@ -201,10 +249,16 @@
             return 0;
         case WM_ENTERSIZEMOVE:
             interactiveResizeActive_ = true;
+            interactiveSizeChanged_ = false;
+            presentedResizeGeneration_ = liveResizeGeneration_;
+            lastLiveResizePaintMs_ = 0.0;
             return 0;
         case WM_EXITSIZEMOVE:
             interactiveResizeActive_ = false;
-            requestDeferredFullPaint();
+            // A full frame already presented for the last size also covers
+            // the exit. Leave any pending widget and OS damage in the queue.
+            if (std::exchange(interactiveSizeChanged_, false) &&
+                liveResizeGeneration_ != presentedResizeGeneration_) requestDeferredFullPaint();
             printRenderTrace(true);
             return 0;
         case WM_MOUSEWHEEL:
@@ -220,7 +274,10 @@
                 POINT screenPoint{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
                 if (ClientToScreen(hwnd_, &screenPoint)) {
                     const LPARAM screenPosition = MAKELPARAM(screenPoint.x, screenPoint.y);
-                    if (hitTestBorderlessWindow(screenPosition) == HTCAPTION)
+                    const auto alive = callbackWindowAlive_;
+                    const auto hit = hitTestBorderlessWindow(screenPosition);
+                    if (!alive->load(std::memory_order_acquire)) return 0;
+                    if (hit == HTCAPTION)
                         return beginBorderlessCaptionDrag(screenPosition);
                 }
             }
@@ -251,6 +308,14 @@
             return 0;
         case WM_WINDOWPOSCHANGED:
         {
+            const auto* position = reinterpret_cast<const WINDOWPOS*>(lParam);
+            // Position is not part of WindowState. WM_SIZE, WM_ACTIVATE and
+            // WM_DPICHANGED still cover client size, activation and scale.
+            // Position messages also carry visibility and z-order changes.
+            if (position && ((position->flags & (SWP_NOSIZE | SWP_NOZORDER)) !=
+                    (SWP_NOSIZE | SWP_NOZORDER) || (position->flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW)))) {
+                queueStateChange();
+            }
             // 位置/尺寸/Z 序变化（含失焦→再激活）后，重定位伴随投影并把它重新压到主窗正
             // 下方——修复“失焦后投影消失、要移动一下才回来”。必须先走默认处理，好派生出
             // WM_MOVE/WM_SIZE（区域圆角重算依赖 WM_SIZE）。
@@ -263,6 +328,10 @@
             animationFrameMonitor_ = nullptr;
             animationFrameIntervalMs_ = 1000.0 / 60.0;
             return 0;
+        case WM_DWMCOMPOSITIONCHANGED:
+            sizeIndependentCornerPreference_ = 0;
+            applyRoundedCorners();
+            return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_SHOWWINDOW:
 #if ONEUI_DEVELOPER_TOOLS
             if(developerTools_)developerTools_->resetCadence();
@@ -312,9 +381,15 @@
             return 0;
         }
         case WM_SIZE:
+            invalidateWorkerExtent();
+            if (interactiveResizeActive_) {
+                interactiveSizeChanged_ = true;
+                ++liveResizeGeneration_;
+            }
 #if ONEUI_DEVELOPER_TOOLS
             if(developerTools_)developerTools_->resetCadence();
 #endif
+            traceLiveResizeDamage("resize_size_message");
             recordResizeMessage(wParam);
             if (wParam == SIZE_MAXIMIZED) {
                 lastKnownMaximized_ = true;
@@ -334,15 +409,11 @@
                 return 0;
             }
             if (wParam != SIZE_MINIMIZED) {
-                if (interactiveResizeActive_) {
-                    InvalidateRect(hwnd_, nullptr, FALSE);
-                    flushInteractivePaint();
-                } else {
-                    requestDeferredFullPaint();
-                }
+                requestDeferredFullPaint();
             }
             return 0;
         case kOneUiDpiChanged:
+            invalidateWorkerExtent();
             handleDpiChanged(wParam, lParam);
             return 0;
         case WM_NCCALCSIZE:
@@ -367,23 +438,17 @@
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_NCHITTEST:
-            if (const auto hit = hitTestBorderlessWindow(lParam); hit != HTNOWHERE) {
-                return hit;
-            }
+        {
+            const auto alive = callbackWindowAlive_;
+            const auto hit = hitTestBorderlessWindow(lParam);
+            if (!alive->load(std::memory_order_acquire)) return HTNOWHERE;
+            if (hit != HTNOWHERE) return hit;
             return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_NCLBUTTONDOWN:
-            // WS_POPUP windows do not get the shell's usual "drag a maximized
-            // caption move loop from WM_NCLBUTTONDOWN alone. Restore beneath
-            // the pointer when needed, then explicitly enter SC_MOVE while the
-            // physical button is still down. This keeps accessory controls
-            // interactive and makes every HTCAPTION lane actually draggable.
             if (options_.borderless && wParam == HTCAPTION && !options_.fullscreen) {
-                // A persisted normal placement can exactly fill the monitor
-                // work area even though it is not marked maximized.  The shell
-                // move loop clamps that rectangle back to the work area and
-                // makes the caption appear non-draggable.  Treat that boundary
-                // state like maximized chrome and restore it beneath the pointer
-                // before entering the native move loop.
+                // A maximized or work-area-sized WS_POPUP needs explicit
+                // restoration. Ordinary captions use the system move handler.
                 return beginBorderlessCaptionDrag(lParam);
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
@@ -439,20 +504,16 @@
         case WM_IME_COMPOSITION:
             return dispatchImeComposition(wParam, lParam);
         case WM_IME_ENDCOMPOSITION:
-            endImeComposition();
-            // The system owns the preedit window for controls such as the
-            // terminal. It must receive END as well as START, or the final
-            // composition text can remain floating after Enter.
-            return content_ && content_->textInputState().drawsPreedit ? 0 : DefWindowProcW(hwnd_, message, wParam, lParam);
+            return dispatchImeEndComposition(wParam, lParam);
         case WM_IME_SETCONTEXT:
-            if (content_ && content_->textInputState().drawsPreedit) lParam &= ~ISC_SHOWUICOMPOSITIONWINDOW;
-            updateImePosition(true);
-            return DefWindowProcW(hwnd_, message, wParam, lParam);
+            return dispatchImeSetContext(wParam, lParam);
         case WM_DESTROY:
             callbackWindowAlive_->store(false, std::memory_order_release);
+            deferredStartupGl_.cancel();
             retireAccessibilityProvider();
             return 0;
         case WM_NCDESTROY:
+            textAtlasWarmup_.cancel(hwnd_);
         {
             callbackWindowAlive_->store(false, std::memory_order_release);
             if (accessibilityProvider_) retireAccessibilityProvider();
@@ -466,8 +527,10 @@
             shutdownGPU();
             destroyShadowWindow(); // 主窗销毁时一并销毁独立的伴随投影窗
             HWND destroyedHwnd = hwnd_;
+            internal::forgetInteractionWindow(reinterpret_cast<std::uintptr_t>(destroyedHwnd));
             SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
             hwnd_ = nullptr;
+            sizeIndependentCornerPreference_ = 0;
             win32::unregisterNativeWindow();
             publishClosed();
             return DefWindowProcW(destroyedHwnd, message, wParam, lParam);

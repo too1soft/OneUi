@@ -1,3 +1,11 @@
+    void traceLiveResizeDamage(const char* phase, bool full = false) {
+        if (!interactiveResizeActive_ || !internal::scrollTraceEnabled()) return;
+        internal::writeScrollTrace(internal::ScrollTraceEvent{
+            "win32", phase, reinterpret_cast<std::uintptr_t>(hwnd_),
+            clientContentPainting_ ? 1.0 : 0.0, invalidationPending_ ? 1.0 : 0.0,
+            0, 0, 0, 0, 0, static_cast<double>(liveResizeGeneration_), full ? 1.0 : 0.0});
+    }
+
     void recordResizeMessage(WPARAM sizeType) {
         if (!renderTraceEnabled_) {
             return;
@@ -13,17 +21,26 @@
         }
     }
 
+    void deliverClientSizeChanged() {
+        clientSizeChangedAtPaint_ = false;
+        if (std::exchange(clientSizeChangedFramePending_, false) && clientSizeChangedHandler_) {
+            const auto handler = clientSizeChangedHandler_;
+            handler(clientSize());
+        }
+    }
+
     void scheduleClientSizeChanged() {
-        if (!clientSizeChangedHandler_ || clientSizeChangedFramePending_ || !hwnd_) {
+        if (!clientSizeChangedHandler_ || !hwnd_) {
             return;
         }
-        clientSizeChangedFramePending_ = true;
-        requestAnimationFrame([this](double) {
-            clientSizeChangedFramePending_ = false;
-            if (clientSizeChangedHandler_) {
-                clientSizeChangedHandler_(clientSize());
-            }
-        });
+        if (interactiveResizeActive_) {
+            // The native sizing loop dispatches paint messages, while our
+            // waitable animation timer is serviced by the outer app loop.
+            clientSizeChangedFramePending_ = true;
+            clientSizeChangedAtPaint_ = true;
+        } else if (!std::exchange(clientSizeChangedFramePending_, true)) {
+            requestAnimationFrame([this](double) { deliverClientSizeChanged(); });
+        }
     }
 
     void recordContentPaint(double elapsedMs) {
@@ -59,6 +76,9 @@
         ++rendererInfo_.paints;
         rendererInfo_.paintMs += elapsedMs;
         const double nowMs = currentTimeMs();
+        lastContentPaintCompletedMs_ = nowMs;
+        lastContentPaintDurationMs_ = elapsedMs;
+        if (interactiveResizeActive_ && interactiveSizeChanged_) lastLiveResizePaintMs_ = nowMs;
         double frameIntervalMs = 0.0;
         if (internal::scrollTraceEnabled()) {
             const double traceNowMs = internal::scrollTraceNowMs();

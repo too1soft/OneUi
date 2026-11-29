@@ -1,3 +1,4 @@
+#include "internal/scroll_trace.h"
 #include "internal/view_profile.h"
 #include "runtime.h"
 #include "rich_table_cache.h"
@@ -46,17 +47,7 @@ void Runtime::notify(const std::shared_ptr<Scope> &scope, uint32_t property) {
         throw Failure(ONEUI_VIEW_REENTRANT, "Notification during read/cleanup");
     }
     const auto &model = image.schema.model(scope->table.model_id);
-    if (property) {
-        try {
-            model.property(property);
-        } catch (...) {
-            throw Failure(ONEUI_VIEW_UNKNOWN_ID, "Unknown property");
-        }
-    }
-    for (const auto &entry : model.properties) {
-        const auto &p = entry.second;
-        if (property && p.id != property)
-            continue;
+    auto invalidate = [&](const oneview::Property& p) {
         scope->dirty.insert(p.id);
         mark(scope, p.id);
         if (p.tag == 5) {
@@ -65,6 +56,17 @@ void Runtime::notify(const std::shared_ptr<Scope> &scope, uint32_t property) {
             list.pending.clear();
             list.queuedBytes = 0;
         }
+    };
+    if (property) {
+        const oneview::Property* changed;
+        try {
+            changed = &model.property(property);
+        } catch (...) {
+            throw Failure(ONEUI_VIEW_UNKNOWN_ID, "Unknown property");
+        }
+        invalidate(*changed);
+    } else {
+        for (const auto& entry : model.properties) invalidate(entry.second);
     }
     enqueue();
 }
@@ -163,7 +165,10 @@ void Runtime::flush() {
                 set(scope,write.property,write.replacement);changed=true;
             }
         }
-        if(!changed)return;
+        if (!changed) {
+            lastFlushCompleted = true;
+            return;
+        }
     }
     throw Failure(ONEUI_VIEW_LIMIT,"Selection normalization failed to converge");
 }
@@ -172,18 +177,23 @@ void Runtime::flushPass() {
     alive();
     check(!depth && !flushing && callbackPhase == Phase::Idle, ONEUI_VIEW_REENTRANT,
           "Flush during callback/transaction");
+    lastFlushCompleted = false;
     flushing = true;
     scheduled = false;
     auto sequence = error.sequence;
     auto previousScopes = scopes.size();
     bool committed = false;
     staging = true;
+    const bool trace = internal::scrollTraceEnabled();
     try {
+        const auto start = trace ? internal::scrollTraceNowMs() : 0.0;
+        double updated = 0.0, published = 0.0;
         {
             Callback transaction(*this, Phase::Read);
             update(root);
             prepareWorkspaceIndex();
             alive();
+            if (trace) updated = internal::scrollTraceNowMs();
             for (auto &commit : commits)
                 commit();
             commits.clear();
@@ -193,8 +203,9 @@ void Runtime::flushPass() {
                 closeScope(scope);
             retired.clear();
         }
+        if (trace) published = internal::scrollTraceNowMs();
         staging = false;
-        styles->applyBaseLayouts();
+        styles->refreshBaseLayouts();
         // Authored flow bindings commit after child repeats were visited.
         // Refresh their implementation groups without invalidating unchanged layouts.
         refreshRepeatLayouts(root);
@@ -206,6 +217,23 @@ void Runtime::flushPass() {
         alive();
         if (error.sequence != sequence)
             throw Failure(error.result, "Reentrant callback rejected during flush");
+        if (trace) {
+            const auto finished = internal::scrollTraceNowMs();
+            if (finished - start >= 0.5) {
+                auto log = [&](const char* phase, double duration) {
+                    internal::ScrollTraceEvent event;
+                    event.component = "view_runtime";
+                    event.phase = phase;
+                    event.object = reinterpret_cast<std::uintptr_t>(this);
+                    event.durationMs = duration;
+                    event.detailA = rootScope->table.model_id;
+                    internal::writeScrollTrace(event);
+                };
+                log("flush_update", updated - start);
+                log("flush_publish", published - updated);
+                log("flush_layout_cleanup", finished - published);
+            }
+        }
     } catch (...) {
         modelWrites.clear();
         commits.clear();

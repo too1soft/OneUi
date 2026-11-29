@@ -1,5 +1,7 @@
 #pragma once
 #include "format/ir.h"
+#include "owner_records.h"
+#include "scope_context.h"
 #include "oneui/oneui_view_c_api.h"
 #include "oneui/command.h"
 #include "oneui/subscription.h"
@@ -64,7 +66,6 @@ struct Scope {
     std::vector<std::pair<std::string, std::string>> path;
     std::weak_ptr<Scope> sourceScope;
 };
-using Scopes = std::vector<std::shared_ptr<Scope>>;
 struct Binding {
     oneview::Record record;
     std::weak_ptr<Scope> scope;
@@ -134,6 +135,7 @@ struct Callback {
 };
 struct Runtime : std::enable_shared_from_this<Runtime> {
     oneview::Image image;
+    OwnerRecords ownerRecords;
     std::array<uint8_t, 32> hash{};
     std::map<uint32_t, std::string> scopeClasses;
     std::thread::id thread = std::this_thread::get_id();
@@ -156,6 +158,8 @@ struct Runtime : std::enable_shared_from_this<Runtime> {
     std::string externalCss;
     ui::Density density = ui::Density::Comfortable;
     bool closing = false, closed = false, building = true, flushing = false, scheduled = false;
+    // A successful flush can consume work before the dispatcher reaches it.
+    bool lastFlushCompleted = false;
     unsigned depth = 0;
     bool staging = false;
     std::vector<std::function<void()>> commits, rollbacks;
@@ -201,6 +205,7 @@ struct Runtime : std::enable_shared_from_this<Runtime> {
                            const std::vector<std::string> &);
     std::shared_ptr<Instance> build(uint32_t node, const Scopes &, const Slots & = {});
     void install(const std::shared_ptr<Instance> &, uint32_t owner, const Scopes &);
+    bool includeOnMount(uint32_t node, const Scopes& context);
     void wire(const std::shared_ptr<Instance> &);
     void wireRichTable(const std::shared_ptr<Instance>&);
     void applyRichTableRows(Instance&,ListState&,const std::shared_ptr<Scope>&,uint32_t);
@@ -218,6 +223,7 @@ struct Runtime : std::enable_shared_from_this<Runtime> {
     void prepareDock(const std::shared_ptr<Instance>&, const std::vector<std::shared_ptr<Widget>>&);
     void wireDock(const std::shared_ptr<Instance>&);
     bool workspaceScalar(Instance&, const std::string&, const Value&);
+    bool chartRangeScalar(Instance&, const std::string&, const Value&);
     bool shortcutScalar(Instance&, const std::string&, const Value&);
     void registerShortcut(Instance&);
     void registerPendingShortcuts();

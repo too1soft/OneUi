@@ -14,6 +14,10 @@ const ComponentProperty &ComponentContract::property(const std::string &n) const
 }
 const ComponentProperty &ComponentContract::property(uint32_t id) const
 {
+    // Most built-in contracts use consecutive IDs. Sparse extension and
+    // historical contracts still use their declared IDs.
+    if (id != 0 && id <= properties.size() && properties[id - 1].id == id)
+        return properties[id - 1];
     for (auto &p : properties)
         if (p.id == id)
             return p;
@@ -58,9 +62,14 @@ const std::map<std::string, ComponentContract> &registry()
         };
         for (const auto *name : {"Input", "Text", "Scroll", "FontPicker", "MediaPicker"}) r.at(name).version = 2;
         ++r.at("Text").version;
+        ++r.at("Row").version; // Optional bound direction, appended property ID 14.
+        ++r.at("Column").version;
+        ++r.at("Row").version; // Optional content clipping, appended property ID 15.
+        ++r.at("Column").version;
         ++r.at("Input").version; // Explicit password mask, appended property ID 15.
         ++r.at("Input").version; // Explicit accessible-name contract, property ID 17.
         ++r.at("Input").version; // Placeholder visible while focused, property ID 18.
+        ++r.at("Input").version; // Opt-in coalescing for committed edits, property ID 19.
         ++r.at("Checkbox").version; // Tooltip property ID 13.
         ++r.at("Dialog").version; // Optional edge-to-edge slots and header/close alignment, IDs 15-17.
         ++r.at("Select").version; // Optional indicator icon, appended property ID 13.
@@ -99,6 +108,8 @@ const std::map<std::string, ComponentContract> &registry()
         for (auto &property : r.at("Menu").properties)
             if (property.name == "items") property.record = "@native-menu.item";
         ++r.at("Table").version; // Native table tooltip.
+        ++r.at("TemplateTable").version; // Scroll reset revision, appended property ID 18.
+        ++r.at("VirtualTemplateList").version; // Table row heights and insets, IDs 15-19.
         ++r.at("Dialog").version; // Optional header line boxes, appended property ID18.
         // Detect authoring metadata drift before publishing a contract hash.
         // Intentional changes require a reviewed registry/version update.
@@ -253,7 +264,8 @@ Bytes encodeComponents(const std::vector<ComponentContract> &components)
     }
     return b;
 }
-std::vector<ComponentContract> decodeComponents(const Bytes &b, const ComponentContracts *known)
+std::vector<ComponentContract> decodeComponents(const Bytes &b, const ComponentContracts *known,
+                                                bool *usedHistorical)
 {
     const auto &available = known ? *known : registry();
     Cursor c(b);
@@ -261,15 +273,20 @@ std::vector<ComponentContract> decodeComponents(const Bytes &b, const ComponentC
     auto n = c.u32();
     require(n <= available.size(), "BAD_IR: component count");
     std::vector<ComponentContract> result;
+    result.reserve(n);
+    bool historical = false;
     for (uint32_t i = 0; i < n; ++i)
     {
         auto name = c.str();
         auto current = available.find(name);
         require(current != available.end() && (result.empty() || result.back().name < name),
                 "BAD_IR: unknown/unsorted component");
-        result.push_back(decodeComponentContract(c, current->second));
+        const auto& contract = decodeComponentContract(c, current->second);
+        historical |= &contract != &current->second;
+        result.push_back(contract);
     }
     c.done();
+    if (usedHistorical) *usedHistorical = historical;
     return result;
 }
 void addBuiltins(Schema &schema)

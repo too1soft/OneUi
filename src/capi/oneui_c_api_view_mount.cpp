@@ -1,7 +1,9 @@
-#include "oneui/ui_theme.h"
+#include "oneui/ui_template_support.h"
 #include "oneui/layout/overlay_host.h"
 #include "oneui/controls/popup.h"
 #include "oneui_c_api_view_internal.h"
+#include "../internal/scroll_trace.h"
+#include "../internal/view_mount_style_cache.h"
 namespace oneui::capi::views {
 std::string text(OneUiUtf8String s) {
     OneUiValue value{};
@@ -123,6 +125,9 @@ void Mount::publish(const std::shared_ptr<Runtime> &view) {
                 auto view = runtime.lock();
                 if (!mount || mount->closed || !view || view->closing)
                     return;
+                // A synchronous flush can finish while this message is queued.
+                if (!view->scheduled && view->lastFlushCompleted)
+                    return;
                 if (callbackRuntime) {
                     view->scheduled = false;
                     callbackRuntime->deferredSchedules.push_back(view);
@@ -170,7 +175,8 @@ OneUiViewResult oneui_view_mount_create(OneUiWindow *window, OneUiWidget *destin
         auto mount = std::make_shared<Mount>();
         mount->window = window;
         mount->windowRoot = window->rootContent;
-        mount->externalCss = oneui::ui::declarativeTheme();
+        // The runtime supplies the default stylesheet if the caller has not
+        // set one by the time the view is instantiated.
         if (destination) {
             mount->destination = std::dynamic_pointer_cast<oneui::Panel>(destination->widget);
             check(mount->destination && mount->destination->children().empty() &&
@@ -209,7 +215,13 @@ OneUiViewResult oneui_view_mount_set_styles(OneUiViewMount *handle, OneUiUtf8Str
         check(callbackPhase == Phase::Idle, ONEUI_VIEW_REENTRANT,
               "Style replacement during callback");
         check(density <= 1, ONEUI_VIEW_INVALID_ARGUMENT, "Density out of range");
+        bool trace = false;
+        try { trace = oneui::internal::scrollTraceEnabled(); }
+        catch (...) { }
+        auto mark = [&] { return trace ? oneui::internal::scrollTraceNowMs() : 0.0; };
+        const double start = mark();
         auto external = oneui::ui::syntax::css(text(css));
+        const double lowered = mark();
         auto combined = external;
         auto view = mount->active.lock();
         if (view)
@@ -218,7 +230,10 @@ OneUiViewResult oneui_view_mount_set_styles(OneUiViewMount *handle, OneUiUtf8Str
         auto nativeDensity =
             density ? oneui::ui::Density::Compact : oneui::ui::Density::Comfortable;
         oneui::ui::StyleRegistry validation;
+        const double validateStart = mark();
         validation.replace(combined, nativeDensity);
+        if (!view) oneui::internal::retainViewMountStyles(combined);
+        const double validated = mark();
         if (view) {
             view->styles->replace(combined, nativeDensity);
             view->styles->inheritTransient(mount->window->styleSheet ? mount->window->styleSheet->transientStyleSheet() : nullptr);
@@ -227,5 +242,21 @@ OneUiViewResult oneui_view_mount_set_styles(OneUiViewMount *handle, OneUiUtf8Str
         mount->externalCss = std::move(external);
         mount->density = nativeDensity;
         if(view) {view->externalCss=mount->externalCss;view->density=nativeDensity;}
+        if (trace) try {
+            const auto event = [&](const char* phase, double elapsed) {
+                oneui::internal::ScrollTraceEvent sample;
+                sample.component = "view_mount_styles";
+                sample.phase = phase;
+                sample.object = reinterpret_cast<std::uintptr_t>(handle);
+                sample.durationMs = elapsed;
+                sample.detailA = static_cast<double>(combined.size());
+                sample.detailB = view ? 1.0 : 0.0;
+                oneui::internal::writeScrollTrace(sample);
+            };
+            const double finished = mark();
+            event("lower", lowered - start);
+            event("validate", validated - validateStart);
+            event("replace", finished - validated);
+        } catch (...) { }
     });
 }

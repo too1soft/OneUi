@@ -1,4 +1,6 @@
 #include "oneui/error.h"
+#include "internal/animation_wake.h"
+#include "internal/ui_clock.h"
 #include <stdexcept>
 #include "oneui/controls/terminal_view.h"
 #include "support/platform_keys.h"
@@ -185,8 +187,8 @@ public:
         ++paintCalls;
     }
 
-    void requestInvalidation() {
-        invalidate();
+    void requestPaintInvalidation() {
+        invalidatePaint();
     }
 
     int paintCalls = 0;
@@ -2222,7 +2224,7 @@ void testViewPropagatesChildDirtyRectWithoutFullInvalidation() {
         dirtyRects.push_back(rect);
     });
 
-    probe->requestInvalidation();
+    probe->requestPaintInvalidation();
 
     expectEqual("Child dirty rect avoids full invalidation", fullInvalidations, 0);
     expectEqual("Child dirty rect propagated once", static_cast<int>(dirtyRects.size()), 1);
@@ -6357,6 +6359,7 @@ void testTextFieldHorizontalScrollClipsAndFollowsCaret() {
 }
 
 void testTextFieldCaretBlinkPaintsAndHidesOnSchedule() {
+    const oneui::internal::ScopedUiClock clock([] { return 1000.0; });
     oneui::TextField field(L"Name");
     field.setFrame(oneui::Rect{0.0f, 0.0f, 160.0f, 36.0f});
     field.setText(L"abc");
@@ -6366,13 +6369,22 @@ void testTextFieldCaretBlinkPaintsAndHidesOnSchedule() {
     field.paint(visibleCanvas);
     expectEqual("TextField focused caret paints initially", countCaretRects(visibleCanvas), 1);
 
-    const bool keepsBlinkScheduling = field.tickAnimations(testSteadyTimeMs() + 620.0);
+    expectEqual("TextField keeps scheduling blink without a deferred wake", field.tickAnimations(1100.0), 1);
+    {
+        oneui::internal::AnimationWakeScope wake;
+        expectEqual("TextField can sleep between caret changes", field.tickAnimations(1100.0), 0);
+        expectEqual("TextField wakes to hide the caret", static_cast<int>(wake.dueMs()), 1530);
+    }
+    {
+        oneui::internal::AnimationWakeScope wake;
+        field.tickAnimations(1530.0);
+        expectEqual("TextField wakes to show the caret", static_cast<int>(wake.dueMs()), 2060);
+    }
     RecordingCanvas hiddenCanvas;
     field.paint(hiddenCanvas);
     expectEqual("TextField focused caret hides after blink interval", countCaretRects(hiddenCanvas), 0);
-    expectEqual("TextField focused caret keeps scheduling blink", keepsBlinkScheduling ? 1 : 0, 1);
 
-    field.tickAnimations(testSteadyTimeMs() + 1140.0);
+    field.tickAnimations(2060.0);
     RecordingCanvas visibleAgainCanvas;
     field.paint(visibleAgainCanvas);
     expectEqual("TextField focused caret returns after blink period", countCaretRects(visibleAgainCanvas), 1);
@@ -6937,6 +6949,9 @@ void testAnimationTransitionsInterpolateAndComplete() {
     oneui::FloatTransition alpha(0.0f);
     alpha.animateTo(1.0f, 1000.0, oneui::TransitionSpec{100.0, oneui::EasingCurve::Linear});
     expectEqual("FloatTransition starts running", alpha.running() ? 1 : 0, 1);
+    const float firstAlpha = alpha.value();
+    alpha.tick(1004.0);
+    expectNear("FloatTransition high-refresh frame keeps the initial advance", alpha.value(), firstAlpha);
     expectEqual("FloatTransition mid tick handled", alpha.tick(1050.0) ? 1 : 0, 1);
     expectNear("FloatTransition mid value", alpha.value(), 0.5f);
     expectEqual("FloatTransition complete tick handled", alpha.tick(1100.0) ? 1 : 0, 1);
@@ -6945,6 +6960,9 @@ void testAnimationTransitionsInterpolateAndComplete() {
 
     oneui::ColorTransition color(oneui::Color{0, 10, 20, 30});
     color.animateTo(oneui::Color{100, 110, 120, 130}, 0.0, oneui::TransitionSpec{100.0, oneui::EasingCurve::Linear});
+    const auto firstColor = color.value();
+    color.tick(4.0);
+    expectEqual("ColorTransition high-refresh frame keeps the initial advance", color.value().r, firstColor.r);
     color.tick(50.0);
     expectEqual("ColorTransition red halfway", color.value().r, 50);
     expectEqual("ColorTransition alpha halfway", color.value().a, 80);
@@ -7439,6 +7457,12 @@ void testStyleAdapterBuildsButtonAndTextFieldOverrides() {
     const auto legacyNav = oneui::buttonStyleOverrideFromStyleSheet(sheet, oneui::StyleNode{"button", {"legacy-nav"}, oneui::StyleStateNone});
     expectEqual("StyleAdapter selected also resolves selected class background", legacyNav.selected->background->r, 58);
     expectEqual("StyleAdapter selected also resolves selected class foreground", legacyNav.selected->foreground->r, 244);
+    expectEqual("StyleAdapter synthesized selected class does not affect focus",
+        legacyNav.focusVisible->background.has_value() ? 1 : 0, 0);
+    const auto authoredSelected = oneui::buttonStyleOverrideFromStyleSheet(
+        sheet, {"button", {"legacy-nav", "selected"}, oneui::StyleStateNone});
+    expectEqual("StyleAdapter preserves authored selected class for later states",
+        authoredSelected.focusVisible->background->r, 58);
 
     const auto hoveredButtonBox = oneui::buttonStyleBoxFromStyleSheet(sheet, oneui::StyleNode{"button", {"button"}, oneui::StyleStateNone}, oneui::StyleStateHover);
     expectEqual("StyleAdapter button style box helper resolves hover", hoveredButtonBox.background.color->r, 52);

@@ -30,21 +30,26 @@ void Stack::setDirection(StackDirection direction) {
 }
 
 void Stack::setGap(float gap) {
+    if (gap_ == gap) return;
     gap_ = gap;
     invalidate();
 }
 
 void Stack::setPadding(Insets padding) {
+    if (padding_.top == padding.top && padding_.right == padding.right &&
+        padding_.bottom == padding.bottom && padding_.left == padding.left) return;
     padding_ = padding;
     invalidate();
 }
 
 void Stack::setAlign(StackAlign align) {
+    if (align_ == align) return;
     align_ = align;
     invalidate();
 }
 
 void Stack::setJustify(StackJustify justify) {
+    if (justify_ == justify) return;
     justify_ = justify;
     invalidate();
 }
@@ -71,9 +76,10 @@ void Stack::setFlex(const std::shared_ptr<Widget>& child, StackFlex flex) {
 }
 
 void Stack::clearFlex(const std::shared_ptr<Widget>& child) {
-    flex_.erase(child);
-    if (auto* state = internal::WidgetPresentationAccess::find(*this)) state->flex.erase(child.get());
-    invalidate();
+    bool changed = flex_.erase(child) != 0;
+    if (auto* state = internal::WidgetPresentationAccess::find(*this))
+        changed = state->flex.erase(child.get()) != 0 || changed;
+    if (changed) invalidate();
 }
 
 StackFlex Stack::itemFlex(const std::shared_ptr<Widget>& child, float preferred) const {
@@ -113,6 +119,11 @@ void Stack::clearStyleBox() {
 
 std::vector<std::shared_ptr<Widget>> Stack::orderedChildren() const {
     auto result=children();
+    const auto* presentation = internal::WidgetPresentationAccess::find(*this);
+    if (result.size() < 2 || !presentation ||
+        std::none_of(presentation->flex.begin(), presentation->flex.end(),
+            [](const auto& item) { return item.second.value.order != 0; }))
+        return result;
     auto order=[&](const auto& child) {
         return flexPresentation(child).order;
     };
@@ -153,13 +164,33 @@ Size Stack::naturalSize() const {
 float Stack::contentWidth() const { return naturalSize().width; }
 float Stack::contentHeight() const { return naturalSize().height; }
 
+void Stack::setClipContent(bool value) {
+    if (clipContent_ == value) return;
+    clipContent_ = value;
+    invalidate();
+}
+
+void Stack::paintChildren(Canvas& canvas) {
+    if (!clipContent_) {
+        View::paint(canvas);
+        return;
+    }
+    canvas.save();
+    struct Restore {
+        Canvas& canvas;
+        ~Restore() { canvas.restore(); }
+    } restore{canvas};
+    canvas.clipRect(frame());
+    View::paint(canvas);
+}
+
 void Stack::paint(Canvas& canvas) {
     if (engine_ == StackEngine::Yoga) { paintYoga(canvas); return; }
     if(query_){layoutChildren();query_();}
     if (styleBox_) {
         paintStyleBox(canvas, frame(), *styleBox_);
     }
-    View::paint(canvas);
+    paintChildren(canvas);
 }
 
 void Stack::layoutChildren() {

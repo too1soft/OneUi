@@ -5,16 +5,17 @@
 #include <oleacc.h>
 #include <UIAutomation.h>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
+#include <unordered_map>
 #include <vector>
-#include "oneui/layout/overlay_host.h"
-#include "oneui/controls/popup.h"
 #include "oneui/controls/text_field.h"
-#include "oneui/controls/window_title_bar.h"
 #include "oneui/localization.h"
-#include <unordered_set>
+#include "accessibility_snapshot_win32.h"
 
 namespace oneui::win32_accessibility {
 struct Context {
@@ -24,29 +25,10 @@ struct Context {
     std::function<std::shared_ptr<Widget>()> root;
     std::function<bool(Widget*)> focus;
     std::function<float()> scale;
+    std::function<std::uint64_t()> frameRevision;
+    std::function<void(double, std::size_t, std::size_t)> recordSnapshot;
     bool valid() const { auto value=alive.lock(); return value && value->load() && IsWindow(window); }
 };
-inline void collect(const std::shared_ptr<Widget>& widget,
-                    std::vector<std::shared_ptr<Widget>>& output,
-                    std::unordered_set<Widget*>& visited) {
-    if (!widget || !widget->visible() || !visited.insert(widget.get()).second) return;
-    const auto frame=widget->frame();
-    if (frame.width<=0 || frame.height<=0) return;
-    const auto info=widget->accessibilityInfo();
-    if (info.role!=AccessibilityRole::None || !info.name.empty()) output.push_back(widget);
-    if (auto host=std::dynamic_pointer_cast<OverlayHost>(widget)) {
-        const OverlayEntry* modal=nullptr;
-        for (const auto& entry:host->overlays()) if (entry.child && entry.child->visible() && entry.trapsFocus
-            && (!modal || entry.layer>=modal->layer)) modal=&entry;
-        if (modal) { collect(modal->child,output,visited); return; }
-        collect(host->content(),output,visited);
-        for (const auto& entry:host->overlays()) collect(entry.child,output,visited);
-    }
-    if (auto view=std::dynamic_pointer_cast<View>(widget))
-        for (const auto& child:view->children()) collect(child,output,visited);
-    if (auto popup=std::dynamic_pointer_cast<Popup>(widget); popup && popup->isOpen())
-        collect(popup->content(),output,visited);
-}
 inline LONG role(AccessibilityRole value) {
     switch(value) {
     case AccessibilityRole::Button:return ROLE_SYSTEM_PUSHBUTTON;
@@ -73,6 +55,38 @@ inline LONG role(AccessibilityRole value) {
 class Provider final : public IAccessible, public IOleWindow {
 public:
     explicit Provider(std::shared_ptr<Context> context) : context_(std::move(context)) {}
+    bool available() const { return context_->valid(); }
+
+    LONG firstFragment(bool last) {
+        refreshFragments();
+        return children_.empty() ? 0 : (last ? children_.back() : children_.front()).fragmentId;
+    }
+
+    LONG siblingFragment(LONG id, int step) {
+        refreshFragments();
+        const auto found = fragments_->indices.find(id);
+        if (found == fragments_->indices.end()) return 0;
+        const auto index = static_cast<std::ptrdiff_t>(found->second) + step;
+        return index >= 0 && static_cast<std::size_t>(index) < children_.size()
+            ? children_[index].fragmentId : 0;
+    }
+
+    bool fragmentAvailable(LONG id) {
+        if (!available()) return false;
+        if (id == CHILDID_SELF) return true;
+        refreshFragments();
+        return includesFragment(id);
+    }
+
+    std::uint64_t fragmentRevision() const { return fragments_ ? fragments_->revision : 0; }
+    bool includesFragment(LONG id) const { return fragments_ && fragments_->indices.count(id) != 0; }
+
+    LONG fragmentFromChild(const VARIANT& child) {
+        refreshFragments();
+        if (child.vt != VT_I4 || child.lVal <= 0 ||
+            static_cast<std::size_t>(child.lVal) > children_.size()) return 0;
+        return children_[child.lVal - 1].fragmentId;
+    }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** result) override {
         if(!result)return E_POINTER; *result=nullptr;
         if(id==IID_IUnknown || id==IID_IDispatch || id==IID_IAccessible){*result=static_cast<IAccessible*>(this);AddRef();return S_OK;}
@@ -127,7 +141,7 @@ public:
         if(w->disabled()||state.disabled)flags|=STATE_SYSTEM_UNAVAILABLE;
         if(!w->visible())flags|=STATE_SYSTEM_INVISIBLE;
         if(w->isFocusable())flags|=STATE_SYSTEM_FOCUSABLE;
-        if(caption(child)==TitleBarButtonId::None && w==focusedTarget())flags|=STATE_SYSTEM_FOCUSED;
+        if(w->focused() && caption(child)==TitleBarButtonId::None && w==focusedTarget())flags|=STATE_SYSTEM_FOCUSED;
         if(state.selected)flags|=STATE_SYSTEM_SELECTED;
         if(state.checked)flags|=STATE_SYSTEM_CHECKED;
         if(state.pressed)flags|=STATE_SYSTEM_PRESSED;
@@ -220,33 +234,108 @@ private:
     static bool self(const VARIANT& child){return child.vt==VT_I4&&child.lVal==CHILDID_SELF;}
     static HRESULT missing(BSTR* out){if(!out)return E_POINTER;*out=nullptr;return S_FALSE;}
     static HRESULT string(const std::wstring& value,BSTR* out){if(!out)return E_POINTER;*out=SysAllocStringLen(value.data(),static_cast<UINT>(value.size()));return *out?S_OK:E_OUTOFMEMORY;}
-    struct Entry {
-        std::weak_ptr<Widget> widget;
-        TitleBarButtonId button=TitleBarButtonId::None;
-        std::shared_ptr<Widget> lock() const { return widget.lock(); }
+    struct SnapshotKey {
+        std::weak_ptr<Widget> root;
+        std::uint64_t treeRevision;
+        std::uint64_t frameRevision;
     };
-    TitleBarButtonId caption(const VARIANT& child) const {
-        if(child.vt!=VT_I4||child.lVal<1||static_cast<std::size_t>(child.lVal)>children_.size())return TitleBarButtonId::None;
-        return children_[child.lVal-1].button;
+    // MSAA still enumerates positional child IDs. The UIA fragments and any
+    // pattern objects they hand out use a separate, never reused child ID.
+    // A client retaining a fragment must not act on the next control to take
+    // the same position after a removal or page change.
+    static constexpr LONG firstFragmentId = 0x40000000;
+    struct FragmentIndex {
+        LONG nextId = firstFragmentId;
+        std::uint64_t revision = 0;
+        std::unordered_map<LONG, std::size_t> indices;
+    };
+
+    void updateFragments(std::vector<ChildEntry>& next, const std::vector<ChildEntry>& previous) {
+        using Key = std::pair<std::weak_ptr<Widget>, TitleBarButtonId>;
+        const auto compare = [](const Key& a, const Key& b) {
+            if (a.first.owner_before(b.first)) return true;
+            if (b.first.owner_before(a.first)) return false;
+            return a.second < b.second;
+        };
+        std::map<Key, LONG, decltype(compare)> retained(compare);
+        for (const auto& entry : previous) {
+            if (entry.fragmentId) retained.emplace(Key{entry.widget, entry.button}, entry.fragmentId);
+        }
+        fragments_->indices.clear();
+        ++fragments_->revision;
+        fragments_->indices.reserve(next.size());
+        for (std::size_t index = 0; index < next.size(); ++index) {
+            auto& entry = next[index];
+            const auto found = retained.find(Key{entry.widget, entry.button});
+            if (found != retained.end()) entry.fragmentId = found->second;
+            else if (fragments_->nextId < LONG_MAX) entry.fragmentId = fragments_->nextId++;
+            if (entry.fragmentId) fragments_->indices.emplace(entry.fragmentId, index);
+        }
     }
-    void refresh(){
-        children_.clear();if(!context_->valid())return;
-        std::vector<std::shared_ptr<Widget>> found;std::unordered_set<Widget*> seen;collect(context_->root(),found,seen);
-        for(auto& w:found){
-            children_.push_back({w});
-            if(std::dynamic_pointer_cast<WindowTitleBar>(w))
-                for(auto id:{TitleBarButtonId::Minimize,TitleBarButtonId::Maximize,TitleBarButtonId::Close})children_.push_back({w,id});
+
+    void refreshFragments() {
+        if (!fragments_) {
+            fragments_.emplace();
+            // The snapshot may already be warm from an MSAA request.
+            updateFragments(children_, {});
+        }
+        refresh();
+    }
+
+    const ChildEntry* entryFor(LONG id) const {
+        if (id < 1) return nullptr;
+        if (id < firstFragmentId) {
+            const auto index = static_cast<std::size_t>(id - 1);
+            return index < children_.size() ? &children_[index] : nullptr;
+        }
+        if (!fragments_) return nullptr;
+        const auto entry = fragments_->indices.find(id);
+        return entry != fragments_->indices.end() ? &children_[entry->second] : nullptr;
+    }
+
+    TitleBarButtonId caption(const VARIANT& child) const {
+        const auto* entry = child.vt == VT_I4 ? entryFor(child.lVal) : nullptr;
+        return entry ? entry->button : TitleBarButtonId::None;
+    }
+    void refresh() {
+        if (!context_->valid()) {
+            children_.clear();
+            if (fragments_) fragments_->indices.clear();
+            snapshot_.reset();
+            return;
+        }
+        const auto root = context_->root();
+        const auto treeRevision = root ? root->measureRevision() : 0;
+        const auto frameRevision = context_->frameRevision ? context_->frameRevision() : 0;
+        if (context_->frameRevision && snapshot_ && snapshot_->root.lock() == root &&
+            snapshot_->treeRevision == treeRevision && snapshot_->frameRevision == frameRevision) return;
+
+        using Clock = std::chrono::steady_clock;
+        const auto started = context_->recordSnapshot ? Clock::now() : Clock::time_point{};
+        std::vector<ChildEntry> next;
+        next.reserve(children_.size());
+        std::unordered_set<Widget*> seen;
+        collect(root, next, seen);
+        if (fragments_) updateFragments(next, children_);
+        children_ = std::move(next);
+        snapshot_ = SnapshotKey{root, treeRevision, frameRevision};
+        if (context_->recordSnapshot) {
+            const auto elapsed = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
+            context_->recordSnapshot(elapsed, seen.size(), children_.size());
         }
     }
     std::shared_ptr<Widget> resolve(const VARIANT& child){
         if(!context_->valid()||child.vt!=VT_I4)return {};
         if(self(child))return context_->root();
-        if(child.lVal<1)return {};if(children_.empty())refresh();
-        const auto index=static_cast<std::size_t>(child.lVal-1);return index<children_.size()?children_[index].lock():nullptr;
+        if (child.lVal >= firstFragmentId || children_.empty()) refresh();
+        const auto* entry = entryFor(child.lVal);
+        return entry ? entry->lock() : nullptr;
     }
     std::atomic<ULONG> refs_{1};
     std::shared_ptr<Context> context_;
-    std::vector<Entry> children_;
+    std::vector<ChildEntry> children_;
+    std::optional<SnapshotKey> snapshot_;
+    std::optional<FragmentIndex> fragments_;
 };
 inline void retireProvider(HWND window, IAccessible*& ownedProvider) {
     auto* provider = ownedProvider;

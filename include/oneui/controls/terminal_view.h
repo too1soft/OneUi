@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -110,6 +111,7 @@ public:
     using RawKeyCallback = std::function<void(const KeyEvent&)>;
     using ScrollCallback = std::function<void(int)>;
     using PointerCallback = std::function<void(const TerminalPointerEvent&)>;
+    using LocalPointerCallback = std::function<bool(const TerminalPointerEvent&)>;
     using HyperlinkCallback = std::function<void(std::uint32_t)>;
     using ViewportChangedCallback = std::function<void(TerminalViewport)>;
     using FocusChangedCallback = std::function<void(bool)>;
@@ -179,6 +181,9 @@ public:
     void setOnRawKey(RawKeyCallback callback);
     void setOnScroll(ScrollCallback callback);
     void setOnPointer(PointerCallback callback);
+    // Local overlays may consume a left press before selection. Unhandled
+    // events keep native selection/mouse reporting. Outside hover uses row/column 65535.
+    void setOnLocalPointer(LocalPointerCallback callback);
     void setOnHyperlink(HyperlinkCallback callback);
     void setOnViewportChanged(ViewportChangedCallback callback);
     void holdViewportNotifications(bool hold) override;
@@ -210,7 +215,7 @@ private:
     };
 
     struct TextPosition {
-        std::uint16_t row = 0;
+        std::int64_t row = 0;
         std::uint16_t column = 0;
 
         bool operator==(const TextPosition& other) const {
@@ -262,6 +267,11 @@ private:
     void selectLineAt(std::uint16_t row);
     void extendWordSelection(TextPosition position);
     void extendLineSelection(std::uint16_t row);
+    void updateSelectionCaret(Point point);
+    void rememberSelectionViewport();
+    void selectionScrolled(std::uint64_t historyRows, std::uint64_t offset);
+    bool tickSelectionScroll(double nowMs);
+    std::wstring selectedRowText(std::int64_t row, std::uint16_t from, std::uint16_t to) const;
     void restartCursorBlink();
     bool cursorPaintVisible() const;
     void rebuildBlinkCellCounts();
@@ -285,6 +295,7 @@ private:
         bool control,
         bool alt);
     bool handleAuxiliaryButton(const MouseEvent& event);
+    bool reportLocalPointer(TerminalPointerAction action, const MouseEvent& event);
     bool cellSelected(std::uint16_t row, std::uint16_t column) const;
     bool hasInteractionState() const override;
     void resetInteractionState() override;
@@ -323,6 +334,10 @@ private:
     int clickCount_ = 0;
     double lastClickMs_ = 0.0;
     bool selecting_ = false;
+    Point selectionPointer_{};
+    double selectionScrollLastMs_ = 0.0;
+    bool selectionScrollPending_ = false;
+    std::map<std::int64_t, std::vector<std::wstring>> selectionRows_;
     bool hasSelection_ = false;
     bool copyOnSelect_ = false;
     std::shared_ptr<Clipboard> clipboard_;
@@ -331,6 +346,9 @@ private:
     RawKeyCallback onRawKey_;
     ScrollCallback onScroll_;
     PointerCallback onPointer_;
+    LocalPointerCallback onLocalPointer_;
+    bool localPointerActive_ = false;
+    bool localPointerPressed_ = false;
     HyperlinkCallback onHyperlink_;
     std::function<void()> onCursorChanged_;
     ViewportChangedCallback onViewportChanged_;

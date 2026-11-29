@@ -24,6 +24,9 @@
             throw std::runtime_error("Unable to initialize COM for native background callbacks");
         }
         accessibilityComResult_ = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (SUCCEEDED(accessibilityComResult_)) {
+            win32_accessibility::selectSystemProxyForOfficeConflict();
+        }
         animationFrameTimer_ = CreateWaitableTimerExW(
             nullptr,
             nullptr,
@@ -60,6 +63,7 @@
     }
 
     void retireAccessibilityProvider() {
+        accessibilityAutomation_.disconnect();
         win32_accessibility::retireProvider(hwnd_, accessibilityProvider_);
     }
 
@@ -168,6 +172,8 @@
         if (!content_ || !widget) {
             return false;
         }
+        ensureCreated();
+        if (!prepareInputLayout()) return false;
         bool focused = false;
         if (content_.get() == widget) {
             focused = widget->isFocusable();
@@ -264,6 +270,11 @@
 
     void initialize() override {
         ensureCreated();
+        if (hwnd_ && runtimeConfig_.gpuEnabled && !gpuInitializationAttempted_ && !options_.visible &&
+            !win32::AngleD3D11Context::requested() &&
+            !deferredStartupGl_.arm(hwnd_) && !win32::experimentalGlWorkerDefersCensus()) {
+            gpuWarmup_.start(hwnd_);
+        }
     }
 
     void show() override {

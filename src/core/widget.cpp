@@ -1,13 +1,38 @@
 #include "oneui/widget.h"
+#include "oneui/layout/stack.h"
+#include "internal/interaction_reset.h"
 #include "internal/widget_presentation.h"
+#include "paint_invalidation_scope.h"
+#if defined(_WIN32)
+#include "internal/accessibility_frame_revision.h"
+#endif
 
 #include <utility>
 #include <algorithm>
 #include <atomic>
 
 namespace oneui {
-namespace { std::atomic<std::uint64_t> nextInputSession{1}; }
-Widget::Widget() : lifetime_(new int(0), internal::WidgetLifetime{}),
+namespace {
+std::atomic<std::uint64_t> nextInputSession{1};
+thread_local bool paintInvalidation = false;
+thread_local bool boundedLayoutInvalidation = false;
+}
+detail::PaintInvalidationScope::PaintInvalidationScope(bool paintOnly, bool boundedLayout)
+    : previous_(paintInvalidation), previousBoundedLayout_(boundedLayoutInvalidation) {
+    paintInvalidation = paintOnly;
+    boundedLayoutInvalidation = boundedLayout;
+}
+
+detail::PaintInvalidationScope::~PaintInvalidationScope() {
+    paintInvalidation = previous_;
+    boundedLayoutInvalidation = previousBoundedLayout_;
+}
+
+Widget::Widget() : lifetime_([] {
+        auto owner = std::make_shared<internal::WidgetLifetime>();
+        auto* token = &owner->token;
+        return std::shared_ptr<int>(std::move(owner), token);
+    }()),
     textInputSession_(nextInputSession.fetch_add(1, std::memory_order_relaxed)) {}
 
 std::shared_ptr<StyleSheet> Widget::styleScope() const {
@@ -53,10 +78,16 @@ void Widget::setFrame(Rect frame) {
         return;
     }
     const bool resized = frame_.width != frame.width || frame_.height != frame.height;
+#if defined(_WIN32)
+    if (resized && internal::hasAccessibleFrame(frame_) != internal::hasAccessibleFrame(frame)) {
+        ++internal::accessibilityFrameRevision;
+    }
+#endif
     frame_ = frame;
+    if (!resized || !onSizeChanged_) return;
     // Copy permits clearing/replacing the observer from inside its callback.
     const auto callback = onSizeChanged_;
-    if (resized && callback) callback(Size{frame.width, frame.height});
+    callback(Size{frame.width, frame.height});
 }
 
 void Widget::setOnSizeChanged(std::function<void(Size)> callback) {
@@ -147,8 +178,9 @@ bool Widget::clearInteractionState() {
     if (!hasInteractionState()) {
         return false;
     }
+    internal::InteractionReset reset(*this);
     resetInteractionState();
-    invalidate();
+    invalidateImpl(reset.paintOnly());
     return true;
 }
 
@@ -175,6 +207,12 @@ void Widget::attachToOwner(
     attachInvalidatorToOwner(owner, std::move(invalidator));
     attachRectInvalidatorToOwner(owner, std::move(rectInvalidator));
     attachAnimationSchedulerToOwner(owner, std::move(animationScheduler));
+}
+
+bool internal::canLayoutOwnedChild(const Widget& widget, const void* owner) {
+    return (!widget.invalidatorOwner_ || widget.invalidatorOwner_ == owner) &&
+           (!widget.rectInvalidatorOwner_ || widget.rectInvalidatorOwner_ == owner) &&
+           (!widget.animationSchedulerOwner_ || widget.animationSchedulerOwner_ == owner);
 }
 
 void Widget::attachInvalidatorToOwner(
@@ -452,7 +490,18 @@ void Widget::setFocused(bool focused) {
 }
 
 void Widget::invalidate() {
-    ++measureRevision_;
+    invalidateImpl(false);
+}
+
+void Widget::invalidatePaint() {
+    invalidateImpl(true);
+}
+
+void Widget::invalidateImpl(bool paintOnly) {
+    if (!paintOnly) ++measureRevision_;
+    // The flag follows synchronous rectangle propagation only. A normal content
+    // mutation during an invalidator callback resets it for that entire chain.
+    detail::PaintInvalidationScope scope(paintOnly);
     if (rectInvalidator_) {
         const Rect current=paintBounds();Rect dirty=current;
         if(lastPaintInvalidation_.width>0 && lastPaintInvalidation_.height>0) {
@@ -468,12 +517,41 @@ void Widget::invalidate() {
 }
 
 void Widget::invalidateRect(Rect rect) {
-    ++measureRevision_;
+    if (!paintInvalidation) ++measureRevision_;
     if (rectInvalidator_) {
         rectInvalidator_(rect);
     } else {
-        invalidate();
+        if (paintInvalidation) {
+            if (invalidator_) invalidator_();
+        } else {
+            invalidate();
+        }
     }
+}
+
+void Widget::invalidateChildRect(Rect rect) {
+    if (!paintInvalidation && !boundedLayoutInvalidation) {
+        const Rect bounds = frame();
+        const auto* stack = dynamic_cast<const Stack*>(this);
+        if (rectInvalidator_ && bounds.width > 0 && bounds.height > 0 &&
+            stack && stack->sizeContained() && stack->clipsContent()) {
+            // Its outer allocation is independent of the children. Keep
+            // the layout revision for input and accessibility, but all old
+            // and newly arranged child pixels are clipped to this rectangle.
+            const detail::PaintInvalidationScope bounded(false, true);
+            invalidateRect(bounds);
+            return;
+        }
+        // Ancestors contribute their allocated area in O(1). Asking a View
+        // for virtual paintBounds here would walk all siblings at every level
+        // for every child mutation. Child effects/overflow remain in rect;
+        // the root viewport covers any visible newly arranged siblings.
+        const float left = std::min(rect.x, bounds.x), top = std::min(rect.y, bounds.y);
+        const float right = std::max(rect.x + rect.width, bounds.x + bounds.width);
+        const float bottom = std::max(rect.y + rect.height, bounds.y + bounds.height);
+        rect = {left, top, right - left, bottom - top};
+    }
+    invalidateRect(rect);
 }
 
 void Widget::requestAnimationFrame() {

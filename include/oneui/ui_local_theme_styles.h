@@ -1,24 +1,40 @@
 #pragma once
 namespace oneui::ui {
-inline void StyleRegistry::applyLocalTheme(const std::shared_ptr<ThemeScope>& scope,const StyleSheet& parent) {
-    themeParents_[scope.get()]=std::make_shared<StyleSheet>(parent);
-    auto sheet=std::make_shared<StyleSheet>(scope->merge(parent));
-    std::weak_ptr<int> lifetime=queryLifetime_;std::weak_ptr<ThemeScope> weak=scope;
-    scope->setOnTokensChanged([this,lifetime,weak]{
-        if(lifetime.expired())return;
-        if(auto scope=weak.lock()) {
-            auto found=themeParents_.find(scope.get());
-            auto parent=found==themeParents_.end()?std::make_shared<StyleSheet>(sheet_):found->second;
-            applyLocalTheme(scope,*parent);
+inline void StyleRegistry::applyLocalTheme(const std::shared_ptr<ThemeScope>& scope,
+                                           const std::shared_ptr<StyleSheet>& parent) {
+    const oneui::detail::view_mount_timing::Scope measure(oneui::detail::view_mount_timing::ThemeReplay);
+    if (parent) themeParents_[scope.get()] = parent;
+    else themeParents_.erase(scope.get());
+    // An empty scope inherits the actual parent palette. A child already on
+    // that palette needs no replay, including during bottom-up construction.
+    const auto sheet = scope->tokens().empty() ? parent :
+        std::make_shared<StyleSheet>(scope->merge(parent ? *parent : sheet_));
+    const std::weak_ptr<int> lifetime = queryLifetime_;
+    const std::weak_ptr<ThemeScope> weak = scope;
+    scope->setOnTokensChanged([this, lifetime, weak] {
+        if (lifetime.expired()) return;
+        if (auto scope = weak.lock()) {
+            const auto found = themeParents_.find(scope.get());
+            const auto inherited = found == themeParents_.end() ? nullptr : found->second;
+            applyLocalTheme(scope, inherited);
         }
     });
+    // Each scope visits only its descendants. Reuse their registry indices
+    // across replays so a gallery doesn't index every earlier sibling per card.
     std::vector<std::shared_ptr<Widget>> work(scope->children().begin(),scope->children().end());
     while(!work.empty()) {
         auto widget=work.back();work.pop_back();
         // NativeHost terminal palettes are deliberately outside this contract.
         if(std::dynamic_pointer_cast<NativeHostView>(widget))continue;
-        if(auto nested=std::dynamic_pointer_cast<ThemeScope>(widget)){applyLocalTheme(nested,*sheet);continue;}
-        for(auto& entry:entries_)if(entry.widget.lock()==widget){localThemes_[widget.get()]=sheet;apply(entry,sheet_);break;}
+        if(auto nested=std::dynamic_pointer_cast<ThemeScope>(widget)){applyLocalTheme(nested,sheet);continue;}
+        const auto previous = localThemes_.find(widget.get());
+        if (sheet != (previous == localThemes_.end() ? nullptr : previous->second)) {
+            if (const auto* entry = indexedEntry(widget)) {
+                if (sheet) localThemes_[widget.get()] = sheet;
+                else localThemes_.erase(previous);
+                apply(*entry, sheet_);
+            }
+        }
         if(auto view=std::dynamic_pointer_cast<View>(widget))for(auto& child:view->children())work.push_back(child);
     }
 }
@@ -36,6 +52,6 @@ inline void StyleRegistry::refreshLocalThemes() {
             if(auto view=std::dynamic_pointer_cast<View>(widget))for(auto& child:view->children())work.push_back(child);
         }
     }
-    for(auto& scope:scopes)if(!nested.count(scope.get()))applyLocalTheme(scope,sheet_);
+    for(auto& scope:scopes)if(!nested.count(scope.get()))applyLocalTheme(scope);
 }
 } // namespace oneui::ui

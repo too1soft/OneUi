@@ -61,6 +61,31 @@ void fonts() {
     config.items.clear();config.error=L"Font service unavailable";picker->setConfig(config);check(picker->accessibilityInfo().value==label,"missing selected font retains prior label");
     bool rejected=false;try{config.size=-1;picker->setConfig(config);}catch(const std::invalid_argument&){rejected=true;}check(rejected,"invalid preview size rejected");
 }
+void lazyFontCatalog() {
+    FontPicker picker;
+    picker.setFrame({20,20,300,36});
+    FontPickerConfig config;config.selected="keep";picker.setConfig(config);
+    int requests=0;
+    picker.setOnRetryRequested([&] {
+        ++requests;
+        check(picker.open()&&picker.children()[1]->visible(),"catalog request observes completed open state");
+        auto loading=picker.config();loading.loading=true;
+        picker.setConfig(std::move(loading));
+    });
+    check(requests==0,"closed font picker does not fetch catalog");
+    picker.setOpen(true);
+    check(requests==1&&picker.config().loading&&picker.config().selected=="keep",
+          "first empty open requests catalog once and retains selected family");
+    picker.setOpen(true);picker.setOpen(false);picker.setOpen(true);
+    check(requests==1,"loading and unchanged open do not duplicate catalog requests");
+    config.loading=false;picker.setConfig(config);
+    check(requests==1,"open config update does not recursively reload empty catalog");
+    picker.setOpen(false);picker.setOpen(true);
+    check(requests==2,"empty idle catalog can retry on next open");
+    config.items={{"keep",L"Consolas",L"Existing",true}};picker.setConfig(config);
+    picker.setQuery(L"no match");picker.setOpen(false);picker.setOpen(true);
+    check(requests==2,"loaded catalog and filtered empty results do not refetch");
+}
 void mediaGeneration() {
     auto preview=std::make_shared<MediaPreview>();auto image=preview->image();
     std::vector<MediaPreview::Completion> completions;std::vector<std::shared_ptr<std::atomic<bool>>> cancels;
@@ -76,8 +101,21 @@ void mediaGeneration() {
     std::thread worker([&]{completions[1](good);});worker.join();check(!image->hasImage(),"worker completion does not touch UI");
     preview->tickAnimations(1);check(image->hasImage()&&!preview->loading()&&preview->image()==image,"UI drain keeps image object");
     check(!loading->visible(),"loading slot hidden after decode");
-    preview->setFit("cover");preview->setPosition("bottom-right");preview->setOpacity(.5f);preview->setFrame({0,0,100,100});
-    test_support::RecordingCanvas canvas;preview->paint(canvas);check(!canvas.opacityLayers.empty()&&canvas.opacityLayers.back().opacity==.5f,"opacity composes pixels");
+    preview->setFit("cover");
+    preview->setPosition("bottom-right");
+    preview->setFrame({0,0,100,100});
+    int opacityInvalidations = 0;
+    preview->setInvalidator([&] { ++opacityInvalidations; });
+    preview->setOpacity(1.0f);
+    check(opacityInvalidations == 0, "reapplying default opacity does not invalidate the image");
+    preview->setOpacity(.5f);
+    check(opacityInvalidations == 1, "changing opacity requests a repaint");
+    preview->setOpacity(.5f);
+    check(opacityInvalidations == 1, "reapplying current opacity does not request another repaint");
+    test_support::RecordingCanvas canvas;
+    preview->paint(canvas);
+    check(!canvas.opacityLayers.empty() && canvas.opacityLayers.back().opacity == .5f,
+          "changed opacity still composes pixels");
     preview->setSource("broken");auto bad=std::make_shared<MediaPixels>();bad->code="format";bad->message="bad image";completions[2](bad);preview->tickAnimations(2);
     check(errors==1&&preview->errorCode()=="format"&&!image->hasImage(),"typed decode failure clears stale pixels");
     preview->setSource("later");preview.reset();check(*cancels.back(),"destruction cancels worker");completions.back()(good);check(errors==1,"late destroyed completion silent");
@@ -127,6 +165,15 @@ void themes() {
     outer.as<ThemeScope>()->setTokens({{"ink",0x123456ff}});
     outer.widget->setFrame({0,0,100,30});canvas.texts.clear();outer.widget->paint(canvas);
     check(!canvas.texts.empty()&&canvas.texts.back().color.r==0x12,"new outer scope propagates inherited tokens into nested scope");
+    extra.as<ThemeScope>()->setTokens({{"ink",0x876543ff}});
+    canvas.texts.clear();outer.widget->paint(canvas);
+    check(!canvas.texts.empty()&&canvas.texts.back().color.r==0x87,"nested scope overrides its inherited palette");
+    extra.as<ThemeScope>()->setTokens({});
+    canvas.texts.clear();outer.widget->paint(canvas);
+    check(!canvas.texts.empty()&&canvas.texts.back().color.r==0x12,"clearing a nested palette restores its parent");
+    outer.as<ThemeScope>()->setTokens({});
+    canvas.texts.clear();outer.widget->paint(canvas);
+    check(!canvas.texts.empty()&&canvas.texts.back().color.r==28,"clearing an ancestor restores the base palette under empty scopes");
     for(auto tokens:{std::vector<ThemeColorToken>{{"unknown",0}},{{"ink",-1}},{{"ink",0x100000000ll}},{{"ink",1},{"ink",2}}}) {
         bool rejected=false;try{first->setTokens(tokens);}catch(const std::invalid_argument&){rejected=true;}
         check(rejected&&first->tokens()[0].rgba==0xff0000ff,"invalid token batch preserves old theme");
@@ -134,6 +181,18 @@ void themes() {
     auto plain=mount.make("Text");mount.set(plain,"text",L"Global");plain.widget->setFrame({0,0,100,30});canvas.texts.clear();plain.widget->paint(canvas);
     check(canvas.texts.back().color.r==28,"global theme unchanged");
     first->setTokens({});canvas.texts.clear();scopes[0].widget->paint(canvas);check(canvas.texts.back().color.r==28,"empty local tokens inherit parent");
+
+    // Retire earlier registrations and compact the registry before replaying
+    // a surviving scope. Its descendant must still get the updated color.
+    scopes.erase(scopes.begin() + 1);
+    labels.erase(labels.begin() + 1);
+    styles->applyBaseLayouts();
+    const auto survivingScope = scopes.back().as<ThemeScope>();
+    survivingScope->setTokens({{"ink", 0x345678ff}});
+    canvas.texts.clear();
+    survivingScope->paint(canvas);
+    check(!canvas.texts.empty() && canvas.texts.back().color.r == 0x34,
+          "palette replay finds surviving registrations after compaction");
 }
 #include "settings_controls.inc"
 #include "font_confirmation.inc"
@@ -141,4 +200,4 @@ void themes() {
 #include "data_menu_replay.inc"
 #include "declarative_popup_tests.inc"
 }
-int main(){try{fonts();mediaGeneration();localDecode();themes();settingsControls();fontConfirmation();dataMenus();dataMenuReplay();declarativePopups();std::cout<<"pickers, menus and popups: 9 scenario groups passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{fonts();lazyFontCatalog();mediaGeneration();localDecode();themes();settingsControls();fontConfirmation();dataMenus();dataMenuReplay();declarativePopups();std::cout<<"pickers, menus and popups: 10 scenario groups passed\n";}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

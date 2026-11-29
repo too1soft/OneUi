@@ -1,12 +1,14 @@
     void traceGpu(const char* stage) {
         if (!renderTraceEnabled_) return;
-        const auto* renderer = wglGetCurrentContext() ? glGetString(GL_RENDERER) : nullptr;
-        const auto* version = wglGetCurrentContext() ? glGetString(GL_VERSION) : nullptr;
+        const char* angleDevice = angleContext_ ? angleContext_->device().c_str() : nullptr;
+        const bool wglCurrent = !angleDevice && wglGetCurrentContext();
+        const auto* renderer = wglCurrent ? glGetString(GL_RENDERER) : nullptr;
+        const auto* version = wglCurrent ? glGetString(GL_VERSION) : nullptr;
         FILE* file = renderTraceFilePath_.empty() ? stderr : _wfopen(renderTraceFilePath_.c_str(), L"ab");
         if (!file) return;
         std::fprintf(file, "[oneui-gpu] stage=%s renderer=%s version=%s\n", stage,
-            renderer ? reinterpret_cast<const char*>(renderer) : "none",
-            version ? reinterpret_cast<const char*>(version) : "none");
+            angleDevice ? angleDevice : (renderer ? reinterpret_cast<const char*>(renderer) : "none"),
+            angleDevice ? "ANGLE D3D11" : (version ? reinterpret_cast<const char*>(version) : "none"));
         if (file != stderr) std::fclose(file); else std::fflush(file);
     }
 
@@ -16,7 +18,7 @@
     }
 
     void initGPU() {
-        if (gpuInitializationAttempted_ || !hwnd_) {
+        if (gpuInitializationAttempted_ || !hwnd_ || deferredStartupGl_.pending()) {
             return;
         }
         gpuInitializationAttempted_ = true;
@@ -25,18 +27,45 @@
             return;
         }
 
+        if (win32::AngleD3D11Context::requested()) {
+            if (win32::experimentalAngleWorkerEnabled()) {
+                glWorkerWaitingForSoftwareFrame_ = true;
+                rendererInfo_.reason = "angle-worker-waiting-for-software-frame";
+                return;
+            }
+            const internal::InteractionSnapshot angleTrace{reinterpret_cast<std::uintptr_t>(hwnd_)};
+            internal::traceInteractionPaint(angleTrace, "angle_context_begin", "opengl");
+            angleContext_ = win32::AngleD3D11Context::open(hwnd_, grContext_);
+            const bool ready = angleContext_ != nullptr;
+            internal::traceInteractionPaint(angleTrace, "angle_context_ready", "opengl", ready ? 1 : 0);
+            if (ready) {
+                rendererInfo_.device = angleContext_->device();
+                swapIntervalEnabled_ = angleContext_->vsync();
+                gpuAvailable_ = true;
+                traceGpu("angle-d3d11-ready");
+                std::fprintf(stderr, "OneUI ANGLE rendering enabled (%s)\n", rendererInfo_.device.c_str());
+                return;
+            }
+            traceGpu("angle-d3d11-unavailable");
+        }
+
+        POINT origin{};
+        if (win32::experimentalGlWorkerEnabled() && win32::nvidiaWindowDisplayOrigin(hwnd_, origin)) {
+            if (win32::experimentalGlWorkerAfterFirstFrame()) {
+                glWorkerWaitingForSoftwareFrame_ = true;
+                rendererInfo_.reason = "opengl-worker-waiting-for-software-frame";
+                return;
+            }
+            if (glWorker_.start(hwnd_)) {
+                rendererInfo_.reason = "opengl-worker-starting";
+                return;
+            }
+        }
+
         glDC_ = GetDC(hwnd_);
         if (!glDC_) { rendererInfo_.reason = "window-dc-failed"; return; }
 
-        PIXELFORMATDESCRIPTOR pfd = {};
-        pfd.nSize = sizeof(PIXELFORMATDESCRIPTOR);
-        pfd.nVersion = 1;
-        pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-        pfd.iPixelType = PFD_TYPE_RGBA;
-        pfd.cColorBits = 32;
-        pfd.cDepthBits = 0;
-        pfd.cStencilBits = 0;
-        pfd.iLayerType = PFD_MAIN_PLANE;
+        const auto pfd = win32::openGlWindowPixelFormat();
 
         int pixelFormat = ChoosePixelFormat(glDC_, &pfd);
         if (!pixelFormat || !SetPixelFormat(glDC_, pixelFormat, &pfd)) {
@@ -71,12 +100,11 @@
 
         if (const auto* device = glGetString(GL_RENDERER))
             rendererInfo_.device = reinterpret_cast<const char*>(device);
-        if (const auto* vendor = glGetString(GL_VENDOR))
-            nvidiaDriver_ = std::strstr(reinterpret_cast<const char*>(vendor), "NVIDIA") != nullptr;
+        nvidiaDriver_ = internal::win32GlNvidiaVendor();
         traceGpu("context-current");
         GrContextOptions contextOptions;
         contextOptions.fPersistentCache = rendering::shaderCache();
-        grContext_ = GrDirectContexts::MakeGL(contextOptions);
+        grContext_ = GrDirectContexts::MakeGL(internal::makeWin32GaneshGlInterface(nvidiaDriver_), contextOptions);
         if (!grContext_) {
             rendererInfo_.reason = "ganesh-context-failed";
             traceGpu("ganesh-context-failed");
@@ -87,11 +115,15 @@
             return;
         }
 
+        publishCurrentGpu(tempContext);
+    }
+
+    void publishCurrentGpu(HGLRC context) {
         const auto swapInterval = reinterpret_cast<WglSwapIntervalExtProc>(
             wglGetProcAddress("wglSwapIntervalEXT"));
         swapIntervalEnabled_ = swapInterval && swapInterval(1) == TRUE;
 
-        glContext_ = tempContext;
+        glContext_ = context;
         gpuAvailable_ = true;
         traceGpu("ganesh-ready");
         std::fprintf(
@@ -100,7 +132,75 @@
             swapIntervalEnabled_ ? "on" : "dwm-fallback");
     }
 
+    bool canAdoptDeferredGl() const {
+        return deferredGlReady_ && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) &&
+            !interactiveResizeActive_ && callbackWindowAlive_->load(std::memory_order_acquire);
+    }
+
+    void scheduleDeferredGlAdoption() {
+        if (deferredGlScheduled_ || !canAdoptDeferredGl()) return;
+        deferredGlScheduled_ = true;
+        requestAnimationFrame([this](double) {
+            deferredGlScheduled_ = false;
+            if (!canAdoptDeferredGl()) return;
+            deferredGlReady_ = false;
+            auto prepared = deferredStartupGl_.take();
+            gpuInitializationAttempted_ = true;
+            const bool tracing = internal::scrollTraceEnabled();
+            const double started = tracing ? internal::scrollTraceNowMs() : 0.0;
+            const bool adopted = prepared && adoptDeferredGl(*prepared);
+            if (tracing) {
+                internal::writeScrollTrace(internal::ScrollTraceEvent{
+                    "win32", "deferred_gl_ui_adopt", reinterpret_cast<std::uintptr_t>(hwnd_),
+                    0, 0, 0, 0, 0, 0, internal::scrollTraceNowMs() - started,
+                    adopted ? 1.0 : 0.0, 0.0});
+            }
+            if (adopted) requestRedraw();
+            else rendererInfo_.reason = "deferred-opengl-unavailable";
+        });
+    }
+
+    bool adoptDeferredGl(win32::PreparedStartupGl& prepared) {
+        if (MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONULL) != prepared.monitor) return false;
+        HDC dc = GetDC(hwnd_);
+        if (!dc) return false;
+        PIXELFORMATDESCRIPTOR actual{};
+        if (!DescribePixelFormat(dc, prepared.format, sizeof(actual), &actual) ||
+            std::memcmp(&actual, &prepared.descriptor, sizeof(actual)) != 0 ||
+            !SetPixelFormat(dc, prepared.format, &prepared.descriptor)) {
+            ReleaseDC(hwnd_, dc);
+            return false;
+        }
+        const auto previousContext = wglGetCurrentContext();
+        const auto previousDC = wglGetCurrentDC();
+        if (!wglMakeCurrent(dc, prepared.context)) {
+            if (previousContext) wglMakeCurrent(previousDC, previousContext);
+            ReleaseDC(hwnd_, dc);
+            return false;
+        }
+        glDC_ = dc;
+        if (const auto* device = glGetString(GL_RENDERER))
+            rendererInfo_.device = reinterpret_cast<const char*>(device);
+        nvidiaDriver_ = true;
+        deferredGlCensusReady_ = true;
+        grContext_ = std::move(prepared.ganesh);
+        publishCurrentGpu(std::exchange(prepared.context, nullptr));
+        return true;
+    }
+
     void shutdownGPU() {
+        glWorkerWaitingForSoftwareFrame_ = false;
+        const internal::InteractionSnapshot shutdownTrace{reinterpret_cast<std::uintptr_t>(hwnd_)};
+        internal::traceInteractionPaint(shutdownTrace, "worker_stop_begin");
+        glWorker_.stop();
+        internal::traceInteractionPaint(shutdownTrace, "worker_stop_end");
+        if (angleContext_) {
+            angleContext_->releaseSkia(windowSurface_, paintSurface_, grContext_);
+            angleContext_.reset();
+            gpuAvailable_ = false;
+            swapIntervalEnabled_ = false;
+            return;
+        }
         // Each top-level window owns an independent GL context. Destruction
         // can arrive while a different window was the last one to paint.
         const HGLRC previousContext = wglGetCurrentContext();
@@ -122,5 +222,6 @@
             glDC_ = nullptr;
         }
         gpuAvailable_ = false;
+        deferredGlCensusReady_ = false;
         swapIntervalEnabled_ = false;
     }

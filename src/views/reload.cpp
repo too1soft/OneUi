@@ -41,7 +41,7 @@ struct Candidate {
         for(auto &r:value->image.records[oneview::CSS])css+='\n'+value->image.strings[r[2]];
         value->styles->replace(css,owner.density);
         for(auto &scope:value->scopes) {scope->values.clear();scope->observers.clear();scope->dirty.clear();}
-        value->root=value->build(value->image.records[oneview::TMPL][value->image.root][1],{value->rootScope});
+        value->root=value->build(value->image.records[oneview::TMPL][value->image.root][1],Scopes(value->rootScope));
         value->update(value->root);
         value->prepareWorkspaceIndex();
         owner.alive();
@@ -79,6 +79,8 @@ void Runtime::reload(oneview::Image replacement) {
             for(auto &scope:scopes)if(!scope->closed)notify(scope,0);
             flush();
         }
+        // The replacement tree can produce more work after the preparatory flush.
+        lastFlushCompleted = false;
         Candidate candidate(*this,replacement);
         {
             Callback lease(*this,Phase::Read);
@@ -102,6 +104,7 @@ void Runtime::reload(oneview::Image replacement) {
         for(auto &scope:candidate.value->scopes)
             if(scope->notifier)scope->notifier->runtime=weak_from_this();
         image=std::move(candidate.value->image);
+        ownerRecords=std::move(candidate.value->ownerRecords);
         scopeClasses=std::move(candidate.value->scopeClasses);
         root=std::move(nextRoot);hosts=std::move(candidate.value->hosts);
         scopes=std::move(candidate.value->scopes);

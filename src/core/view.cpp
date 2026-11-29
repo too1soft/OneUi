@@ -11,6 +11,12 @@
 
 namespace oneui {
 
+struct View::ChildAnimationRelay {
+    View* parent;
+
+    void operator()() const { parent->requestAnimationFrame(); }
+};
+
 std::shared_ptr<Widget> View::activeFocusChild() const {
     if (!interactive()) return {};
     for (const auto& child : children_)
@@ -35,11 +41,7 @@ bool intersects(Rect lhs, Rect rhs) {
 } // namespace
 
 void View::layoutSubtree() {
-    layoutChildren();
-    const auto children = children_;
-    for (const auto& child : children)
-        if (child->visible())
-            if (auto view = std::dynamic_pointer_cast<View>(child)) view->layoutSubtree();
+    internal::layoutWidgetSubtree(*this);
 }
 
 View::~View() {
@@ -83,23 +85,23 @@ const std::vector<std::shared_ptr<Widget>>& View::children() const {
 }
 
 void View::setInvalidator(std::function<void()> invalidator) {
+    // Child callbacks forward through this View, so they keep using its current
+    // invalidators after attachment or reparenting.
     Widget::setInvalidator(std::move(invalidator));
-    for (const auto& child : children_) {
-        child->refreshInvalidatorFromOwner(this, [this] { invalidate(); });
-    }
 }
 
 void View::setRectInvalidator(std::function<void(Rect)> invalidator) {
     Widget::setRectInvalidator(std::move(invalidator));
-    for (const auto& child : children_) {
-        child->refreshRectInvalidatorFromOwner(
-            this,
-            [this](Rect rect) { invalidateRect(rect); });
-    }
 }
 
 void View::setAnimationScheduler(std::function<void()> scheduler) {
+    const auto* relay = scheduler.target<ChildAnimationRelay>();
+    const bool assemblingDetached = relay && !relay->parent->hasAnimationScheduler();
     Widget::setAnimationScheduler(std::move(scheduler));
+    // Each existing child already forwards through this View. When its new
+    // parent cannot schedule frames yet, replaying child setters cannot wake
+    // the tree. An installed window scheduler still reaches every owned leaf.
+    if (assemblingDetached) return;
     for (const auto& child : children_) {
         child->refreshAnimationSchedulerFromOwner(
             this,
@@ -119,8 +121,8 @@ void View::installChildCallbacks(Widget& child) {
     child.attachToOwner(
         this,
         [this] { invalidate(); },
-        [this](Rect rect) { invalidateRect(rect); },
-        [this] { requestAnimationFrame(); });
+        [this](Rect rect) { invalidateChildRect(rect); },
+        ChildAnimationRelay{this});
 }
 
 Rect View::paintBounds() const {
@@ -137,12 +139,18 @@ void View::paint(Canvas& canvas) {
     { internal::FrameSpan span(internal::FrameStage::Layout); layoutChildren(); }
     const auto clip = canvas.clipBounds();
     const bool canCullByClip = clip && clip->width > 0.0f && clip->height > 0.0f;
+    const auto intersectsClip = [&](const Widget& child) {
+        // An on-clip frame can paint directly. Check the expanded bounds when
+        // the frame misses the clip, since shadows and popups can extend past it.
+        return !canCullByClip || intersects(child.frame(), *clip) ||
+               intersects(child.paintBounds(), *clip);
+    };
     bool hasAboveSiblings = false;
     for (const auto& child : children_) {
         if (!child->visible()) {
             continue;
         }
-        if (canCullByClip && !intersects(child->paintBounds(), *clip)) {
+        if (!intersectsClip(*child)) {
             continue;
         }
         if (child->paintsAboveSiblings()) {
@@ -161,7 +169,7 @@ void View::paint(Canvas& canvas) {
         if (!child->visible() || !child->paintsAboveSiblings()) {
             continue;
         }
-        if (canCullByClip && !intersects(child->paintBounds(), *clip)) {
+        if (!intersectsClip(*child)) {
             continue;
         }
         internal::DiagnosticPaintSpan diagnostic(*child);

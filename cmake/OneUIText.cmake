@@ -26,7 +26,7 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/OneUIIcuData.cmake")
 option(ONEUI_LAZY_EMBEDDED_FONTS "Create embedded variable-font weight instances on first use" ON)
 add_library(oneui_text STATIC src/text/text_layout.cpp src/text/font_manager.cpp
-    src/text/embedded_fonts.cpp src/text/canvas_text.cpp)
+    src/text/embedded_fonts.cpp src/text/canvas_text.cpp src/text/glyph_metrics.cpp)
 target_compile_definitions(oneui_text PRIVATE ONEUI_LAZY_EMBEDDED_FONTS=$<BOOL:${ONEUI_LAZY_EMBEDDED_FONTS}>)
 set_property(SOURCE src/text/embedded_fonts.cpp APPEND PROPERTY COMPILE_OPTIONS
     "$<$<CXX_COMPILER_ID:MSVC>:/GR->" "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-fno-rtti>")
@@ -71,6 +71,11 @@ if(WIN32)
     target_compile_definitions(oneui_text PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 elseif(APPLE)
     target_compile_definitions(oneui_text PRIVATE ONEUI_PORTABLE_FONT_LOADER=1)
+    if(ONEUI_SKIA_MODE STREQUAL "bundled-static")
+        # The pinned Apple Skia archive omits RTTI. Our lazy font provider
+        # subclasses TypefaceFontProvider and must use the same RTTI setting.
+        set_property(SOURCE src/text/font_manager.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-rtti)
+    endif()
     target_link_libraries(oneui_text PUBLIC "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation")
 elseif(ANDROID)
     # Skia's Android font manager reads system font configuration with FreeType.

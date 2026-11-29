@@ -1,5 +1,6 @@
 #pragma once
 struct OneUiComponentRegistry;
+namespace oneui::views { struct Runtime; }
 namespace oneui::views::components { struct Registry; }
 #include "oneui/controls/data_grid.h"
 #include "oneui/controls/template_table.h"
@@ -10,6 +11,8 @@ namespace oneui::views::components { struct Registry; }
 #include "oneui/controls/media_picker.h"
 #include "oneui/controls/card.h"
 #include "oneui/layout/theme_scope.h"
+#include "oneui/detail/style_classes.h"
+#include "oneui/detail/view_mount_timing.h"
 #include "oneui/controls/pane_header.h"
 #include "oneui/controls/drag_handle.h"
 #include "oneui/controls/reveal.h"
@@ -64,35 +67,59 @@ public:
     // Resolve authored CSS dimensions into the parent's Yoga constraints after
     // assembly. Native leaf measurement must not override explicit CSS sizes.
     void applyBaseLayouts();
+    void refreshBaseLayouts();
+    void invalidateBaseLayouts() { ++baseLayoutRevision_; }
     // Bound layout attributes remain the base beneath CSS/container overrides.
     void updateAuthoredFlex(const std::shared_ptr<Widget>& widget, const StackFlex& flex);
     struct Source { std::string component, file; int line=0; };
 private:
-    struct Entry { std::weak_ptr<Widget> widget; std::string component, classes; std::weak_ptr<Stack> content; std::string tone, file; int line=0; bool invalid=false; std::string appearance,variant; };
+    friend class Mount;
+    struct Entry { std::weak_ptr<Widget> widget; std::string component, classes; std::weak_ptr<Stack> content; std::string tone, file; int line=0; bool invalid=false; mutable bool initialStylePending=false; std::string appearance,variant; };
     std::vector<Entry> entries_;
     StyleSheet sheet_;
     Density density_=Density::Comfortable;
-    struct QueryState {std::vector<bool> matches;std::size_t version=~size_t{},treeVersion=0;Size measured{-1,-1};};
+    struct QueryState {
+        std::vector<bool> matches;
+        std::size_t version=~size_t{},treeVersion=0;
+        Size measured{-1,-1};
+        // Base-style replay can require reapplying a query without changing
+        // its rules or tier. Keep that container's derived caches usable.
+        std::optional<StyleSheet> effective;
+        std::size_t effectiveVersion=~size_t{};
+        std::vector<bool> effectiveMatches;
+    };
     struct LayoutDefaults {Size size;StackDirection direction=StackDirection::Column;bool wrap=false;std::optional<StackFlex> flex;std::weak_ptr<Stack> parent;std::weak_ptr<Widget> widget;};
     size_t treeVersion_=0;
     std::map<const Widget*,QueryState> queries_;
     std::map<const Widget*,LayoutDefaults> layoutDefaults_;
+    std::unordered_map<const Widget*, std::weak_ptr<Stack>> baseLayoutParents_;
+    std::uint64_t baseLayoutRevision_ = 1;
+    std::uint64_t appliedBaseLayoutRevision_ = 0;
     std::shared_ptr<int> queryLifetime_=std::make_shared<int>(0);
     std::vector<std::string> queryDiagnostics_;
     std::map<const Widget*,std::shared_ptr<StyleSheet>> localThemes_;
     std::map<const ThemeScope*,std::shared_ptr<StyleSheet>> themeParents_;
-    void applyLocalTheme(const std::shared_ptr<ThemeScope>&,const StyleSheet&);
+    using EntryIndices = std::unordered_map<const Widget*, std::size_t>;
+    std::optional<EntryIndices> entryIndices_;
+    const Entry* indexedEntry(const std::shared_ptr<Widget>& widget);
+    void applyLocalTheme(const std::shared_ptr<ThemeScope>&, const std::shared_ptr<StyleSheet>& parent = {});
     void refreshLocalThemes();
     void configureQuery(const std::shared_ptr<Widget>&,const StyleBox&);
     bool evaluateQuery(const std::shared_ptr<Stack>&);
     void applyLayout(const Entry&,const StyleBox&,const std::shared_ptr<Stack>&,const StyleLayout& = {});
+    void applyBaseLayouts(bool force);
     void restoreQueryLayouts();
     void apply(const Entry& entry, const StyleSheet& supplied) {
+        const oneui::detail::view_mount_timing::Scope measure(oneui::detail::view_mount_timing::Style);
         auto w = entry.widget.lock(); if (!w) return;
         // Base style replay can reset query display and native preferred sizes
         // even when applyBaseLayouts finds no flex/dimension declaration.
         // Preserve cached storage, but force the same-size query to reapply.
-        if(&supplied==&sheet_)for(auto& query:queries_)query.second.version=~size_t{};
+        if (&supplied == &sheet_) {
+            entry.initialStylePending = false;
+            invalidateBaseLayouts();
+            for (auto& query : queries_) query.second.version = ~size_t{};
+        }
         std::optional<StyleSheet> filtered;
         const StyleSheet* effective=&supplied;
         if(auto local=localThemes_.find(w.get());local!=localThemes_.end()) {
@@ -101,7 +128,7 @@ private:
         }
         const auto& sheet=*effective;
         StyleNode n; n.tag = syntax::componentTag(entry.component); n.classes.push_back("one-" + entry.component);
-        std::istringstream tokens(entry.classes); for (std::string c; tokens >> c;) n.classes.push_back(c);
+        oneui::detail::appendStyleClasses(n.classes, entry.classes);
         if(!entry.variant.empty())n.classes.push_back(entry.variant);
         if(!entry.appearance.empty())n.classes.push_back("surface-"+entry.appearance);
         if(!entry.tone.empty()) n.classes.push_back("tone-"+entry.tone);
@@ -109,7 +136,7 @@ private:
         if(entry.component=="Input" || entry.component=="SearchInput" || entry.component=="Select") {
             const auto size=w->preferredSize();w->setPreferredSize({size.width,controlHeight(density_)});
         }
-        if(auto table=std::dynamic_pointer_cast<Table>(w); table && entry.component=="DataTable") {
+        if(auto* table=entry.component=="DataTable" ? dynamic_cast<Table*>(w.get()) : nullptr) {
             // Retain the top business row when changing density.
             const float row=table->rowHeight()>0?table->scrollOffset()/table->rowHeight():0;
             table->setRowHeight(tableRowHeight(density_));table->setHeaderHeight(controlHeight(density_));
@@ -126,6 +153,25 @@ private:
         if(auto page=std::dynamic_pointer_cast<ContainerPage>(w))page->setDisplay(box.display);
         else if(box.display)w->setLayoutVisible(*box.display);
         if(box.width||box.height) {auto size=w->preferredSize();w->setPreferredSize({box.width.value_or(size.width),box.height.value_or(size.height)});}
+        if (auto* v = dynamic_cast<Label*>(w.get())) {
+            v->setFontFamily(box.fontFamily.value_or(std::wstring{}));
+            v->setColor(box.foreground.value_or(Color{30,40,35,255})); v->setFontSize(box.fontSize.value_or(14)); v->setFontWeight(box.fontWeight.value_or(400));
+            v->setLetterSpacing(box.letterSpacing.value_or(0.0f));
+            v->setTabularNumbers(box.tabularNumbers.value_or(false));
+            v->setPadding(box.padding.value_or(Insets{}));
+            v->setBoxStyle(box.background.color.value_or(Color{0,0,0,0}), box.borderColor.value_or(Color{0,0,0,0}),
+                           box.borderWidth.value_or(box.borderColor ? 1.0f : 0.0f), box.radius.value_or(0.0f));
+            return;
+        }
+        if (auto* v = dynamic_cast<Stack*>(w.get())) {
+            v->setStyleBox(box); v->setGap(box.gap.value_or(0)); v->setPadding(box.padding.value_or(Insets{}));
+            if(box.flexDirection)v->setDirection(*box.flexDirection=="row"?StackDirection::Row:StackDirection::Column);
+            if(box.flexWrap&&!v->setWrap(*box.flexWrap))throw std::invalid_argument("CSS flex-wrap requires Yoga");
+            // Content's horizontal shell owns decoration/padding, while gap
+            // belongs to its vertical body. Neither changes the authored tree.
+            if (auto body = entry.content.lock()) { v->setGap(0); body->setGap(box.gap.value_or(0)); }
+            return;
+        }
         if(entry.component=="PaneGrid")w->setStyleScope(std::make_shared<StyleSheet>(sheet));
         if(auto dock=std::dynamic_pointer_cast<DockWorkspaceView>(w))dock->setStyleSheet(std::make_shared<StyleSheet>(sheet),n);
         if(auto header=std::dynamic_pointer_cast<PaneHeader>(w)) {
@@ -171,22 +217,7 @@ private:
         }
         if(std::dynamic_pointer_cast<SplitView>(w)) {applyNativeTheme(*w,sheet);return;}
         if(auto chart=std::dynamic_pointer_cast<TimeSeriesChart>(w)) {applyNativeTheme(*w,sheet);if(box.foreground || box.borderColor || box.fontSize || box.gap)chart->setStyleBox(box);return;}
-        if (auto v = std::dynamic_pointer_cast<Label>(w)) {
-            v->setFontFamily(box.fontFamily.value_or(std::wstring{}));
-            v->setColor(box.foreground.value_or(Color{30,40,35,255})); v->setFontSize(box.fontSize.value_or(14)); v->setFontWeight(box.fontWeight.value_or(400));
-            v->setLetterSpacing(box.letterSpacing.value_or(0.0f));
-            v->setTabularNumbers(box.tabularNumbers.value_or(false));
-            v->setPadding(box.padding.value_or(Insets{}));
-            v->setBoxStyle(box.background.color.value_or(Color{0,0,0,0}), box.borderColor.value_or(Color{0,0,0,0}),
-                           box.borderWidth.value_or(box.borderColor ? 1.0f : 0.0f), box.radius.value_or(0.0f));
-        } else if (auto v = std::dynamic_pointer_cast<Stack>(w)) {
-            v->setStyleBox(box); v->setGap(box.gap.value_or(0)); v->setPadding(box.padding.value_or(Insets{}));
-            if(box.flexDirection)v->setDirection(*box.flexDirection=="row"?StackDirection::Row:StackDirection::Column);
-            if(box.flexWrap&&!v->setWrap(*box.flexWrap))throw std::invalid_argument("CSS flex-wrap requires Yoga");
-            // Content's horizontal shell owns decoration/padding, while gap
-            // belongs to its vertical body. Neither changes the authored tree.
-            if (auto body = entry.content.lock()) { v->setGap(0); body->setGap(box.gap.value_or(0)); }
-        } else if (auto v = std::dynamic_pointer_cast<Button>(w)) {
+        if (auto v = std::dynamic_pointer_cast<Button>(w)) {
             v->setIconColor(sheet.resolveLayout(n).iconColor);
             v->setCaptionOffsetY(box.titleOffsetY.value_or(0));
             v->setStyleOverride(buttonStyleOverrideFromStyleSheet(sheet,n));
@@ -225,19 +256,35 @@ private:
         if (e.widget->diagnosticSource().file.empty())
             e.widget->setDiagnosticSource({e.component, {}, 0});
     }
-    void pruneEntries() {
-        entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
-            [](const Entry& entry) { return entry.widget.expired(); }), entries_.end());
-    }
-    void appendEntry(const Element& e) {
+    void pruneEntries();
+    void appendEntry(const Element& e, bool deferStyle = false) {
         localThemes_.erase(e.widget.get()); // A new widget may reuse a retired address.
         entries_.push_back({e.widget, e.component, e.classes, e.content});
+        if (entryIndices_)
+            (*entryIndices_)[e.widget.get()] = entries_.size() - 1;
+        if (deferStyle) {
+            entries_.back().initialStylePending = true;
+            return;
+        }
         apply(entries_.back(), sheet_);
         // Construction is bottom-up. Only this new subtree can have changed;
         // replaying every sibling scope makes a page of previews quadratic.
         // An enclosing scope will propagate its inherited tokens when added.
         if (auto scope = std::dynamic_pointer_cast<ThemeScope>(e.widget))
-            applyLocalTheme(scope, sheet_);
+            applyLocalTheme(scope);
+    }
+    void registerFresh(const Element& e, bool deferStyle) {
+        beginRegistration(e);
+        if (entries_.size() == entries_.capacity())
+            pruneEntries();
+        appendEntry(e, deferStyle);
+    }
+    void finishInitialStyle(const Element& e) {
+        for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) {
+            if (it->widget.lock() != e.widget) continue;
+            if (it->initialStylePending) apply(*it, sheet_);
+            return;
+        }
     }
 public:
     const std::vector<std::string>& queryDiagnostics() const{return queryDiagnostics_;}
@@ -285,10 +332,7 @@ public:
     }
     // For a widget just constructed by the factory. Existing widgets go through add().
     void addFresh(const Element& e) {
-        beginRegistration(e);
-        if (entries_.size() == entries_.capacity())
-            pruneEntries();
-        appendEntry(e);
+        registerFresh(e, false);
     }
     void replace(const std::string& validatedCss,Density density=Density::Comfortable) {
         StyleSheet next; std::string error;
@@ -317,6 +361,8 @@ public:
     }
     void remapWidgets(const std::map<const Widget*,std::shared_ptr<Widget>>& replacements) {
         queries_.clear();layoutDefaults_.clear();++treeVersion_;
+        invalidateBaseLayouts();
+        entryIndices_.reset();
         for(auto& entry:entries_) {
             if(auto widget=entry.widget.lock()) {
                 auto found=replacements.find(widget.get());
@@ -336,6 +382,7 @@ public:
 ONEUI_API std::shared_ptr<Clipboard> defaultMountClipboard();
 
 class Mount {
+    friend struct oneui::views::Runtime;
     struct Life { bool alive=true; std::map<std::size_t,std::function<void()>> pending; std::size_t next = 0; };
     std::shared_ptr<Life> life_ = std::make_shared<Life>();
     std::vector<Subscription> subscriptions_;
@@ -349,6 +396,8 @@ class Mount {
     std::shared_ptr<NativeEntries> natives_ = std::make_shared<NativeEntries>();
     std::shared_ptr<Clipboard> clipboard_;
     std::shared_ptr<const oneui::views::components::Registry> components_;
+    Element makeImpl(std::string type, std::vector<Element> children, std::string classes, bool deferStyle);
+    void finishInitialStyle(const Element& e) { styles_->finishInitialStyle(e); }
 public:
     explicit Mount(std::function<void()> schedule = {}, std::shared_ptr<StyleRegistry> styles = std::make_shared<StyleRegistry>(),
                    std::shared_ptr<Clipboard> clipboard = defaultMountClipboard())
@@ -511,6 +560,7 @@ public:
 };
 using Slots = std::map<std::string,std::function<std::vector<Element>(Mount&)>>;
 } // namespace oneui::ui
+#include "oneui/ui_style_lifetime.h"
 #include "oneui/ui_container_styles.h"
 
 #include "oneui/ui_local_theme_styles.h"

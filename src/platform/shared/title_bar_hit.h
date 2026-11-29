@@ -29,10 +29,16 @@ inline bool titleBarControlAt(const std::shared_ptr<Widget>& widget, Point point
             const auto& layer = layers[*it];
             if (!layer.child || !layer.child->visible() || layer.child->disabled()) continue;
             if (layer.child->hitTest(point)) return titleBarControlAt(layer.child, point);
-            if (layer.blocksOutsidePointer) return true;
+            // Modal pointer blocking belongs to OverlayHost's event dispatch,
+            // not native caption classification. Keep real controls as client
+            // area while allowing a blank caption to move the entire window.
+            if (layer.blocksOutsidePointer) break;
         }
         if (overlay->content() && overlay->content()->hitTest(point))
             return titleBarControlAt(overlay->content(), point);
+        // OverlayHost can be focusable while trapping a modal scope. It is
+        // still an ownership container, never a caption control by itself.
+        return false;
     }
     if (const auto view = std::dynamic_pointer_cast<View>(widget)) {
         const auto& children = view->children();

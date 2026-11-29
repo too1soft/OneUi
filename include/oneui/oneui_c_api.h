@@ -527,6 +527,7 @@ typedef void (*OneUiFrameReleaseCallback)(const void* pixels, void* user_data);
 typedef void (*OneUiRawKeyCallback)(const OneUiRawKeyEvent* event, void* user_data);
 typedef int (*OneUiWindowRawKeyCallback)(const OneUiRawKeyEvent* event, void* user_data);
 typedef void (*OneUiTerminalPointerCallback)(const OneUiTerminalPointerEvent* event, void* user_data);
+typedef int (*OneUiTerminalLocalPointerCallback)(const OneUiTerminalPointerEvent* event, void* user_data);
 typedef void (*OneUiTerminalHyperlinkCallback)(unsigned int hyperlink_id, void* user_data);
 
 enum {
@@ -544,7 +545,7 @@ enum {
     OneUiTerminalCellOverline = 1u << 11
 };
 
-#define ONEUI_UTF8_ABI_VERSION 46u
+#define ONEUI_UTF8_ABI_VERSION 47u
 
 /*
  * Copies and registers a process-local font under family_alias. Call before
@@ -552,6 +553,12 @@ enum {
  * one on success; zero for invalid UTF-8, invalid font data, or an empty alias.
  */
 ONEUI_API int oneui_font_register_memory(
+    const uint8_t* data,
+    size_t size,
+    OneUiUtf8String family_alias);
+/* No copy. data must be immutable and remain valid until process exit.
+ * Other validation and return values match oneui_font_register_memory. */
+ONEUI_API int oneui_font_register_static_memory(
     const uint8_t* data,
     size_t size,
     OneUiUtf8String family_alias);
@@ -570,6 +577,13 @@ ONEUI_API int oneui_enumerate_available_fonts(OneUiFontFamilyCallback callback, 
  * Returns 1 on success, 0 for invalid UTF-8/options/output. Does not retain inputs. */
 ONEUI_API int oneui_text_measure_width_utf8(OneUiUtf8String text, OneUiUtf8String family,
     float size, int weight, float scale, float* width);
+
+/* Populate the layout glyph metrics cache for a single registered font family.
+ * UTF-8 text supplies characters, without shaping or system fallback. Size is
+ * in logical pixels. No window is needed. Call from a background thread.
+ * Returns 1 if the face supplies glyphs, 0 if the hint cannot be used. */
+ONEUI_API int oneui_font_warm_glyph_metrics_utf8(OneUiUtf8String text, OneUiUtf8String family,
+    float size, int weight);
 
 typedef enum OneUiWindowBackend {
     OneUiWindowBackendUnknown = 0,
@@ -1729,6 +1743,10 @@ ONEUI_API void oneui_terminal_view_set_on_pointer(
     OneUiWidget* view,
     OneUiTerminalPointerCallback callback,
     void* user_data);
+// Return nonzero to consume local left-button input before native selection.
+// A hover outside the terminal has row/column UINT16_MAX.
+ONEUI_API void oneui_terminal_view_set_on_local_pointer(
+    OneUiWidget* view, OneUiTerminalLocalPointerCallback callback, void* user_data);
 ONEUI_API void oneui_terminal_view_set_on_hyperlink(
     OneUiWidget* view,
     OneUiTerminalHyperlinkCallback callback,

@@ -10,7 +10,7 @@
     // USER lock (20-50 ms observed while a new console host started). They
     // are merged here and submitted once per message turn; anything that
     // paints or reads the update region submits the pending rect first.
-    void queueInvalidation(const RECT* rect) {
+    void mergeInvalidation(const RECT* rect) {
         if (rect) {
             if (!invalidateAll_) {
                 if (invalidationPending_) {
@@ -22,20 +22,40 @@
         } else {
             invalidateAll_ = true;
         }
-        if (!invalidationPending_) {
-            invalidationPending_ = true;
+        invalidationPending_ = true;
+    }
+
+    void queueInvalidation(const RECT* rect) {
+        const bool wasPending = invalidationPending_;
+        mergeInvalidation(rect);
+        if (!wasPending) {
+            traceLiveResizeDamage("resize_widget_damage", !rect);
             if (!PostMessageW(hwnd_, kOneUiFlushInvalidations, 0, 0)) {
                 submitInvalidations();
             }
         }
     }
 
+    bool workerRecordingBlocked() {
+        return glWorker_.ready() && win32::experimentalGlWorkerPacesRecording() && glWorker_.deferRecording();
+    }
+
+    void invalidateWorkerExtent() {
+        if (!glWorker_.ready()) return;
+        glWorker_.invalidateExtent();
+        if (invalidationPending_ && win32::experimentalGlWorkerPacesRecording()) {
+            mergeInvalidation(nullptr);
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+    }
+
     void submitInvalidations() {
-        if (!invalidationPending_) {
+        if (!invalidationPending_ || (hwnd_ && IsIconic(hwnd_)) || workerRecordingBlocked()) {
             return;
         }
         invalidationPending_ = false;
         const bool all = invalidateAll_;
+        traceLiveResizeDamage("resize_submit_damage", all);
         invalidateAll_ = false;
         if (hwnd_) {
             InvalidateRect(hwnd_, all ? nullptr : &pendingInvalidation_, FALSE);
@@ -43,58 +63,28 @@
     }
 
     void prepareLayoutSnapshot() override {
+        const auto inputLayout = inputLayout_;
+        internal::InputLayoutSnapshot::PaintScope inputPaint(*inputLayout);
         if (!hwnd_ || !content_ || !content_->visible()) {
             return;
         }
-        const Size logical = clientSize();
-        const Size physical = clientPixelSize();
-        const int width = std::max(1, static_cast<int>(std::ceil(physical.width)));
-        const int height = std::max(1, static_cast<int>(std::ceil(physical.height)));
-        auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(width, height));
-        if (!surface) {
-            return;
-        }
-        SkCanvas* skCanvas = surface->getCanvas();
-        skCanvas->scale(normalizedDpiScale(), normalizedDpiScale());
-        auto canvasOwner = rendering::makeSkiaCanvas(
-            *skCanvas,
-            &defaultFontFamily_,
-            Rect{0.0f, 0.0f, logical.width, logical.height});
-        auto& canvas = *canvasOwner;
-        content_->setFrame(Rect{0.0f, 0.0f, logical.width, logical.height});
-        content_->paint(canvas);
-        paintTooltip(canvas);
+        renderClientSurface(SK_ColorTRANSPARENT, false);
     }
 
 #ifdef ONEUI_ENABLE_TEST_FRAME_CAPTURE
     bool captureFramePng(const std::wstring& path) override {
+        const auto inputLayout = inputLayout_;
+        internal::InputLayoutSnapshot::PaintScope inputPaint(*inputLayout);
         // Opt-in deterministic QA: clear real window tooltip state before painting.
         // Normal windows and explicit tooltip captures preserve their behavior.
         if(const auto* clear=std::getenv("ONEUI_TEST_CAPTURE_CLEAR_TOOLTIP");clear && std::string(clear)=="1")clearTooltip();
         if (!hwnd_ || !content_ || !content_->visible() || path.empty()) {
             return false;
         }
-        const Size logical = clientSize();
-        const Size physical = clientPixelSize();
-        const int width = std::max(1, static_cast<int>(std::ceil(physical.width)));
-        const int height = std::max(1, static_cast<int>(std::ceil(physical.height)));
-        auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(width, height));
+        auto surface = renderClientSurface(SK_ColorTRANSPARENT, true);
         if (!surface) return false;
-
-        SkCanvas* skCanvas = surface->getCanvas();
-        skCanvas->clear(SK_ColorTRANSPARENT);
-        skCanvas->scale(normalizedDpiScale(), normalizedDpiScale());
-        auto canvasOwner = rendering::makeSkiaCanvas(
-            *skCanvas,
-            &defaultFontFamily_,
-            Rect{0.0f, 0.0f, logical.width, logical.height});
-        auto& canvas = *canvasOwner;
-        content_->setFrame(Rect{0.0f, 0.0f, logical.width, logical.height});
-        content_->paint(canvas);
-        paintTooltip(canvas);
-#if ONEUI_DEVELOPER_TOOLS
-        if(developerTools_ && developerTools_->options.overlay)paintDeveloperOverlay(canvas,*developerTools_,logical.width,logical.height);
-#endif
+        const int width = surface->width();
+        const int height = surface->height();
         SkPixmap pixels;
         if (!surface->peekPixels(&pixels)) return false;
 
@@ -148,18 +138,24 @@
         if (!hwnd_ || !acceptingPostedCallbacks_.load(std::memory_order_acquire)) {
             return false;
         }
+        bool posted = true;
         {
             std::lock_guard<std::mutex> lock(postedCallbacksMutex_);
             if (!acceptingPostedCallbacks_.load(std::memory_order_relaxed)) {
                 return false;
             }
             postedCallbacks_.push(std::move(callback));
+            if (!postedCallbackMessagePending_) {
+                postedCallbackMessagePending_ = true;
+                posted = PostMessageW(hwnd_, kOneUiRunPostedCallbacks, 0, 0) != FALSE;
+            }
         }
-        if (!PostMessageW(hwnd_, kOneUiRunPostedCallbacks, 0, 0)) {
+        if (!posted) {
             acceptingPostedCallbacks_.store(false, std::memory_order_release);
             discardPostedCallbacks();
             return false;
         }
+        internal::EditPresentationScope::notePostedWork(this);
         return true;
     }
 

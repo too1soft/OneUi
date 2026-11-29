@@ -11,6 +11,7 @@
 #include <chrono>
 #include <future>
 #include <iostream>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -32,6 +33,15 @@ auto hiddenWindow() {
     return window;
 }
 
+class PaintCounterSurface final : public oneui::Widget {
+public:
+    unsigned int paints = 0;
+    void paint(oneui::Canvas&) override { ++paints; }
+    bool onMouseMove(const oneui::MouseEvent&) override { invalidate(); return true; }
+    bool onMouseDown(const oneui::MouseEvent&) override { invalidate(); return true; }
+    bool onMouseUp(const oneui::MouseEvent&) override { invalidate(); return true; }
+};
+
 void testSettingChangeHasDefinedResult() {
     auto window = hiddenWindow();
     const auto hwnd = static_cast<HWND>(window->nativeHandle());
@@ -40,6 +50,101 @@ void testSettingChangeHasDefinedResult() {
     bool completed = false;
     window->post([&] { completed = true; window->close(); });
     expectTrue("Settings change leaves the message loop usable", window->run() == 0 && completed);
+}
+
+void testMoveDoesNotPublishWindowState() {
+    auto window = hiddenWindow();
+    const auto hwnd = static_cast<HWND>(window->nativeHandle());
+    RECT initial{};
+    GetWindowRect(hwnd, &initial);
+    unsigned notifications = 0;
+    auto observer = window->observeState([&](const oneui::WindowState&) { ++notifications; });
+    const auto common = SWP_NOACTIVATE | SWP_NOZORDER;
+    SetWindowPos(hwnd, nullptr, initial.left + 20, initial.top + 10, 0, 0, common | SWP_NOSIZE);
+    window->post([&] {
+        expectTrue("Position-only move does not publish unchanged client state", notifications == 0);
+        const unsigned beforeResize = notifications;
+        SetWindowPos(hwnd, nullptr, 0, 0, initial.right - initial.left + 20,
+                     initial.bottom - initial.top + 20, common | SWP_NOMOVE);
+        window->post([&, beforeResize] {
+            expectTrue("Size change still publishes client state", notifications == beforeResize + 1);
+            window->close();
+        });
+    });
+    expectTrue("Window state move test finishes normally", window->run() == 0);
+}
+
+void testSquareResizeDoesNotReapplyWindowRegion() {
+    struct ResizeProbe {
+        WNDPROC previous = nullptr;
+        unsigned resizeDepth = 0;
+        unsigned sizes = 0;
+        unsigned nestedPositions = 0;
+
+        static LRESULT CALLBACK observe(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+            auto& probe = *static_cast<ResizeProbe*>(GetPropW(hwnd, L"OneUIResizeProbe"));
+            if (message == WM_WINDOWPOSCHANGED && probe.resizeDepth)
+                ++probe.nestedPositions;
+            if (message != WM_SIZE)
+                return CallWindowProcW(probe.previous, hwnd, message, wParam, lParam);
+            ++probe.resizeDepth;
+            ++probe.sizes;
+            const auto result = CallWindowProcW(probe.previous, hwnd, message, wParam, lParam);
+            --probe.resizeDepth;
+            return result;
+        }
+    } probe;
+    auto window = hiddenWindow();
+    const auto hwnd = static_cast<HWND>(window->nativeHandle());
+    window->setCornerRadius(0.0f);
+    if (!SetPropW(hwnd, L"OneUIResizeProbe", &probe)) {
+        expectTrue("Resize probe installed", false);
+        return;
+    }
+    probe.previous = reinterpret_cast<WNDPROC>(
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&ResizeProbe::observe)));
+    if (probe.previous) {
+        for (int step = 0; step < 4; ++step) {
+            expectTrue("Square window can still resize",
+                SetWindowPos(hwnd, nullptr, 0, 0, 700 + 20 * step, 540,
+                    SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER) != FALSE);
+        }
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(probe.previous));
+    }
+    RemovePropW(hwnd, L"OneUIResizeProbe");
+    expectTrue("Resize still delivers every size notification", probe.sizes == 4);
+    expectTrue("Square corners avoid redundant nested window-position notifications", probe.nestedPositions == 0);
+}
+
+void testPointerRestoresAfterTextInputAndContentChanges() {
+    class CursorSurface final : public oneui::Widget {
+    public:
+        oneui::CursorKind kind = oneui::CursorKind::Text;
+        void paint(oneui::Canvas&) override {}
+        oneui::CursorKind cursor(oneui::Point) const override { return kind; }
+    };
+    auto window = hiddenWindow();
+    auto surface = std::make_shared<CursorSurface>();
+    window->setContent(surface);
+    const auto hwnd = static_cast<HWND>(window->nativeHandle());
+    const HCURSOR previous = GetCursor();
+    const HCURSOR text = LoadCursor(nullptr, IDC_IBEAM);
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(12, 12));
+    expectTrue("Terminal starts with a text pointer", GetCursor() == text);
+    SetCursor(nullptr); // An input method can clear the OS cursor independently.
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(13, 12));
+    expectTrue("Moving inside the same terminal restores the pointer", GetCursor() == text);
+
+    POINT point{};
+    GetCursorPos(&point);
+    ScreenToClient(hwnd, &point);
+    surface->kind = oneui::CursorKind::Hidden;
+    SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(point.x, point.y));
+    expectTrue("A remote surface can deliberately hide its pointer", GetCursor() == nullptr);
+    surface->kind = oneui::CursorKind::Text;
+    SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+    expectTrue("Changed content restores a stationary pointer", GetCursor() == text);
+    SetCursor(previous);
 }
 
 void testDestroyWithoutRunDoesNotQuitNextWindow() {
@@ -155,6 +260,194 @@ void testCloseRestoresOtherWindowsGpuContext() {
     primary->close();
 }
 
+void testPostedCallbackFloodYieldsToFrames() {
+    expectWorkerFinishes("Posted callback flood yields to animation", [](oneui::Window& window) {
+        unsigned int completed = 0;
+        unsigned int observed = 128;
+        bool ordered = true;
+        for (unsigned int index = 0; index < 128; ++index) {
+            window.post([&, index] {
+                ordered = ordered && completed == index;
+                ++completed;
+                Sleep(2);
+            });
+        }
+        window.requestAnimationFrame([&](double) {
+            observed = completed;
+            window.close();
+        });
+        return window.run() == 0 && ordered && observed > 0 && observed < 128;
+    });
+}
+
+void testPostedCallbacksPreserveFifoAcrossYield() {
+    expectWorkerFinishes("Posted callbacks retain FIFO after yielding", [](oneui::Window& window) {
+        unsigned int completed = 0;
+        bool ordered = true;
+        for (unsigned int index = 0; index < 96; ++index) {
+            window.post([&, index] {
+                ordered = ordered && completed++ == index;
+                if (index == 0) window.post([&] {
+                    ordered = ordered && completed == 96;
+                    window.close();
+                });
+            });
+        }
+        return window.run() == 0 && ordered && completed == 96;
+    });
+}
+
+void testPostedCallbackCanWakeNestedLoop() {
+    expectWorkerFinishes("Posted work wakes a nested native loop", [](oneui::Window& window) {
+        bool completed = false;
+        window.post([&] {
+            auto nested = hiddenWindow();
+            window.post([&] { completed = true; nested->close(); window.close(); });
+            nested->run();
+            window.close();
+        });
+        return window.run() == 0 && completed;
+    });
+}
+
+void testNestedLoopDoesNotReenterOuterPostedBatch() {
+    expectWorkerFinishes("Nested loop retains the outer posted batch", [](oneui::Window& window) {
+        std::vector<int> order;
+        window.post([&] {
+            order.push_back(1);
+            auto nested = hiddenWindow();
+            bool nestedDone = false;
+            window.post([&] { order.push_back(2); nestedDone = true; nested->close(); });
+            // Model a native modal loop without asking the shared OneUI loop
+            // to quit (that would legitimately cancel a yielded outer batch).
+            MSG message{};
+            while (!nestedDone && GetMessageW(&message, nullptr, 0, 0) > 0) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            order.push_back(3);
+        });
+        window.post([&] { order.push_back(4); window.close(); });
+        return window.run() == 0 && order == std::vector<int>({1,2,3,4});
+    });
+}
+
+void testPostedCallbackFloodDoesNotStarveStaticPaint() {
+    expectWorkerFinishes("Posted callback flood reveals static content", [](oneui::Window& window) {
+        auto surface = std::make_shared<PaintCounterSurface>();
+        window.setContent(surface);
+        window.show();
+        unsigned int before = 0;
+        bool paintedBeforeEnd = false;
+        // Consume the initial content tick before starting work. There is no
+        // animation to rescue WM_PAINT from a perpetually nonempty post queue.
+        window.requestAnimationFrame([&](double) {
+            for (unsigned int index = 0; index < 80; ++index) window.post([&, index] {
+                if (index == 0) { before = surface->paints; window.requestRedraw(); }
+                else paintedBeforeEnd = paintedBeforeEnd || surface->paints > before;
+                if (index == 79) window.close();
+            });
+        });
+        return window.run() == 0 && paintedBeforeEnd;
+    });
+}
+
+enum class QueuedPaintSource { Posted, FrameTimer, PressBeforeRelease };
+
+void testSlowSoftwarePaintLetsQueuedInputRun(QueuedPaintSource source, const char* name) {
+    expectWorkerFinishes(name, [source](oneui::Window& window) {
+        class Surface final : public oneui::Widget {
+        public:
+            unsigned int paints = 0;
+            unsigned int paintsAtRelease = 0;
+            std::function<void()> onRelease;
+            void paint(oneui::Canvas&) override { ++paints; Sleep(10); }
+            bool onMouseDown(const oneui::MouseEvent&) override {
+                invalidatePaint();
+                return true;
+            }
+            bool onMouseUp(const oneui::MouseEvent&) override {
+                paintsAtRelease = paints;
+                if (onRelease) onRelease();
+                return false;
+            }
+        };
+
+        auto surface = std::make_shared<Surface>();
+        window.setContent(surface);
+        window.show();
+        if (window.rendererInfo().backend != oneui::RenderBackend::Software) return false;
+        const auto hwnd = static_cast<HWND>(window.nativeHandle());
+        unsigned int before = 0;
+        bool posted = false;
+        bool repainted = false;
+        bool ticked = false;
+        bool tickedBeforeRelease = false;
+        surface->onRelease = [&] {
+            tickedBeforeRelease = ticked;
+            window.requestAnimationFrame([&](double) {
+                window.post([&] {
+                    repainted = surface->paints > before;
+                    window.close();
+                });
+            });
+        };
+        const auto postRelease = [&] {
+            before = surface->paints;
+            posted = PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(30, 20)) != FALSE;
+            if (!posted) window.close();
+        };
+        const bool timerSource = source != QueuedPaintSource::Posted;
+        if (timerSource) {
+            window.post([&] {
+                window.requestAnimationFrame([&](double) {
+                    ticked = true;
+                    window.requestRedraw();
+                });
+                // Consume the batch budget with a slow, synchronous first
+                // paint. The timer will then already be due at the yield.
+                InvalidateRect(hwnd, nullptr, FALSE);
+                UpdateWindow(hwnd);
+                if (source == QueuedPaintSource::PressBeforeRelease) {
+                    SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(30, 20));
+                }
+                postRelease();
+            });
+        } else {
+            window.requestAnimationFrame([&](double) {
+                window.requestRedraw();
+                window.post([&] {
+                    window.requestRedraw();
+                    postRelease();
+                });
+            });
+        }
+        return window.run() == 0 && posted && before >= 2 && repainted &&
+            surface->paintsAtRelease == before && (!timerSource || tickedBeforeRelease);
+    });
+}
+
+void testPointerBurstPaintsOnceAfterDispatch() {
+    expectWorkerFinishes("Pointer burst coalesces paint outside input dispatch", [](oneui::Window& window) {
+        auto surface = std::make_shared<PaintCounterSurface>();
+        window.setContent(surface);
+        window.show();
+        const auto hwnd = static_cast<HWND>(window.nativeHandle());
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        const unsigned int before = surface->paints;
+        for (unsigned int index = 0; index < 20; ++index)
+            SendMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(20 + index, 20));
+        SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(30, 20));
+        SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(30, 20));
+        const bool deferred = surface->paints == before;
+        unsigned int after = before;
+        window.requestAnimationFrame([&](double) {
+            window.post([&] { after = surface->paints; window.close(); });
+        });
+        return window.run() == 0 && deferred && after == before + 1;
+    });
+}
+
 void testPreMountStyleAnimationResumes() {
     expectWorkerFinishes("Pre-mount style animation reaches its target", [](oneui::Window& window) {
         oneui::setMotionEnabled(true);
@@ -223,6 +516,19 @@ void testBorderlessCaptionRoutesControlsAndKeepsSingleClickState() {
         SendMessageW(hwnd, WM_NCHITTEST, 0, point(625)) == HTCLIENT);
     expectTrue("blank caption still belongs to native drag",
         SendMessageW(hwnd, WM_NCHITTEST, 0, point(120)) == HTCAPTION);
+    auto welcome = std::make_shared<oneui::Panel>();
+    welcome->setFrame({120, 100, 560, 420});
+    root->addOverlay(welcome, oneui::OverlayOptions::modal(100));
+    expectTrue("welcome modal keeps native caption drag available",
+        SendMessageW(hwnd, WM_NCHITTEST, 0, point(120)) == HTCAPTION);
+    expectTrue("modal does not turn the search control into a drag lane",
+        SendMessageW(hwnd, WM_NCHITTEST, 0, point(400)) == HTCLIENT);
+    int backgroundClicks = 0;
+    search->setOnClick([&] { ++backgroundClicks; });
+    root->onMouseDown(oneui::MouseEvent{oneui::Point{400, 20}});
+    root->onMouseUp(oneui::MouseEvent{oneui::Point{400, 20}});
+    expectTrue("welcome still blocks background control input", backgroundClicks == 0);
+    root->removeOverlay(welcome.get());
     for (bool maximized : {true, false}) {
         SendMessageW(hwnd, WM_NCLBUTTONDBLCLK, HTCAPTION, point(120));
         expectTrue("double click toggles exactly once", window->state().maximized == maximized);
@@ -237,14 +543,34 @@ void testBorderlessCaptionRoutesControlsAndKeepsSingleClickState() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--queued-software-paint") {
+        testSlowSoftwarePaintLetsQueuedInputRun(QueuedPaintSource::Posted,
+            "Posted work yields its second software paint to queued input");
+        testSlowSoftwarePaintLetsQueuedInputRun(QueuedPaintSource::FrameTimer,
+            "Frame timer yields its second software paint to queued input");
+        testSlowSoftwarePaintLetsQueuedInputRun(QueuedPaintSource::PressBeforeRelease,
+            "Frame timer lets the pending release finish a pointer press before repainting");
+        return failures == 0 ? 0 : 1;
+    }
+    // Run with the renderer still cold so closing an unused window also
+    // exercises teardown of the driver startup worker on supported hardware.
     testDestroyWithoutRunDoesNotQuitNextWindow();
+    testPointerRestoresAfterTextInputAndContentChanges();
     testSettingChangeHasDefinedResult();
+    testMoveDoesNotPublishWindowState();
+    testSquareResizeDoesNotReapplyWindowRegion();
     testOtherThreadDoesNotPreventExit();
     testAlreadyClosedWindowReturns();
     testNestedLoopPropagatesQuit();
     testExplicitQuitIsPreserved();
     testSecondaryWindowAnimation();
+    testPostedCallbackFloodYieldsToFrames();
+    testPostedCallbacksPreserveFifoAcrossYield();
+    testPostedCallbackCanWakeNestedLoop();
+    testNestedLoopDoesNotReenterOuterPostedBatch();
+    testPostedCallbackFloodDoesNotStarveStaticPaint();
+    testPointerBurstPaintsOnceAfterDispatch();
     testCloseRestoresOtherWindowsGpuContext();
     testPreMountStyleAnimationResumes();
     testBorderlessCaptionRoutesControlsAndKeepsSingleClickState();

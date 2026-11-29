@@ -91,9 +91,21 @@ int main() {
         auto combining = Layout::make(L"e\u0301x");
         require(combining->next(0) == 2 && combining->floor(1) == 0, "combining mark boundary");
         require(combining->utf8Offset(2) == 3 && combining->wideOffset(3) == 2, "UTF-8 mapping");
+        const std::wstring supplementary = L"\U0001F600";
+        const std::wstring malformed = L"a" + std::wstring(1, static_cast<wchar_t>(0xD800)) + supplementary + L"b";
+        auto replaced = Layout::make(malformed);
+        require(replaced->width() == Layout::make(L"a\uFFFD" + supplementary + L"b")->width(),
+                "malformed wide input shapes as a replacement character");
+        const auto afterEmoji = 2 + supplementary.size();
+        require(replaced->utf8Offset(2) == 4 && replaced->utf8Offset(afterEmoji) == 8 &&
+                replaced->wideOffset(7) == 2 && replaced->next(2) == afterEmoji,
+                "replacement and supplementary scalars retain native and byte offsets");
+        require(replaced->selection(2, afterEmoji).size() == 1,
+                "lazy graphemes and UTF-16 selection agree after a replacement");
         auto crlf = Layout::make(L"a\r\nb\n");
         require(crlf->next(1) == 3, "CRLF must form one grapheme");
-        require(crlf->lines().size() == 3 && crlf->height() > 0, "hard paragraphs and trailing empty line");
+        require(crlf->lineCount() == 3 && crlf->lines().size() == 3 && crlf->height() > 0,
+                "hard paragraphs and trailing empty line agree with the measured line count");
 
         auto latin = Layout::make(L"office");
         require(latin->width() > 0 && latin->height() > 0, "layout must work before paint");
@@ -126,7 +138,8 @@ int main() {
         require(down.offset > 0, "vertical navigation uses visual lines");
         wrapped.maxLines = 2; wrapped.ellipsis = true;
         auto ellipsized = Layout::make(L"abc\n\u05d0\u05d1\u05d2\nhidden", wrapped);
-        require(ellipsized->lines().size() == 2 && ellipsized->width() <= wrapped.width + 1, "narrow paragraph ellipsis obeys max lines");
+        require(ellipsized->lineCount() == 2 && ellipsized->lines().size() == 2 &&
+                ellipsized->width() <= wrapped.width + 1, "narrow paragraph ellipsis obeys max lines");
 
         LayoutOptions paragraphWrap;
         paragraphWrap.text.wrap = oneui::TextWrapMode::WordWrap;
@@ -219,6 +232,26 @@ int main() {
         auto secret = Layout::make(L"test-only secret", sensitive);
         require(Layout::stats().cachedTextBytes == cacheBefore, "sensitive layouts never enter shared cache");
         require(secret->height() > 0, "private layout remains usable");
+        require(Layout::make(L"test-only secret", sensitive) != secret,
+                "private layouts must remain outside the lookup index");
+
+        Layout::clearCache();
+        auto oldest = Layout::make(L"oldest");
+        auto promoted = Layout::make(L"promoted");
+        for (int i = 0; i < 510; ++i) Layout::make(L"row " + std::to_wstring(i));
+        require(Layout::stats().cachedEntries == 512, "layout index retains the entry limit");
+        require(Layout::make(L"promoted") == promoted, "a hit promotes the entry in the LRU");
+        Layout::make(L"newest");
+        require(Layout::make(L"promoted") == promoted, "eviction preserves a promoted layout");
+        require(Layout::make(L"oldest") != oldest, "eviction must remove the old index entry");
+        LayoutOptions variant;
+        variant.text.letterSpacing = 0.5f;
+        auto alternate = Layout::make(L"promoted", variant);
+        require(alternate != promoted && Layout::make(L"promoted", variant) == alternate &&
+                Layout::make(L"promoted") == promoted, "index collisions must compare the full layout identity");
+        Layout::clearCache();
+        require(Layout::stats().cachedEntries == 0 && Layout::stats().cachedTextBytes == 0,
+                "clearing a layout cache resets the index and byte count");
         std::cout << "Text layout tests passed (Unicode 15.1, real SkParagraph)\n";
         return 0;
     } catch (const std::exception& error) {

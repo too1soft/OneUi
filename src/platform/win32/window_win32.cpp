@@ -1,5 +1,15 @@
 #include "internal/view_profile.h"
 #include "window_event_loop_win32.h"
+#include "window_dispatch_trace_win32.h"
+#include "window_win32_paint_trace.h"
+#include "gl_flush_trace_win32.h"
+#include "angle_d3d11_win32.h"
+#include "window_win32_gpu_warmup.h"
+#include "window_win32_text_atlas.h"
+#include "window_win32_deferred_gl.h"
+#include "window_win32_gl_worker.h"
+#include "window_win32_gpu_backing.h"
+#include "accessibility_proxy_win32.h"
 #include "internal/frame_profile.h"
 #include "internal/developer_tools.h"
 #include "internal/runtime_config.h"
@@ -10,6 +20,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <iomanip>
+#include <optional>
 #include "oneui/platform/window.h"
 #include "oneui/platform/dpi.h"
 
@@ -18,7 +29,10 @@
 #include "oneui/view.h"
 #include "oneui/controls/window_title_bar.h"
 #include "internal/scroll_trace.h"
+#include "internal/interaction_trace.h"
 #include "internal/animation_wake.h"
+#include "internal/edit_presentation.h"
+#include "internal/input_layout.h"
 #include "platform/shared/skia_canvas.h"
 #include "platform/shared/title_bar_hit.h"
 #include "platform/shared/window_fit.h"
@@ -60,6 +74,7 @@
 #include "include/core/SkMilestone.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPath.h"
+#include "include/core/SkPictureRecorder.h"
 #if SK_MILESTONE >= 150
 #include "include/core/SkPathBuilder.h"
 #endif
@@ -84,6 +99,7 @@
 #include <cstdint>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -97,6 +113,7 @@
 #include <vector>
 
 #include "platform/win32/accessibility_win32.h"
+#include "platform/win32/accessibility_uia_win32.h"
 #include "platform/win32/com_runtime_win32.h"
 
 namespace oneui {
@@ -113,6 +130,8 @@ public:
 #include "window_win32_messages.inc"
 #include "window_win32_state.inc"
 #include "window_win32_scheduling.inc"
+#include "window_win32_client_render.inc"
+#include "window_win32_surfaces.inc"
 #include "window_win32_paint.inc"
 #include "window_win32_diagnostics.inc"
 #include "window_win32_pointer.inc"
@@ -120,6 +139,8 @@ public:
 #include "window_win32_ime.inc"
 #include "window_win32_pointer_dispatch.inc"
 #include "window_win32_gpu.inc"
+    win32::GlRenderWorker glWorker_;
+    bool glWorkerWaitingForSoftwareFrame_ = false;
     const internal::RuntimeConfig runtimeConfig_ = internal::RuntimeConfig::fromEnvironment();
 #if ONEUI_DEVELOPER_TOOLS
     std::shared_ptr<internal::DeveloperRecorder> developerTools_;
@@ -133,6 +154,7 @@ public:
     bool suppressKeyText_ = false;
     HANDLE animationFrameTimer_ = nullptr;
     IAccessible* accessibilityProvider_=nullptr;
+    win32_accessibility::AutomationProvider accessibilityAutomation_;
     HRESULT accessibilityComResult_=E_FAIL;
     WindowOptions options_;
     float dpiScale_ = 1.0f;
@@ -150,9 +172,16 @@ public:
     Size minimumClientSize_{};
     bool clientSizeChangedFramePending_ = false;
     bool windowActive_ = false;
+    win32::NvidiaOpenGlWarmup gpuWarmup_;
+    win32::DeferredStartupGl deferredStartupGl_;
+    bool deferredGlReady_ = false;
+    bool deferredGlScheduled_ = false;
+    bool deferredGlCensusReady_ = false;
     HGLRC glContext_ = nullptr;
     HDC glDC_ = nullptr;
+    std::unique_ptr<win32::AngleD3D11Context> angleContext_;
     sk_sp<GrDirectContext> grContext_;
+    win32::TextAtlasWarmup textAtlasWarmup_;
     bool gpuInitializationAttempted_ = false;
     bool gpuAvailable_ = false;
     bool nvidiaDriver_ = false;
@@ -164,6 +193,8 @@ public:
     RECT lastImeRect_{};
     bool swapIntervalEnabled_ = false;
     std::shared_ptr<Widget> content_;
+    std::shared_ptr<internal::InputLayoutSnapshot> inputLayout_ = std::make_shared<internal::InputLayoutSnapshot>();
+    bool clientContentPainting_ = false;
     RawKeyHandler rawKeyHandler_;
     std::wstring defaultFontFamily_;
     wchar_t pendingHighSurrogate_ = 0;
@@ -172,6 +203,8 @@ public:
     std::shared_ptr<std::atomic_bool> callbackWindowAlive_ = std::make_shared<std::atomic_bool>(true);
     std::mutex postedCallbacksMutex_;
     std::queue<std::function<void()>> postedCallbacks_;
+    std::deque<std::queue<std::function<void()>>> deferredPostedCallbackBatches_;
+    bool postedCallbackMessagePending_ = false; // Protected by postedCallbacksMutex_.
     std::mutex animationCallbacksMutex_;
     std::queue<std::function<void(double)>> animationCallbacks_;
     WINDOWPLACEMENT savedPlacement_{sizeof(WINDOWPLACEMENT)};
@@ -187,6 +220,7 @@ public:
     bool placementStatePending_ = false;
     bool pendingMaximized_ = false;
     float cornerRadiusLogical_ = 0.0f;
+    DWORD sizeIndependentCornerPreference_ = 0;
     bool closeToTray_ = false;
     bool trayEnabled_ = false;
     std::vector<TrayMenuItem> trayMenu_;
@@ -218,11 +252,22 @@ public:
     HMONITOR animationFrameMonitor_ = nullptr;
     double animationFrameIntervalMs_ = 1000.0 / 60.0;
     bool contentAnimationFramePending_ = false;
+    bool inputPaintPending_ = false;
+    bool inputPaintBeforePostedWork_ = false;
+    bool coalescedEditPaintPending_ = false;
+    std::uint64_t coalescedEditPaintVersion_ = 0;
     bool interactivePaintTimerActive_ = false;
     bool applyingWindowState_ = false;
     bool windowStatePaintPending_ = false;
     bool deferredFullPaintPending_ = false;
     bool interactiveResizeActive_ = false;
+    bool clientSizeChangedAtPaint_ = false;
+    bool interactiveSizeChanged_ = false;
+    std::uint64_t liveResizeGeneration_ = 0;
+    std::uint64_t presentedResizeGeneration_ = 0;
+    double lastLiveResizePaintMs_ = 0.0;
+    double lastContentPaintCompletedMs_ = 0.0;
+    double lastContentPaintDurationMs_ = 0.0;
     bool renderTraceEnabled_ = false;
     std::wstring renderTraceFilePath_;
     double scrollTraceLastWheelMessageMs_ = 0.0;
@@ -234,6 +279,7 @@ public:
     std::wstring hoveredTooltip_;
     Point tooltipPoint_{};
     bool tooltipVisible_ = false;
+    bool tooltipWaitForMove_ = false;
     sk_sp<SkSurface> paintSurface_;
     sk_sp<SkSurface> windowSurface_;
     int paintSurfaceWidth_ = 0;

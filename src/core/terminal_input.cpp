@@ -26,6 +26,12 @@ void TerminalView::setOnPointer(PointerCallback callback) {
     pointerWheelRemainder_ = 0.0f;
 }
 
+void TerminalView::setOnLocalPointer(LocalPointerCallback callback) {
+    onLocalPointer_ = std::move(callback);
+    localPointerActive_ = false;
+    localPointerPressed_ = false;
+}
+
 void TerminalView::setRightButtonAction(TerminalAuxiliaryButtonAction action) {
     rightButtonAction_ = action;
 }
@@ -68,7 +74,11 @@ bool TerminalView::onKeyDown(const KeyEvent& event) {
         pasteFromClipboard();
         return true;
     }
-    if (!isModifierKey(event) && hasSelection()) {
+    // The host's smart copy action needs the selection before it is cleared.
+    // With no selection the same Ctrl+C still reaches the terminal session.
+    // Modified actions can also create a selection (for example Select All).
+    // Committed text/paste still clears it through their own input paths.
+    if (!isModifierKey(event) && !event.control && !event.alt && !event.meta() && hasSelection()) {
         clearSelection();
     }
     if (onRawKey_) {
@@ -159,7 +169,7 @@ CursorKind TerminalView::cursor(Point point) const {
     if (hyperlinkAt(point) != 0) {
         return CursorKind::Pointer;
     }
-    return !mouseReporting_ ? CursorKind::Text : CursorKind::Default;
+    return CursorKind::Text;
 }
 
 AccessibilityInfo TerminalView::accessibilityInfo() const {

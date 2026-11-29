@@ -1,13 +1,19 @@
 //! Terminal bindings.
 
+#[path = "terminal_frame_queue.rs"]
+mod frame_queue;
+#[path = "terminal_local_pointer.rs"]
+mod local_pointer;
+#[cfg(test)]
+#[path = "terminal_frame_queue_tests.rs"]
+pub(super) mod frame_queue_tests;
+
 use super::choice_controls::{run_bool_changed_callback, BoolChangedCallback};
 use super::key_event::RawKeyEvent;
-use super::terminal_render::{
-    apply_terminal_frame, apply_terminal_grid, apply_terminal_view_options,
-};
+use super::terminal_render::{apply_terminal_grid, apply_terminal_view_options};
 use super::terminal_types::{
     TerminalAuxiliaryButtonAction, TerminalCell, TerminalColor, TerminalCursor,
-    TerminalCursorStyle, TerminalFrame, TerminalPointerEvent, TerminalSelection,
+    TerminalCursorStyle, TerminalFrame, TerminalFrameSelection, TerminalPointerEvent, TerminalSelection,
     TerminalViewOptions, TerminalViewport,
 };
 use super::visual_style::Rect;
@@ -54,29 +60,22 @@ struct TerminalViewportCallback {
 struct TerminalViewState {
     raw: AtomicPtr<sys::OneUiWidget>,
     pending_update: Mutex<Option<TerminalFrameUpdate>>,
-    last_applied_frame: Mutex<Option<TerminalFrame>>,
+    last_applied_frame: Mutex<Option<Box<dyn frame_queue::QueuedTerminalFrame>>>,
     update_scheduled: AtomicBool,
     honor_application_cursor_style: AtomicBool,
 }
 
-#[derive(Debug, Clone)]
 struct TerminalFrameUpdate {
-    frame: TerminalFrame,
-    selection: TerminalSelectionUpdate,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum TerminalSelectionUpdate {
-    Preserve,
-    Set(TerminalSelection),
-    Clear,
+    frame: Box<dyn frame_queue::QueuedTerminalFrame>,
+    selection: TerminalFrameSelection,
 }
 
 /// A thread-safe producer for the latest native terminal frame.
 ///
 /// A session worker may submit frames from any thread. OneUI applies them only
 /// through the owning window's dispatcher, coalescing bursts to the newest
-/// frame so terminal output cannot grow an unbounded UI work queue.
+/// frame so terminal output cannot grow an unbounded UI work queue. Each
+/// callback limits continuous work before yielding to the window thread.
 #[derive(Clone)]
 pub struct TerminalViewHandle {
     state: Arc<TerminalViewState>,
@@ -163,7 +162,7 @@ impl TerminalViewHandle {
     }
 
     pub fn submit_frame(&self, frame: TerminalFrame) -> Result<(), Error> {
-        self.submit_update(frame, TerminalSelectionUpdate::Preserve)
+        self.submit_text_frame(frame, TerminalFrameSelection::Preserve)
     }
 
     /// Atomically applies a terminal frame and its matching search highlight.
@@ -172,106 +171,22 @@ impl TerminalViewHandle {
         frame: TerminalFrame,
         selection: TerminalSelection,
     ) -> Result<(), Error> {
-        self.submit_update(frame, TerminalSelectionUpdate::Set(selection))
+        self.submit_text_frame(frame, TerminalFrameSelection::Set(selection))
     }
 
     /// Clears a programmatic terminal selection on the owning window thread.
     pub fn submit_frame_clearing_selection(&self, frame: TerminalFrame) -> Result<(), Error> {
-        self.submit_update(frame, TerminalSelectionUpdate::Clear)
+        self.submit_text_frame(frame, TerminalFrameSelection::Clear)
     }
 
-    fn submit_update(
+    /// Queues a frame using the caller's owned UTF-8 cell storage. The frame
+    /// retains that storage until native application on the window thread.
+    pub fn submit_text_frame<T: AsRef<str> + PartialEq + Send + 'static>(
         &self,
-        frame: TerminalFrame,
-        selection: TerminalSelectionUpdate,
+        frame: TerminalFrame<T>,
+        selection: TerminalFrameSelection,
     ) -> Result<(), Error> {
-        if self.state.raw.load(Ordering::Acquire).is_null() {
-            return Err(Error::WidgetDestroyed);
-        }
-
-        *self
-            .state
-            .pending_update
-            .lock()
-            .expect("terminal pending update lock poisoned") =
-            Some(TerminalFrameUpdate { frame, selection });
-
-        if self.state.update_scheduled.swap(true, Ordering::AcqRel) {
-            return Ok(());
-        }
-
-        let state = Arc::clone(&self.state);
-        let dispatched_state = Arc::clone(&state);
-        if let Err(error) = self
-            .dispatcher
-            .dispatch(move || Self::drain_pending_frame(&dispatched_state))
-        {
-            state.update_scheduled.store(false, Ordering::Release);
-            state
-                .pending_update
-                .lock()
-                .expect("terminal pending update lock poisoned")
-                .take();
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    fn drain_pending_frame(state: &TerminalViewState) {
-        loop {
-            let update = state
-                .pending_update
-                .lock()
-                .expect("terminal pending update lock poisoned")
-                .take();
-            let raw = state.raw.load(Ordering::Acquire);
-            if raw.is_null() {
-                state.update_scheduled.store(false, Ordering::Release);
-                return;
-            }
-            if let Some(update) = update {
-                let mut last_applied = state
-                    .last_applied_frame
-                    .lock()
-                    .expect("terminal last applied frame lock poisoned");
-                apply_terminal_frame(
-                    raw,
-                    &update.frame,
-                    last_applied.as_ref(),
-                    state.honor_application_cursor_style.load(Ordering::Acquire),
-                );
-                match update.selection {
-                    TerminalSelectionUpdate::Preserve => {}
-                    TerminalSelectionUpdate::Set(selection) => unsafe {
-                        sys::oneui_terminal_view_set_selection(
-                            raw,
-                            selection.start_row,
-                            selection.start_column,
-                            selection.end_row,
-                            selection.end_column,
-                        )
-                    },
-                    TerminalSelectionUpdate::Clear => unsafe {
-                        sys::oneui_terminal_view_clear_selection(raw)
-                    },
-                }
-                *last_applied = Some(update.frame);
-            }
-
-            state.update_scheduled.store(false, Ordering::Release);
-            if state
-                .pending_update
-                .lock()
-                .expect("terminal pending update lock poisoned")
-                .is_none()
-            {
-                return;
-            }
-            if !state.update_scheduled.swap(true, Ordering::AcqRel) {
-                continue;
-            }
-            return;
-        }
+        self.submit_update(frame, selection)
     }
 }
 
@@ -358,6 +273,7 @@ pub struct TerminalView {
     raw_key_callback: Option<Box<TerminalRawKeyCallback>>,
     scroll_callback: Option<Box<TerminalScrollCallback>>,
     pointer_callback: Option<Box<TerminalPointerCallback>>,
+    local_pointer_callback: Option<Box<local_pointer::LocalPointerCallback>>,
     hyperlink_callback: Option<Box<TerminalHyperlinkCallback>>,
     viewport_callback: Option<Box<TerminalViewportCallback>>,
     cursor_callback: Option<Box<VoidCallback>>,
@@ -381,6 +297,7 @@ impl TerminalView {
             raw_key_callback: None,
             scroll_callback: None,
             pointer_callback: None,
+            local_pointer_callback: None,
             hyperlink_callback: None,
             viewport_callback: None,
             cursor_callback: None,
@@ -484,6 +401,11 @@ impl TerminalView {
     }
 
     pub fn set_grid(&self, rows: u16, columns: u16, cells: &[TerminalCell]) {
+        self.set_text_grid(rows, columns, cells);
+    }
+
+    /// Applies cells directly from caller-provided UTF-8 text storage.
+    pub fn set_text_grid<T: AsRef<str>>(&self, rows: u16, columns: u16, cells: &[TerminalCell<T>]) {
         apply_terminal_grid(self.widget.as_raw(), rows, columns, cells);
     }
 
@@ -919,6 +841,12 @@ impl TerminalView {
         self.focus_callback = None;
     }
 
+    /// Applies an already-submitted frame on the UI thread before revealing
+    /// retained content. The scheduled drain still handles later submissions.
+    pub fn apply_pending_frame(&self) {
+        self.state.apply_pending_frame();
+    }
+
     pub fn as_widget(&self) -> &Widget {
         &self.widget
     }
@@ -946,6 +874,7 @@ impl Drop for TerminalView {
         self.clear_scroll_callback();
         self.clear_pointer_callback();
         self.clear_hyperlink_callback();
+        self.clear_local_pointer_callback();
         self.clear_viewport_callback();
         self.clear_cursor_callback();
         self.clear_focus_callback();

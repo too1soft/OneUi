@@ -56,6 +56,7 @@ set(ONEUI_CORE_SOURCES
     src/core/tabs_style.cpp
     src/core/tabs_paint.cpp
     src/core/terminal_selection.cpp
+    src/core/terminal_selection_scroll.cpp
     src/core/terminal_paint.cpp
     src/core/terminal_pointer.cpp
     src/core/terminal_input.cpp
@@ -90,6 +91,7 @@ set(ONEUI_CORE_SOURCES
     src/core/remote_input_region.cpp
     src/core/reorderable_grid.cpp
     src/core/scroll_trace.cpp
+    src/core/interaction_trace.cpp
     src/core/scroll_view.cpp
     src/core/scroll_view_input.cpp
     src/core/selection_model.cpp
@@ -151,6 +153,7 @@ set(ONEUI_CORE_SOURCES
     src/core/tree_view.cpp
     src/core/validation_message.cpp
     src/core/view.cpp
+    src/core/layout_subtree.cpp
     src/core/view_reconcile.cpp
     src/core/virtual_list.cpp
     src/core/widget.cpp
@@ -224,6 +227,7 @@ set(ONEUI_WIN32_SOURCES
     src/platform/win32/notification_identity_win32.cpp
     src/platform/win32/notification_activation_win32.cpp
     src/platform/win32/application_registration_win32.cpp
+    src/platform/win32/accessibility_uia_win32.cpp
     src/platform/win32/compat_win32.cpp
     src/platform/win32/clipboard_win32.cpp
     src/platform/win32/monitor_win32.cpp
@@ -232,6 +236,10 @@ set(ONEUI_WIN32_SOURCES
     src/platform/shared/skia_gl_setup.cpp
     src/platform/win32/window_event_loop_win32.cpp
     src/platform/win32/window_win32.cpp
+    src/platform/win32/angle_d3d11_win32.cpp
+    src/platform/win32/window_win32_gpu_warmup.cpp
+    src/platform/win32/window_win32_deferred_gl.cpp
+    src/platform/win32/window_win32_gl_worker.cpp
 )
 
 # Modern SkCodec headers contain C++20 designated initializers. Keep this

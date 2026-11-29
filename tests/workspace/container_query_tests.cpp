@@ -37,6 +37,46 @@ void stackChildren() {
         other->insert(0,a);check(other->children()[0]==a,"explicit remove insert retains widget");
     }
 }
+void projectedSelectorsAndTokens() {
+    StyleSheet source;
+    check(source.addRulesFromCss(
+        ":root{--ink:#123456;} .cell{color:var(--ink);height:12px;}"
+        ".cell:hover{height:18px;}"
+        "@container frame (width >= 300px){.cell{height:24px;max-width:90px;order:3;}}"), "projection CSS");
+    StyleRule unrelated;
+    unrelated.selector=".unrelated";
+    source.addRule(unrelated);
+    auto narrow=source.forContainers({{"frame",{299,100}}});
+    auto wide=source.forContainers({{"frame",{300,100}}});
+    const StyleNode normal{"label",{"cell"},0},hover{"label",{"cell"},StyleStateHover};
+    check(narrow.resolve(normal).height==12&&wide.resolve(normal).height==24,"projection retains rule order and exact tier");
+    check(wide.resolve(hover).height==18,"compiled specificity survives projection");
+    check(wide.resolveLayout(normal).maxWidth==90&&wide.resolveLayout(normal).flexOrder==3,"query layout metadata survives query removal");
+    wide.setCustomProperty("--ink","#abcdef");
+    check(wide.resolve(normal).foreground->r==0xab&&source.resolve(normal).foreground->r==0x12,"projected token/cache ownership remains independent");
+    StyleRule extra;extra.selector=".cell";extra.box.height=31;wide.addRule(extra);
+    check(wide.resolve(normal).height==31&&source.resolve(normal).height==12,"projected rule edits detach from source");
+    auto repeated=source.forContainers({{"frame",{720,360}}});
+    check(repeated.resolve(normal).height==24&&repeated.resolve(normal).foreground->r==0x12,
+          "another size with the same matches uses the original rules and palette");
+    StyleSheet counterpart=source;
+    source.setCustomProperty("--ink","#224466");
+    counterpart.setCustomProperty("--ink","#99bbee");
+    auto sourceProjection=source.forContainers({{"frame",{720,360}}});
+    auto otherProjection=counterpart.forContainers({{"frame",{720,360}}});
+    auto cachedProjection=source.forContainers({{"frame",{721,361}}});
+    check(sourceProjection.resolve(normal).foreground->r==0x22&&otherProjection.resolve(normal).foreground->r==0x99&&
+          cachedProjection.resolve(normal).foreground->r==0x22,
+          "matching rule projections do not share theme tokens");
+    counterpart = StyleSheet{};
+    StyleRule replacement;
+    replacement.selector=".cell";
+    replacement.box.height=42;
+    source.addRule(replacement);
+    auto changed=source.forContainers({{"frame",{720,360}}});
+    check(changed.resolve(normal).height==42&&sourceProjection.resolve(normal).height==24,
+          "in-place source rule changes invalidate previously selected rules");
+}
 const char* css=R"CSS(
 .frame {container-name:sftp;container-type:size;}
 .tree, .browser, .details {flex-grow:1;flex-basis:0px;}
@@ -92,6 +132,11 @@ void displayOnlyReplay() {
     test_support::RecordingCanvas canvas;
     auto paint=[&]{shell.widget->setFrame({0,0,400,100});shell.widget->paint(canvas);};
     paint();check(child.widget->visible(),"display-only query enables child");
+    child.as<Label>()->setText(L"Updated model text");
+    const auto revision = shell.widget->measureRevision();
+    mount.styles()->refreshBaseLayouts();
+    check(child.widget->visible() && shell.widget->measureRevision() == revision,
+          "data updates preserve the active container layout before paint");
     mount.styles()->applyBaseLayouts();
     check(!child.widget->visible(),"display-only base write actually replaced query");
     paint();check(child.widget->visible(),"same-size query reapplied after display-only base write");
@@ -99,6 +144,45 @@ void displayOnlyReplay() {
     check(!child.widget->visible(),"base applyAll actually replaced display query");
     paint();check(child.widget->visible(),"same-size query reapplied after base applyAll");
     check(mount.styles()->queryDiagnostics().empty(),"display-only query remains valid");
+}
+void refreshAuthoredLayout() {
+    ui::Mount mount({}, std::make_shared<ui::StyleRegistry>(), {});
+    auto child = mount.make("Text", {}, "cell");
+    auto first = mount.make("Row", {child});
+    auto second = mount.make("Row");
+    mount.styles()->replace(".cell{width:80px;}");
+    mount.set(child, "grow", 2.0f);
+    mount.styles()->refreshBaseLayouts();
+    const auto initial = first.as<Stack>()->explicitFlex(child.widget);
+    check(initial && initial->grow == 2 && initial->width == 80, "authored flex refresh keeps CSS width");
+    first.as<Stack>()->remove(child.widget);
+    second.as<Stack>()->add(child.widget);
+    mount.styles()->refreshBaseLayouts();
+    const auto moved = second.as<Stack>()->explicitFlex(child.widget);
+    check(moved && moved->width == 80, "parent changes refresh base layout for retained widgets");
+}
+void sharedBaseLayoutSelectors() {
+    ui::Mount mount({}, std::make_shared<ui::StyleRegistry>(), {});
+    auto rowLabel = mount.make("Text", {}, "cell");
+    auto columnLabel = mount.make("Text", {}, "cell");
+    auto button = mount.make("Button", {}, "cell");
+    auto row = mount.make("Row", {rowLabel, button}).as<Stack>();
+    auto column = mount.make("Column", {columnLabel}).as<Stack>();
+    auto apply = [&](const char* declarations) {
+        mount.styles()->replace(ui::syntax::css(declarations));
+        const auto horizontal = row->explicitFlex(rowLabel.widget);
+        const auto vertical = column->explicitFlex(columnLabel.widget);
+        const auto control = row->explicitFlex(button.widget);
+        check(horizontal && vertical && control && horizontal->max == 70 && vertical->max == 24,
+              "shared selectors still use each child's parent axis");
+        return std::pair(horizontal->width, control->width);
+    };
+    const auto first = apply("Text.cell{width:40px;max-width:70px;max-height:24px;}"
+                             "Button.cell{width:56px;}");
+    const auto second = apply("Text.cell{width:42px;max-width:70px;max-height:24px;}"
+                              "Button.cell{width:52px;}");
+    check(first.first == 40 && first.second == 56 && second.first == 42 && second.second == 52,
+          "style resolution separates component tags and picks up replacement rules");
 }
 void invalidCssAndDependencies() {
     StyleSheet sheet;std::string error;
@@ -111,6 +195,8 @@ void invalidCssAndDependencies() {
     mount.styles()->replace(".outer{container-name:o;container-type:size;}.inner{container-name:i;container-type:size;}@container o (width > 1px){.inner{height:200px;}}");
     outer.widget->setFrame({0,0,500,500});test_support::RecordingCanvas canvas;outer.widget->paint(canvas);
     check(!mount.styles()->queryDiagnostics().empty(),"dependent nested container diagnosed instead of oscillating");
+    for(int frame=0;frame<40;++frame)outer.widget->paint(canvas);
+    check(mount.styles()->queryDiagnostics().size()<=32,"repeated invalid layouts remain non-fatal with bounded diagnostics");
 }
 void maxWidthClamps() {
     for(auto engine:{StackEngine::Yoga,StackEngine::Legacy}) {
@@ -141,6 +227,6 @@ void maxWidthClamps() {
     check(!mount.styles()->queryDiagnostics().empty(),"cross-axis max-width diagnosed");
 }
 }
-int main(){try{comparisons();stackChildren();layout(StackEngine::Yoga);layout(StackEngine::Legacy);invalidCssAndDependencies();maxWidthClamps();displayOnlyReplay();
-    std::cout<<"PASS container queries and Stack: 7 groups\n";return 0;
+int main(){try{comparisons();stackChildren();layout(StackEngine::Yoga);layout(StackEngine::Legacy);invalidCssAndDependencies();maxWidthClamps();displayOnlyReplay();refreshAuthoredLayout();projectedSelectorsAndTokens();sharedBaseLayoutSelectors();
+    std::cout<<"PASS container queries and Stack: 10 groups\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

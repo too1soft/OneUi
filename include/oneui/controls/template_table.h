@@ -1,15 +1,16 @@
 #pragma once
 #include "oneui/layout/scroll_view.h"
 #include "oneui/layout/stack.h"
+#include "oneui/layout/virtual_template_list.h"
+#include <cstdint>
 
 namespace oneui {
 // Rich templated table viewport. The header follows horizontal scrolling but
 // stays pinned vertically; body focus, input and clipping remain native.
-// Rows are authored widgets: use bounded paging for large result sets. For
-// unbounded simple records use DataTable/VirtualList's data virtualization.
+// A VirtualTemplateList body follows the same native ScrollView geometry.
 class TemplateTable final : public View {
 public:
-    TemplateTable(std::shared_ptr<Widget> header, std::shared_ptr<Widget> body)
+    TemplateTable(std::shared_ptr<Widget> header, std::shared_ptr<Widget> body, bool windowedRows = false)
         : header_(std::move(header)), body_(std::move(body)),
           vertical_(std::make_shared<ScrollView>()), horizontal_(std::make_shared<ScrollView>()),
           column_(std::make_shared<Stack>()) {
@@ -18,6 +19,8 @@ public:
         header_->setPreferredSize({0, 34});
         column_->add(header_);
         vertical_->setPreferredSize({0, 0});
+        if (auto* list = dynamic_cast<VirtualTemplateList*>(body_.get());
+            list && (windowedRows || !list->tableRowHeightField().empty())) list->useTableViewport();
         vertical_->setContent(body_);
         column_->add(vertical_);
         horizontal_->setContent(column_);
@@ -33,6 +36,12 @@ public:
     float maxScrollOffset() const { return vertical_->maxScrollOffset(); }
     void setHorizontalScrollOffset(float value) { horizontal_->setHorizontalScrollOffset(value); }
     float horizontalScrollOffset() const { return horizontal_->horizontalScrollOffset(); }
+    void setScrollRevision(std::uint32_t revision) {
+        if (scrollRevision_ == revision) return;
+        scrollRevision_ = revision;
+        setScrollOffset(0.0f);
+        setHorizontalScrollOffset(0.0f);
+    }
     void setStyleBox(const StyleBox& box) {
         vertical_->setStyleBox(box);
         horizontal_->setStyleBox(box);
@@ -45,5 +54,6 @@ private:
     std::shared_ptr<Widget> header_, body_;
     std::shared_ptr<ScrollView> vertical_, horizontal_;
     std::shared_ptr<Stack> column_;
+    std::uint32_t scrollRevision_ = 0;
 };
 }

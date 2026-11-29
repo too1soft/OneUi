@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -144,7 +145,7 @@ public:
     // immediately change tokens, so copying those caches only to discard them
     // makes cold mounts allocate thousands of unused StyleBox values.
     StyleSheet(const StyleSheet& other)
-        : transient_(other.transient_), rules_(other.rules_), selectors_(other.selectors_),
+        : transient_(other.transient_), ruleData_(other.ruleData_),
           customProperties_(other.customProperties_), version_(other.version_) {}
     StyleSheet(StyleSheet&&) noexcept = default;
     StyleSheet& operator=(StyleSheet&&) noexcept = default;
@@ -171,19 +172,36 @@ public:
     StyleSheet forContainers(const std::map<std::string,Size>& sizes) const;
 
 private:
+    friend class PaneHeader;
     std::vector<const StyleRule*> matchingRules(const StyleNode& node) const;
+    std::string nodeCacheKey(const StyleNode& node) const;
     struct CompiledSelector {
         StyleNode node;
         bool valid = false;
         int specificity = 0;
     };
+    struct RuleData {
+        std::vector<StyleRule> rules;
+        std::vector<CompiledSelector> selectors;
+        std::unordered_map<std::string, std::vector<std::size_t>> candidatesByTag;
+        std::unordered_map<std::string, std::vector<std::size_t>> candidatesByClass;
+        std::unordered_map<std::string, std::size_t> selectorClasses;
+        std::unordered_map<std::string, std::size_t> selectorTags;
+        StylePseudoMask selectorStates = 0;
+        bool hasLayoutRules = false;
+        void indexLastRule();
+    };
+    // Component style snapshots and palette variants differ in tokens/caches,
+    // not in their immutable parsed rules. Only rule edits detach this storage.
+    void detachRules();
     std::weak_ptr<StyleSheet> transient_;
-    std::vector<StyleRule> rules_;
-    // Selector syntax is independent of theme tokens and node pseudo-state.
-    // Compile it once, instead of allocating strings for every cold resolve.
-    std::vector<CompiledSelector> selectors_;
-    std::map<std::string, std::string> customProperties_;
+    std::shared_ptr<RuleData> ruleData_;
+    // Component snapshots retain immutable tokens; only token edits detach.
+    std::shared_ptr<std::map<std::string, std::string>> customProperties_;
     mutable std::unordered_map<std::string, StyleBox> resolveCache_;
+    // Rule declarations depend only on this sheet's tokens. Their cache is
+    // bounded by rule count and does not compete with transient node scopes.
+    mutable std::unordered_map<std::size_t, StyleBox> declarationCache_;
     // Declarative mounts re-resolve base layouts on every flush; cache them
     // under the same key and invalidation as resolveCache_.
     mutable std::unordered_map<std::string, StyleLayout> layoutCache_;

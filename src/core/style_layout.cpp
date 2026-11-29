@@ -1,4 +1,5 @@
 #include "style_css_internal.h"
+#include "style_cache_internal.h"
 #include "style_layout_internal.h"
 #include <algorithm>
 #include <cmath>
@@ -53,9 +54,8 @@ bool layoutDeclaration(StyleLayout& result, const std::string& name, const std::
 namespace oneui {
 StyleLayout StyleSheet::resolveLayout(const StyleNode& node) const {
     using namespace style_detail;
-    // No new allocations/sorting or declaration parsing for an ordinary sheet.
-    if (std::none_of(rules_.begin(), rules_.end(), [](const auto& rule) { return ruleLayout(rule); })) return {};
-    const std::string cacheKey = resolveCacheKey(node);
+    if (!ruleData_ || !ruleData_->hasLayoutRules) return {};
+    const std::string cacheKey = nodeCacheKey(node);
     if (auto cached = layoutCache_.find(cacheKey); cached != layoutCache_.end()) return cached->second;
     StyleLayout resolved;
     for (const auto* rule : matchingRules(node)) {
@@ -65,7 +65,7 @@ StyleLayout StyleSheet::resolveLayout(const StyleNode& node) const {
         if (!rule->declarations.empty()) {
             StyleRule dynamic;
             for (const auto& [property, value] : rule->declarations)
-                if (!applyDeclaration(dynamic, property, value, customProperties_, nullptr)) {
+                if (!applyDeclaration(dynamic, property, value, customProperties(), nullptr)) {
                     dynamic = *rule; break;
                 }
             if (const auto* layout = ruleLayout(dynamic)) current = *layout;
@@ -82,7 +82,7 @@ StyleLayout StyleSheet::resolveLayout(const StyleNode& node) const {
         if (current.tableColumnWidths) resolved.tableColumnWidths = current.tableColumnWidths;
         if (current.tableSelectionWidth) resolved.tableSelectionWidth = current.tableSelectionWidth;
     }
-    layoutCache_.emplace(cacheKey, resolved);
+    rememberNodeStyle(layoutCache_, cacheKey, resolved);
     return resolved;
 }
 } // namespace oneui

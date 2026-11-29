@@ -1,6 +1,7 @@
 #include "oneui/component_selection.h"
 #include "runtime.h"
 #include "pointer_event_slots.h"
+#include "viewport_event_slot.h"
 #include "rich_table_events.inc"
 #include "oneui/controls/popup.h"
 #include "data_menu.h"
@@ -9,6 +10,7 @@
 #include "oneui/controls/code_editor.h"
 namespace oneui::views {
 void Runtime::wire(const std::shared_ptr<Instance> &instance) {
+    const oneui::detail::view_mount_timing::Scope measure(oneui::detail::view_mount_timing::Events);
     if (image.records[oneview::NODE][instance->node][0] != 1)
         return;
     instance->owner = weak_from_this();
@@ -133,6 +135,10 @@ void Runtime::wire(const std::shared_ptr<Instance> &instance) {
     }
     if (ONEUI_COMPONENT_IS(element.component, InteractiveSurface))
         preparePointerEventSlots(instance, 0, pointerEventMask(*instance))();
+    if (element.component == "Scroll") {
+        if (hasViewportSizeEvent(*instance)) element.widget->setOnSizeChanged(viewportSizeCallback(instance));
+        return;
+    }
     for (const auto &event : contract.events) {
         auto name = event.name;
         auto fire = eventDispatcher(node, event.id);

@@ -1,4 +1,5 @@
 #include "oneui/error.h"
+#include "../src/internal/animation_wake.h"
 #include <stdexcept>
 #include "oneui/controls/terminal_view.h"
 #include "support/platform_keys.h"
@@ -368,6 +369,11 @@ void testTextBlinkUsesTheSharedAnimationScheduler() {
     terminal.setAnimationScheduler([&] { ++animationSchedules; });
     expectEqual("terminal blink schedules native animation", animationSchedules, 1);
     expectEqual("terminal blink keeps animation alive", terminal.tickAnimations(1000.0) ? 1 : 0, 1);
+    {
+        oneui::internal::AnimationWakeScope wake;
+        expectEqual("terminal can sleep between cell blinks", terminal.tickAnimations(1000.0), 0);
+        expectEqual("terminal chooses the earliest cell change", static_cast<int>(wake.dueMs()), 1250);
+    }
 
     RecordingCanvas visibleCanvas;
     terminal.paint(visibleCanvas);
@@ -465,6 +471,7 @@ void testTerminalUpdatesInvalidateOnlyDirtyCells() {
     std::vector<oneui::Rect> dirtyRects;
     terminal.setInvalidator([&] { ++fullInvalidations; });
     terminal.setRectInvalidator([&](oneui::Rect rect) { dirtyRects.push_back(rect); });
+    const auto originalMeasure = terminal.measureRevision();
 
     terminal.updateCells(5, {
         oneui::TerminalCell{L"X"},
@@ -489,6 +496,12 @@ void testTerminalUpdatesInvalidateOnlyDirtyCells() {
     terminal.setCursor(oneui::TerminalCursor{2, 3, true});
     expectEqual("terminal cursor movement invalidates old and new cells", static_cast<int>(dirtyRects.size()), 2);
     expectEqual("terminal cursor movement avoids full invalidation", fullInvalidations, 0);
+    terminal.setScrollback(100, 0);
+    expectEqual("terminal output, cursor and scrollbar do not invalidate layout",
+        terminal.measureRevision() == originalMeasure, true);
+    terminal.setFontSize(22.0f);
+    expectEqual("terminal font changes still invalidate layout",
+        terminal.measureRevision() != originalMeasure, true);
 }
 
 void testSelectionInvalidatesOnlyItsChangedCells() {
@@ -1054,7 +1067,7 @@ void testOsc8HyperlinksUseExplicitCtrlClickActivation() {
         terminal.cursor({6.0f, 10.0f}) == oneui::CursorKind::Pointer ? 1 : 0,
         1);
     expectEqual(
-        "terminal plain cell keeps text cursor",
+        "terminal plain cell uses text input cursor",
         terminal.cursor({30.0f, 10.0f}) == oneui::CursorKind::Text ? 1 : 0,
         1);
 

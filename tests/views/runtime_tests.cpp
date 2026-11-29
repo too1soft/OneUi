@@ -13,18 +13,22 @@ using namespace viewtest;
 #include "rich_table_visibility.inc"
 #include "rich_table_filter.inc"
 #include "chart_contract.inc"
+#include "layout_direction_contract.inc"
 #include "dialog_caption_contract.inc"
 #include "virtual_template_contract.inc"
 #include "tabs_sizing.inc"
 #include "scroll_size.inc"
 #include "popup_surface.inc"
 #include "input_placeholder.inc"
+#include "mount_conditions.inc"
 int main(int argc, char **argv) {
     if (argc != 2)
         return 2;
     try {
+        mountConditions(argv[1]);
         virtualTemplateContract(argv[1]);
         chartContract(argv[1]);
+        layoutDirectionContract(argv[1]);
         dialogCaptionContract();
         surfaceDrag(argv[1]);
         {

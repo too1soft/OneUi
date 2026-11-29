@@ -101,7 +101,7 @@
         if (!alive->load(std::memory_order_acquire)) return true;
         if (consumed) {
             suppressKeyText_ = true;
-            requestInteractiveRedraw();
+            requestInteractiveRedraw(InputPaint::BeforePostedWork);
             return true;
         }
         if (dispatchCommandKey(event)) {
@@ -116,9 +116,10 @@
             return false;
         }
         const auto content = content_;
+        internal::EditPresentationScope edit(this);
         if (content->onKeyDown(event)) {
             if (!alive->load(std::memory_order_acquire)) return true;
-            requestInteractiveRedraw();
+            requestEditRedraw(edit);
             updateImePosition();
             return true;
         }
@@ -134,7 +135,7 @@
         const bool consumed = raw && raw(event);
         if (!alive->load(std::memory_order_acquire)) return true;
         if (consumed) {
-            requestInteractiveRedraw();
+            requestInteractiveRedraw(InputPaint::BeforePostedWork);
             return true;
         }
         if (!content_ || !content_->visible()) {
@@ -143,7 +144,7 @@
         const auto content = content_;
         if (content->onKeyUp(event)) {
             if (!alive->load(std::memory_order_acquire)) return true;
-            requestInteractiveRedraw();
+            requestInteractiveRedraw(InputPaint::BeforePostedWork);
             return true;
         }
         return false;
@@ -203,7 +204,8 @@
         }
         const auto alive = callbackWindowAlive_;
         const auto content = content_;
+        internal::EditPresentationScope edit(this);
         if (content->onTextCommitted(text) && alive->load(std::memory_order_acquire)) {
-            requestInteractiveRedraw();
+            requestEditRedraw(edit);
         }
     }

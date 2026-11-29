@@ -1,15 +1,15 @@
     void updateCursor(Point point, bool force = false) {
-        if (force && hasLastCursorPoint_ && point.x == lastCursorPoint_.x && point.y == lastCursorPoint_.y) {
-            SetCursor(cursorForKind(lastCursorKind_));
-            return;
-        }
-
+        if (!prepareInputLayout()) return;
         CursorKind next = CursorKind::Default;
         if (content_ && content_->visible()) {
             next = content_->cursor(point);
         }
 
-        if (!force && next == lastCursorKind_) {
+        // IME/text input can clear the OS cursor without changing our cached
+        // kind. Restore it on mouse movement, even inside the same terminal.
+        // A stationary pointer also needs a fresh hit test after the UI changes.
+        const HCURSOR cursor = cursorForKind(next);
+        if (!force && next == lastCursorKind_ && GetCursor() == cursor) {
             lastCursorPoint_ = point;
             hasLastCursorPoint_ = true;
             return;
@@ -18,13 +18,14 @@
         lastCursorKind_ = next;
         lastCursorPoint_ = point;
         hasLastCursorPoint_ = true;
-        SetCursor(cursorForKind(next));
+        SetCursor(cursor);
     }
 
     void dispatchMouseMove(Point point) {
         trackMouseLeave();
-        if (!content_ || !content_->visible()) {
-            clearTooltip();
+        const auto alive = callbackWindowAlive_;
+        if (!prepareInputLayout()) {
+            if (alive->load(std::memory_order_acquire)) clearTooltip();
             return;
         }
 
@@ -33,11 +34,15 @@
         MouseEvent event{point};
         const bool changed = content_->onMouseMove(event);
         if (changed) {
-            flushInteractivePaint();
+            scheduleInputPaint();
         }
     }
 
     void updateTooltip(Point point) {
+        if (tooltipWaitForMove_) {
+            if (point.x == tooltipPoint_.x && point.y == tooltipPoint_.y) return;
+            tooltipWaitForMove_ = false;
+        }
         const std::wstring* next = content_ ? content_->tooltipAt(point) : nullptr;
         const std::wstring nextText = next ? *next : std::wstring{};
         tooltipPoint_ = point;
@@ -48,23 +53,28 @@
             KillTimer(hwnd_, kOneUiTooltipTimer);
         }
         hoveredTooltip_ = nextText;
-        tooltipVisible_ = false;
+        const bool wasVisible = std::exchange(tooltipVisible_, false);
         if (!hoveredTooltip_.empty() && hwnd_) {
             SetTimer(hwnd_, kOneUiTooltipTimer, kOneUiTooltipDelayMs, nullptr);
         }
-        requestRedraw();
+        if (wasVisible) requestRedraw();
     }
 
     void clearTooltip() {
+        if (hoveredTooltip_.empty() && !tooltipVisible_) return;
         if (hwnd_) {
             KillTimer(hwnd_, kOneUiTooltipTimer);
         }
-        if (hoveredTooltip_.empty() && !tooltipVisible_) {
-            return;
-        }
         hoveredTooltip_.clear();
-        tooltipVisible_ = false;
-        requestRedraw();
+        if (std::exchange(tooltipVisible_, false)) requestRedraw();
+    }
+
+    void dismissTooltipAt(Point point) {
+        clearTooltip();
+        // Native capture and hit testing can resend a move at the same
+        // position after an interaction. Wait for the cursor to move.
+        tooltipPoint_ = point;
+        tooltipWaitForMove_ = true;
     }
 
     void paintTooltip(Canvas& canvas) const {
@@ -107,9 +117,9 @@
             return;
         }
 
-        // User input and live resize feedback should be rendered in the same message turn.
-        // Timer coalescing remains available for animation callbacks and non-interactive work,
-        // but pointer hover/focus/pressed states need immediate feedback to feel attached.
+        // Native live resize/state feedback can run inside the OS modal loop.
+        // Pointer/key input uses scheduleInputPaint so dispatch never waits for
+        // a SwapBuffers call per hover/down/up message.
         const bool traceScroll = internal::scrollTraceEnabled();
         const double startMs = traceScroll ? internal::scrollTraceNowMs() : 0.0;
         flushPendingPaint();
@@ -133,7 +143,7 @@
     }
 
     void flushPendingPaint() {
-        if (!hwnd_) {
+        if (!hwnd_ || coalescedEditPaintPending_) {
             return;
         }
         submitInvalidations();
@@ -147,6 +157,7 @@
         LPARAM lParam,
         MouseButton button = MouseButton::Left,
         int clickCount = 1) {
+        dismissTooltipAt(logicalPointFromLParam(lParam));
         dispatchMouse(lParam, button, clickCount, "pointer_down", [](Widget& widget, const MouseEvent& event) {
             return widget.onMouseDown(event);
         });
@@ -159,7 +170,11 @@
     }
 
     void dispatchMouseWheel(WPARAM wParam, LPARAM lParam) {
-        if (!content_ || !content_->visible()) {
+        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        ScreenToClient(hwnd_, &point);
+        const Point logicalPoint = logicalPointFromClientPixels(point.x, point.y);
+        dismissTooltipAt(logicalPoint);
+        if (!prepareInputLayout()) {
             return;
         }
 
@@ -172,8 +187,6 @@
             scrollTraceLastWheelMessageMs_ = inputStartMs;
         }
 
-        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-        ScreenToClient(hwnd_, &point);
         const short rawDelta = GET_WHEEL_DELTA_WPARAM(wParam);
         const float delta = static_cast<float>(rawDelta) / static_cast<float>(WHEEL_DELTA);
         if (traceScroll) {
@@ -183,7 +196,7 @@
                 static_cast<double>(rawDelta), static_cast<double>(WHEEL_DELTA)});
         }
         MouseWheelEvent event{
-            logicalPointFromClientPixels(point.x, point.y),
+            logicalPoint,
             delta,
             (GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT) != 0,
             (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) != 0,

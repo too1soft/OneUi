@@ -7,11 +7,11 @@
 // processes. Left alone it lands on the first user action that starts a
 // thread; in iShell that is the first terminal split, which then drops
 // several animation frames. Starting a no-op thread during the first frames
-// moves the census into startup and glFinish absorbs it there. The census
-// runs once per process, so later checkpoints only cost a thread start and an
-// idle finish, and they keep the fix working if a slower machine needs more
-// frames before the driver starts observing.
-void absorbDriverThreadCensus() {
+// lets the driver begin the census before the first user-triggered worker
+// when the background startup census could not complete in time.
+// Leave GPU completion to the driver: finishing the live context here can
+// block window dispatch long after SwapBuffers has returned.
+void triggerDriverThreadCensus() {
     static int presentedFrames = 0;
     constexpr int kCheckpoints[] = {2, 3, 4, 6, 8, 12, 16};
     if (presentedFrames > kCheckpoints[std::size(kCheckpoints) - 1]) {
@@ -22,7 +22,6 @@ void absorbDriverThreadCensus() {
         return;
     }
     std::thread([] {}).join();
-    glFinish();
 }
 
 
@@ -40,7 +39,6 @@ constexpr UINT_PTR kOneUiTooltipTimer = 0x4f12;
 constexpr UINT kOneUiTooltipDelayMs = 420;
 constexpr UINT kOneUiAnimationFrameIntervalMs = USER_TIMER_MINIMUM;
 constexpr UINT kOneUiInteractivePaintIntervalMs = 8;
-constexpr int kPaintSurfaceAlignment = 128;
 constexpr int kPaintSurfaceGrowthPadding = 256;
 constexpr float kDefaultDpi = 96.0f;
 constexpr int kProcessPerMonitorDpiAware = 2;

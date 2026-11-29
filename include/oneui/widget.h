@@ -13,8 +13,14 @@
 
 namespace oneui {
 class StyleSheet;
+class Widget;
 struct StyleNode;
-namespace internal { class DeveloperRecorder; struct WidgetPresentationAccess; }
+namespace internal {
+class DeveloperRecorder;
+struct WidgetPresentationAccess;
+void layoutWidgetSubtree(Widget& widget);
+bool canLayoutOwnedChild(const Widget& widget, const void* owner);
+}
 
 enum class MouseButton {
     None,
@@ -313,7 +319,13 @@ protected:
     std::uint64_t textInputSession() const { return textInputSession_; }
     std::weak_ptr<int> lifetimeToken() const { return lifetime_; }
     void invalidate();
+    // Redraw visual changes without invalidating ancestor measurement caches.
+    // Size/content/style changes must still use invalidate().
+    void invalidatePaint();
     void invalidateRect(Rect rect);
+    // A child's measurement change can move siblings anywhere in this
+    // container. Pure paint changes retain the child's precise damage.
+    void invalidateChildRect(Rect rect);
     void requestAnimationFrame();
     bool hasAnimationScheduler() const;
     void setFocused(bool focused);
@@ -323,7 +335,9 @@ protected:
     virtual void resetInteractionState();
 
 private:
+    void invalidateImpl(bool paintOnly);
     friend class internal::DeveloperRecorder;
+    friend bool internal::canLayoutOwnedChild(const Widget& widget, const void* owner);
     friend struct internal::WidgetPresentationAccess;
     std::shared_ptr<StyleSheet> localStyleScope_;
     std::shared_ptr<StyleSheet> inheritedStyleScope_;
@@ -344,7 +358,7 @@ private:
     const void* rectInvalidatorOwner_ = nullptr;
     const void* animationSchedulerOwner_ = nullptr;
     std::uint64_t measureRevision_ = 0;
-    std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
+    std::shared_ptr<int> lifetime_;
     std::uint64_t textInputSession_ = 0;
     bool focused_ = false;
     bool focusVisible_ = false;

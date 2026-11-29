@@ -1,5 +1,22 @@
 # StyleSheet
 
+## Snapshot ownership
+
+Component style callbacks and palette scopes receive independent `StyleSheet`
+snapshots. Copies share immutable parsed rules and compiled selectors. Editing
+tokens keeps the rules shared; appending a parsed or programmatic rule detaches
+the rule storage. Tokens, transient palette registrations and resolution caches
+remain local to each sheet. A component may outlive the sheet it was copied from.
+`forContainers()` reuses immutable storage when there are no query rules and
+still filters query-bearing sheets independently for each container size.
+
+This avoids retaining a full copy of the theme for every extension control.
+Copy/edit/failure isolation, container thresholds, transient palettes and
+component behavior have Release regression coverage. The C++ class's private
+storage layout changed: rebuild C++ consumers with these headers. C/Rust handles
+remain opaque; use the matching SDK binary and bindings. A reference returned by
+`rules()` is a read-only view and must not be retained across rule edits.
+
 `StyleSheet` is the first reusable CSS-like styling layer in OneUI. It is meant
 for native apps that need consistent surfaces, inputs, buttons, cards, shadows,
 and interactive states without hardcoding paint details in every product.
@@ -242,3 +259,48 @@ Regression coverage: `oneui_style_scope_tests` exercises nested scopes, dynamic
 insertion, reparenting, scope removal, owner destruction, anchor isolation and
 Select popup state palettes. Product render fixtures should additionally test
 actual photo backgrounds and the application's transient CSS.
+
+### Resolved-style cache lifetime
+
+Component snapshots share immutable rules, compiled selectors and token maps;
+resolved results belong to each snapshot. Token edits detach the map only when
+the value actually changes, so changing one snapshot cannot restyle another.
+Paint and layout node-result caches
+each retain at most 1,024 entries. Their keys include the tag, only classes and
+pseudo states referenced by this sheet's selectors, and sorted unique class
+membership. Transient mount identifiers that no selector uses therefore reuse
+the same result. Rule edits rebuild the relevant selector metadata and invalidate
+these caches, including when a previously unused class becomes meaningful.
+
+Token-dependent declarations have a separate numeric rule-index cache bounded
+by the rule count. Token or rule edits invalidate it together with node results;
+node eviction cannot discard this declaration cache or change cascade order.
+Cache eviction only affects recomputation, never the resolved style. The style
+parse/cache regression exercises scope churn, distinct-tag eviction, token edits,
+new selector classes, copy isolation and layout results.
+
+These storage changes alter the private C++ `StyleSheet` layout. Rebuild C++
+consumers with matching headers and library. The opaque C API signatures remain
+unchanged; applications should still validate their exact DLL build fingerprint.
+
+Layout flush also collects retired `StyleRegistry` entries and their authored
+layout defaults, query state and local theme snapshots. A weak reference to a
+`make_shared` widget still retains its allocation after destruction; leaving old
+layout defaults in a long-lived registry can therefore grow memory across mounts.
+Live widgets retain their authored layout and palette. The container runtime test
+uses a counting `allocate_shared` allocator over 100 remove/flush cycles to verify
+that retired allocations reach zero while the live parent remains registered.
+
+### Embedded variable font lifetime
+
+Embedded variable families advertise the same nine weights without constructing
+all nine typefaces during registration. The provider creates and caches a weight
+on its first request. Static regular/bold faces, aliases, enumeration and the base
+provider's legacy default-family fallback retain their previous behavior. Missing
+or null family names allow platform fallback safely. Advertised weights respect
+the font's actual axis limits; glyph data ownership is unchanged.
+
+`oneui_font_lazy_tests` verifies lazy enumeration, concurrent reuse, invalid
+families and all weights. Passing a variable font file as its sole argument also
+checks actual glyph coverage and variation coordinates. Applications must still
+check their own Latin/CJK advances and render their chosen fallback stack.

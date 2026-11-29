@@ -4,12 +4,15 @@
 #include "oneui/icon.h"
 #include "oneui/style.h"
 #include "oneui/style_sheet.h"
+#include "internal/animation_wake.h"
+#include "internal/edit_presentation.h"
 #include "internal/unicode.h"
 #include "text/text_layout.h"
 
 #include <algorithm>
 #include "internal/ui_clock.h"
 #include <cmath>
+#include <typeinfo>
 #include <utility>
 
 namespace oneui {
@@ -254,7 +257,7 @@ bool TextField::setTextPosition(TextPosition position) {
         textLayout_->logical->floor(offset) != offset) return false;
     setCaretIndexInternal(offset);
     caretAffinity_ = position.affinity;
-    ensureCaretVisible(); invalidate();
+    ensureCaretVisible(); invalidateTextContents();
     return true;
 }
 
@@ -354,7 +357,7 @@ void TextField::setSelectionRange(std::size_t start, std::size_t end) {
     caretIndex_ = textLayout_->logical->floor(std::min(end, size));
     hasSelection_ = selectionAnchor_ != caretIndex_;
     ensureCaretVisible();
-    invalidate();
+    invalidateTextContents();
 }
 
 std::size_t TextField::selectionStart() const {
@@ -420,7 +423,7 @@ void TextField::clearSelection() {
     }
     hasSelection_ = false;
     selectionAnchor_ = caretIndex();
-    invalidate();
+    invalidateTextContents();
 }
 
 bool TextField::copySelectionToClipboard(Clipboard& clipboard) const {
@@ -562,7 +565,7 @@ void TextField::setVerticalScrollOffset(float offset) {
         return;
     }
     verticalScrollOffset_ = next;
-    invalidate();
+    invalidateTextContents();
 }
 
 float TextField::verticalScrollOffset() const {
@@ -651,12 +654,12 @@ void TextField::bindText(State<std::wstring>& state) {
         if (!applyingInternalTextChange_) {
             clearEditHistory();
         }
-        invalidate();
+        invalidateTextContents();
     });
     text_ = value();
     setCaretIndexInternal(text_.size());
     clearEditHistory();
-    invalidate();
+    invalidateTextContents();
 }
 
 void TextField::setOnChanged(std::function<void(const std::wstring&)> callback) {
@@ -886,7 +889,7 @@ bool TextField::onKeyDown(const KeyEvent& event) {
         const auto target = textLayout_->display->moveVisual(current, direction);
         setCaretIndexInternal(fromDisplayOffset(target.offset), event.shift);
         caretAffinity_ = target.affinity;
-        ensureCaretVisible(); invalidate();
+        ensureCaretVisible(); invalidateTextContents();
         return true;
     }
 
@@ -1036,10 +1039,12 @@ bool TextField::replaceTextRange(std::size_t start, std::size_t end, const std::
 }
 void TextField::setTextComposition(std::wstring text, std::size_t caret) {
     if (!editable() && !text.empty()) return;
+    const auto nextCaret = unicode::boundary(text, caret);
+    if (text == composition_ && nextCaret == compositionCaret_) return;
     composition_ = std::move(text);
-    compositionCaret_ = unicode::boundary(composition_, caret);
+    compositionCaret_ = nextCaret;
     invalidateTextMetrics();
-    invalidate();
+    invalidateTextContents();
 }
 Rect TextField::textInputCaretRect() const {
     ensureTextLayout();
@@ -1104,13 +1109,15 @@ bool TextField::tickAnimations(double nowMs) {
             caretBlinkVisible_ = nextCaretVisible;
             needsPaint = true;
         }
-        keepScheduling = keepScheduling || !internal::freezeCarets;
+        if (!internal::freezeCarets && !keepScheduling) {
+            keepScheduling = !internal::requestBlinkWake(nowMs, elapsed, CaretBlinkOnMs, CaretBlinkPeriodMs);
+        }
     } else if (!caretBlinkVisible_) {
         caretBlinkVisible_ = true;
         needsPaint = true;
     }
     if (needsPaint) {
-        invalidate();
+        invalidateTextContents();
     }
     return keepScheduling;
 }
@@ -1150,12 +1157,13 @@ bool TextField::assignText(std::wstring text, std::size_t nextCaretIndex, bool r
         return false;
     }
 
+    if (coalesceEditPaint_) internal::EditPresentationScope::coalesce();
+
     if (recordUndo) {
         undoStack_.push_back(TextEditEntry{before, makeEditSnapshot()});
         redoStack_.clear();
     }
 
-    invalidate();
     restartCaretBlink();
     const auto callback = onChanged_;
     if (callback) callback(current);
@@ -1178,7 +1186,7 @@ bool TextField::restoreEditSnapshot(const TextEditSnapshot& snapshot) {
         selectionAnchor_ = std::min(snapshot.selectionAnchor, value().size());
         hasSelection_ = snapshot.hasSelection && selectionAnchor_ != caretIndex_;
         ensureCaretVisible();
-        invalidate();
+        invalidateTextContents();
         return false;
     }
 
@@ -1192,9 +1200,10 @@ bool TextField::restoreEditSnapshot(const TextEditSnapshot& snapshot) {
     selectionAnchor_ = std::min(snapshot.selectionAnchor, text_.size());
     hasSelection_ = snapshot.hasSelection && selectionAnchor_ != caretIndex_;
     ensureCaretVisible();
-    invalidate();
+    invalidateTextContents();
 
     const std::wstring current = text_;
+    if (current != previous && coalesceEditPaint_) internal::EditPresentationScope::coalesce();
     const auto callback = onChanged_;
     if (callback) callback(current);
     return true;
@@ -1210,7 +1219,7 @@ void TextField::clampCaret() {
     const std::size_t next = textLayout_->logical->floor(caretIndex_);
     if (next != caretIndex_) {
         caretIndex_ = next;
-        invalidate();
+        invalidateTextContents();
     }
     ensureCaretVisible();
 }
@@ -1246,7 +1255,6 @@ void TextField::setCaretIndexInternal(std::size_t index, bool extendSelection) {
     }
     ensureCaretVisible();
     restartCaretBlink();
-    invalidate();
 }
 
 bool TextField::deleteSelection() {
@@ -1334,7 +1342,7 @@ void TextField::beginVisualTransition(TextFieldStyle from, TextFieldStyle target
 void TextField::restartCaretBlink() {
     caretBlinkStartMs_ = currentTimeMs();
     caretBlinkVisible_ = true;
-    invalidate();
+    invalidateTextContents();
     if (focused() && editable()) {
         requestAnimationFrame();
     }
@@ -1359,7 +1367,7 @@ bool TextField::moveCaretVertically(int direction, bool extendSelection) {
     const auto target = textLayout_->display->moveVertical(position, direction, x);
     setCaretIndexInternal(fromDisplayOffset(target.offset), extendSelection);
     caretAffinity_ = target.affinity; verticalCaretX_ = x;
-    ensureCaretVisible(); invalidate();
+    ensureCaretVisible(); invalidateTextContents();
     return true;
 }
 
@@ -1423,6 +1431,17 @@ Rect TextField::verticalScrollbarThumb() const {
 
 
 void TextField::invalidateTextMetrics() { textLayout_.reset(); }
+
+void TextField::invalidateTextContents() {
+    // Built-in text controls draw inside a layout-assigned box. Derived
+    // controls may measure their content, so keep their layout notification.
+    const auto& kind = typeid(*this);
+    if (kind == typeid(TextField) || kind == typeid(TextArea)) {
+        invalidatePaint();
+    } else {
+        invalidate();
+    }
+}
 
 
 

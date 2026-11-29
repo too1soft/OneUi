@@ -6,7 +6,32 @@
 #include "oneui/layout/dock_workspace_view.h"
 namespace oneui::views {
 using namespace oneview;
+namespace timing = oneui::detail::view_mount_timing;
 namespace {
+bool canDeferInitialStyle(const Runtime& runtime, uint32_t node, const ComponentContract& component) {
+    const auto& type = component.name;
+    if (type != "Row" && type != "Column" && type != "Surface" && type != "InteractiveSurface" &&
+        type != "Text" && type != "Icon" && type != "Button" && type != "Checkbox")
+        return false;
+
+    // Only cross setters that do not read or reapply the widget's current
+    // style. The class setter still runs in its original position and adds
+    // to the base classes, so the final cascade includes the base rules.
+    for (auto section : {PROP, BIND}) {
+        for (const auto& record : runtime.ownerRecords.get(runtime.image, section, node)) {
+            const auto& name = component.property(record[1]).name;
+            if (name == "class") return true;
+            if (name != "name" && name != "description" && name != "accessible-name" &&
+                name != "tooltip" && name != "visible" && name != "text" && name != "icon" &&
+                name != "symbol" && name != "basis" && name != "grow" && name != "shrink" &&
+                name != "min" && name != "max" && name != "align" && name != "justify" &&
+                name != "wrap" && name != "text-align" && name != "content-align")
+                return false;
+        }
+    }
+    return false;
+}
+
 void activate(const std::shared_ptr<Instance> &node) noexcept {
     node->published = true;
     for (auto &child : node->children)
@@ -19,14 +44,20 @@ void Runtime::initialize(const OneUiViewModelVTable *table, void *vm, bool share
     try {
         checkTable(table, image.schema.root); // No foreign callback before schema verification.
         rootScope = acquire({table, vm}, image.schema.root, false);
-        std::string css = sharedStyles ? "" :
-            (externalCss.empty() ? ui::declarativeTheme() : externalCss);
-        for (const auto &r : image.records[CSS])
-            css += '\n' + image.strings[r[2]];
-        if (sharedStyles) styles->appendScoped(css);
-        else styles->replace(css, density);
-        root = build(image.records[TMPL][image.root][1], {rootScope});
-        update(root);
+        {
+            const timing::Scope measure(timing::StyleParse);
+            std::string css = sharedStyles ? "" :
+                (externalCss.empty() ? ui::declarativeTheme() : externalCss);
+            for (const auto &r : image.records[CSS])
+                css += '\n' + image.strings[r[2]];
+            if (sharedStyles) styles->appendScoped(css);
+            else styles->replace(css, density);
+        }
+        root = build(image.records[TMPL][image.root][1], Scopes(rootScope));
+        {
+            const timing::Scope measure(timing::InitialUpdate);
+            update(root);
+        }
         registerPendingShortcuts();
         styles->applyBaseLayouts();
         prepareWorkspaceIndex();
@@ -42,8 +73,9 @@ void Runtime::initialize(const OneUiViewModelVTable *table, void *vm, bool share
     }
 }
 std::shared_ptr<Instance> Runtime::build(uint32_t node, const Scopes &context, const Slots &slots) {
+    const timing::Scope measure(timing::Build);
     alive();
-    const auto n = image.records[NODE][node];
+    const auto& n = image.records[NODE][node];
     std::shared_ptr<Instance> result;
     if (n[0] == 3) {
         const auto &call = image.records[CALL][n[9]];
@@ -86,16 +118,23 @@ std::shared_ptr<Instance> Runtime::build(uint32_t node, const Scopes &context, c
         repeat(result);
         return result;
     }
-    if (image.components[n[1]].name == "VirtualTemplateList") return buildVirtual(node, context);
+    if (image.components[n[1]].ONEUI_COMPONENT_IS(name, VirtualTemplateList)) return buildVirtual(node, context);
     std::vector<ui::Element> children;
+    children.reserve(n[4]);
+    result->children.reserve(n[4]);
     for (uint32_t i = 0; i < n[4]; ++i) {
-        auto child = build(image.records[EDGE][n[3] + i][1], context, slots);
+        const auto childNode = image.records[EDGE][n[3] + i][1];
+        if (ownerRecords.hasMountConditions() && !includeOnMount(childNode, context)) continue;
+        auto child = build(childNode, context, slots);
         if (!child->transparent) children.push_back(child->element);
         child->parent = result;
         result->children.push_back(child);
     }
-    auto type = image.components[n[1]].name;
-    const std::string classes = scopeClasses.count(n[8]) ? scopeClasses.at(n[8]) : "";
+    const auto& component = image.components[n[1]];
+    const auto& type = component.name;
+    const auto scopeClass = scopeClasses.find(n[8]);
+    const std::string classes = scopeClass == scopeClasses.end() ? "" : scopeClass->second;
+    bool deferredStyle = false;
     if (ONEUI_COMPONENT_IS(type, NativeHost)) {
         auto host = std::make_shared<ui::NativeHostView>();
         result->element = ui::Element(ui::Node(host), type);
@@ -133,18 +172,34 @@ std::shared_ptr<Instance> Runtime::build(uint32_t node, const Scopes &context, c
         styles->addFresh(result->element);
     } else if (components::create(*this,result,type,children,classes)) {
         // The registered factory owns creation; common properties use Mount.
-    } else
-        result->element = factory.make(type, children, classes);
+    } else {
+        deferredStyle = canDeferInitialStyle(*this, node, component);
+        result->element = factory.makeImpl(type, std::move(children), classes, deferredStyle);
+    }
     if (n[10] != none) {
         const auto &span = image.records[SMAP][n[10]];
         factory.locate(result->element, image.strings[span[0]], int(span[1]));
     }
     install(result, node, context);
+    if (deferredStyle) factory.finishInitialStyle(result->element);
     wire(result);
     return result;
 }
+bool Runtime::includeOnMount(uint32_t node, const Scopes& context) {
+    for (const auto& record : ownerRecords.get(image, COND, node)) {
+        const auto mode = record[3] >> 16;
+        if (!(mode & conditionMountOnly)) continue;
+        if (mode & conditionLiteral) return constant(record[1]).integer != 0;
+        // Evaluating this predicate establishes the tree's shape. Model
+        // notifications are observed only by the retained, live bindings.
+        const Observation unobserved(*this, {});
+        return read(context.at(record[3] & 0xffff), record[1]).integer != 0;
+    }
+    return true;
+}
 void Runtime::install(const std::shared_ptr<Instance> &instance, uint32_t owner,
                       const Scopes &context) {
+    const timing::Scope measure(timing::Properties);
     instance->owners.push_back(owner);
     auto overrideProperty = [&](uint32_t property) {
         instance->bindings.erase(
@@ -153,46 +208,46 @@ void Runtime::install(const std::shared_ptr<Instance> &instance, uint32_t owner,
                 [&](const Binding &b) { return b.kind == BIND && b.record[1] == property; }),
             instance->bindings.end());
     };
-    for (const auto &r : image.records[PROP])
-        if (r[0] == owner) {
-            const auto &contract =
-                image.components[image.records[NODE][componentRoot(image, owner)][1]];
-            overrideProperty(r[1]);
-            auto value = constant(r[2]);
-            if (!components::set(instance,r[1],value.borrow()) && !workspaceScalar(*instance,contract.property(r[1]).name,value))
-                setScalar(factory, instance->element, contract.property(r[1]).name, value);
-            if (contract.property(r[1]).name == "disabled")
-                instance->authoredDisabled = bool(constant(r[2]).integer);
-        }
-    for (const auto &r : image.records[BIND])
-        if (r[0] == owner) {
-            overrideProperty(r[1]);
-            Binding binding{r, context.at(r[3] & 0xffff), BIND};
-            const auto& contract = image.components[image.records[NODE][componentRoot(image, owner)][1]];
-            if (!(ONEUI_COMPONENT_IS(instance->element.component, Text) && contract.property(r[1]).name == "spans"))
-                apply(instance, binding);
-            instance->bindings.push_back(std::move(binding));
-        }
-    for (const auto &r : image.records[COND])
-        if (r[0] == owner) {
-            Binding binding{r, context.at(r[3] & 0xffff), COND};
+    for (const auto &r : ownerRecords.get(image, PROP, owner)) {
+        const auto &contract =
+            image.components[image.records[NODE][componentRoot(image, owner)][1]];
+        const auto &name = contract.property(r[1]).name;
+        overrideProperty(r[1]);
+        auto value = constant(r[2]);
+        if (!components::set(instance, r[1], value.borrow()) && !workspaceScalar(*instance, name, value))
+            setScalar(factory, instance->element, name, value);
+        if (name == "disabled")
+            instance->authoredDisabled = bool(value.integer);
+    }
+    for (const auto &r : ownerRecords.get(image, BIND, owner)) {
+        overrideProperty(r[1]);
+        Binding binding{r, context.at(r[3] & 0xffff), BIND};
+        const auto& contract = image.components[image.records[NODE][componentRoot(image, owner)][1]];
+        if (!(instance->ONEUI_COMPONENT_IS(element.component, Text) && contract.property(r[1]).name == "spans"))
             apply(instance, binding);
-            instance->bindings.push_back(std::move(binding));
-        }
-    for (const auto &r : image.records[EVNT])
-        if (r[0] == owner) {
-            instance->events.erase(std::remove_if(instance->events.begin(), instance->events.end(),
-                                                  [&](const Record &e) { return e[1] == r[1]; }),
-                                   instance->events.end());
-            // CALL is invoked with the same scope vector; records retain caller lexical depth.
-            instance->events.push_back(r);
-            auto &command = image.schema.model(r[4]).command(r[2]);
-            for (auto id : {command.when, command.busy})
-                if (id)
-                    read(context.at(r[3] & 0xffff), id);
-        }
+        instance->bindings.push_back(std::move(binding));
+    }
+    for (const auto &r : ownerRecords.get(image, COND, owner)) {
+        if ((r[3] >> 16) & conditionMountOnly) continue;
+        Binding binding{r, context.at(r[3] & 0xffff), COND};
+        apply(instance, binding);
+        instance->bindings.push_back(std::move(binding));
+    }
+    const timing::Scope measureEvents(timing::Events);
+    for (const auto &r : ownerRecords.get(image, EVNT, owner)) {
+        instance->events.erase(std::remove_if(instance->events.begin(), instance->events.end(),
+                                              [&](const Record &e) { return e[1] == r[1]; }),
+                               instance->events.end());
+        // CALL shares the same context; records retain the caller's lexical depth.
+        instance->events.push_back(r);
+        auto &command = image.schema.model(r[4]).command(r[2]);
+        for (auto id : {command.when, command.busy})
+            if (id)
+                read(context.at(r[3] & 0xffff), id);
+    }
 }
 void Runtime::apply(const std::shared_ptr<Instance> &instance, Binding &binding) {
+    const timing::Scope measure(timing::Properties);
     Observation observation(*this, instance);
     auto scope = binding.scope.lock();
     if (!scope || scope->closed)
@@ -222,7 +277,7 @@ void Runtime::apply(const std::shared_ptr<Instance> &instance, Binding &binding)
                     if (!binding.baseClasses) binding.baseClasses = instance->element.classes;
                     instance->element.classes = *binding.baseClasses;
                     factory.set(instance->element, "class", value.text);
-                } else if(!components::set(instance,r[1],value.borrow()) && !workspaceScalar(*instance,name,value))
+                } else if(!components::set(instance,r[1],value.borrow()) && !chartRangeScalar(*instance,name,value) && !workspaceScalar(*instance,name,value))
                     setScalar(factory, instance->element, name, value);
                 if (name == "basis")
                     if (auto parent = instance->parent.lock())
@@ -261,8 +316,13 @@ void Runtime::update(const std::shared_ptr<Instance> &instance) {
         auto c = componentRoot(image, b.record[0]);
         return image.components[image.records[NODE][c][1]].property(b.record[1]).name == "spans";
     };
-    for (auto &b : instance->bindings) if (!isSpanList(b)) apply(instance, b);
-    for (auto &b : instance->bindings) if (isSpanList(b)) apply(instance, b);
+    bool hasSpans = false;
+    for (auto &b : instance->bindings) {
+        if (isSpanList(b)) hasSpans = true;
+        else apply(instance, b);
+    }
+    if (hasSpans)
+        for (auto &b : instance->bindings) if (isSpanList(b)) apply(instance, b);
     bool conditionVisible = true;
     for (auto &b : instance->bindings)
         if (b.kind == COND && b.previous)

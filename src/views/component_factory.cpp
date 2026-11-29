@@ -11,8 +11,12 @@
 #include "internal/runtime_config.h"
 namespace oneui::ui {
 Element Mount::make(std::string type, std::vector<Element> children, std::string classes) {
+    return makeImpl(std::move(type), std::move(children), std::move(classes), false);
+}
+Element Mount::makeImpl(std::string type, std::vector<Element> children, std::string classes, bool deferStyle) {
     if (!detail::componentSelected(type.c_str()))
         throw std::invalid_argument("Component not linked in this application: " + type);
+    const oneui::detail::view_mount_timing::Scope measure(oneui::detail::view_mount_timing::Create);
     if (ONEUI_COMPONENT_IS(type, NativeHost))
         throw std::invalid_argument("Use nativeHost(name) after registerNative");
     if (ONEUI_COMPONENT_IS(type, Workspace)) {
@@ -110,11 +114,49 @@ Element Mount::make(std::string type, std::vector<Element> children, std::string
         styles_->add(page);
         return page;
     }
-    std::vector<Node> nodes;
-    for (auto &child : children)
-        nodes.push_back(child);
-    Builder b(StackEngine::Yoga, "");
-    Node node = b.column({});
+    // Every branch constructs the real node. The empty Builder stylesheet
+    // and engine stay the same for all controls constructed on this thread.
+    thread_local const Builder b(StackEngine::Yoga, "");
+    if (ONEUI_COMPONENT_IS(type, FormRow)) {
+        if (children.size() != 1)
+            throw std::invalid_argument("FormRow needs one control");
+        auto& control = children.front();
+        const bool readOnly = ONEUI_COMPONENT_IS(control.component, Text) || ONEUI_COMPONENT_IS(control.component, Status);
+        auto label = make("Text", {}, readOnly ? "field-label read-only-label" : "field-label");
+        auto hint = make("Text", {}, "muted");
+        hint.widget->setVisible(false);
+        auto labels = make("Column", {label, hint}, "field-copy");
+        labels.basis(260).grow();
+        if (ONEUI_COMPONENT_IS(control.component, Text)) {
+            control.classes += " field-value";
+            styles_->add(control);
+        }
+        auto error = make("ValidationMessage");
+        error.widget->setVisible(false);
+        auto controlColumn = make("Column", {control, error}, "field-control");
+        controlColumn.basis(300).grow();
+        // The control belongs to this column from creation; the column's
+        // cross-axis stretch supplies its width.
+        auto controlFlex = control.flex;
+        controlFlex.basis.reset();
+        controlFlex.grow = 0;
+        controlColumn.as<Stack>()->setFlex(control.widget, controlFlex);
+        Element row(b.flow({labels, controlColumn}), type);
+        row.classes = classes + " " + scope_;
+        row.fieldControl = control.widget;
+        row.title = label.as<Label>();
+        row.hint = hint.as<Label>();
+        row.error = error.as<Label>();
+        styles_->addFresh(row);
+        return row;
+    }
+    const auto childNodes = [&children] {
+        std::vector<Node> nodes;
+        nodes.reserve(children.size());
+        for (const auto& child : children) nodes.push_back(child);
+        return nodes;
+    };
+    Node node{nullptr};
     std::shared_ptr<Stack> content;
     if(ONEUI_COMPONENT_IS(type, StateView))node=b.native(std::make_shared<StateView>());
     else if(ONEUI_COMPONENT_IS(type, Menu))node=b.native(std::make_shared<Menu>());
@@ -258,9 +300,9 @@ Element Mount::make(std::string type, std::vector<Element> children, std::string
     } else if (ONEUI_COMPONENT_IS(type, DataTable))
         node = b.native(std::make_shared<Table>()).grow();
     else if (ONEUI_COMPONENT_IS(type, Scroll)) {
-        if (nodes.size() != 1)
+        if (children.size() != 1)
             throw std::invalid_argument("Scroll needs one child");
-        node = b.scroll(nodes.front()).grow();
+        node = b.scroll(children.front()).grow();
     } else if (ONEUI_COMPONENT_IS(type, SidebarLayout) || ONEUI_COMPONENT_IS(type, MasterDetail)) {
         if (children.size() != 2)
             throw std::invalid_argument(type + " requires exactly two children");
@@ -277,16 +319,16 @@ Element Mount::make(std::string type, std::vector<Element> children, std::string
             throw std::invalid_argument("Reveal needs one child");
         node = b.native(std::make_shared<Reveal>(children.front().widget)).shrink(0);
     } else if (ONEUI_COMPONENT_IS(type, Content)) {
-        auto body = b.column(nodes);
+        auto body = b.column(childNodes());
         body.basis(880).max(880).grow();
         content = body.as<Stack>();
         node = b.row({body});
         node.as<Stack>()->setAlign(StackAlign::Start);
-    } else if (ONEUI_COMPONENT_IS(type, Toolbar) || ONEUI_COMPONENT_IS(type, ActionBar) || ONEUI_COMPONENT_IS(type, Row) || ONEUI_COMPONENT_IS(type, FormRow) ||
+    } else if (ONEUI_COMPONENT_IS(type, Toolbar) || ONEUI_COMPONENT_IS(type, ActionBar) || ONEUI_COMPONENT_IS(type, Row) ||
                ONEUI_COMPONENT_IS(type, FormGrid) || ONEUI_COMPONENT_IS(type, TitleBar) || ONEUI_COMPONENT_IS(type, SessionBar) ||
                ONEUI_COMPONENT_IS(type, PanelHeader) || ONEUI_COMPONENT_IS(type, PanelFooter) || ONEUI_COMPONENT_IS(type, StatusBar) ||
                ONEUI_COMPONENT_IS(type, WorkspaceBody))
-        node = b.flow(nodes);
+        node = b.flow(childNodes());
     else if (ONEUI_COMPONENT_IS(type, MountPoint)) {
         // An attachment boundary paints nothing; Panel defaults to a white
         // fill and a 1px light border.
@@ -296,7 +338,7 @@ Element Mount::make(std::string type, std::vector<Element> children, std::string
         node = b.native(slot);
     }
     else if (syntax::components().count(type))
-        node = b.column(nodes);
+        node = b.column(childNodes());
     else
         throw std::invalid_argument("Unknown component: " + type);
     Element e(node, type);
@@ -378,38 +420,7 @@ Element Mount::make(std::string type, std::vector<Element> children, std::string
             e.as<Stack>()->setFlex(child.widget, {1, 1, 320, 0});
         }
     }
-    if (ONEUI_COMPONENT_IS(type, FormRow)) {
-        if (children.size() != 1)
-            throw std::invalid_argument("FormRow needs one control");
-        const bool readOnly =
-            ONEUI_COMPONENT_IS(children.front().component, Text) || ONEUI_COMPONENT_IS(children.front().component, Status);
-        auto label = make("Text", {}, readOnly ? "field-label read-only-label" : "field-label"),
-             hint = make("Text", {}, "muted");
-        hint.widget->setVisible(false);
-        auto labels = make("Column", {label, hint}, "field-copy");
-        labels.basis(260).grow();
-        auto control = children.front();
-        e.fieldControl = control.widget;
-        if (ONEUI_COMPONENT_IS(control.component, Text)) {
-            control.classes += " field-value";
-            styles_->add(control);
-        }
-        auto error = make("ValidationMessage");
-        error.widget->setVisible(false);
-        e.error = error.as<Label>();
-        auto controlColumn = make("Column", {control, error}, "field-control");
-        controlColumn.basis(300).grow();
-        e.title = label.as<Label>();
-        e.hint = hint.as<Label>();
-        // Control width is supplied by the column's cross-axis stretch.
-        auto controlFlex = control.flex;
-        controlFlex.basis.reset();
-        controlFlex.grow = 0;
-        controlColumn.as<Stack>()->setFlex(control.widget, controlFlex);
-        e.as<Stack>()->reconcileChildren({labels.widget, controlColumn.widget});
-        e.as<Stack>()->setFlex(labels.widget, labels.flex);
-        e.as<Stack>()->setFlex(controlColumn.widget, controlColumn.flex);
-    } else if (ONEUI_COMPONENT_IS(type, Page) || ONEUI_COMPONENT_IS(type, Header) || ONEUI_COMPONENT_IS(type, Section) || ONEUI_COMPONENT_IS(type, EmptyState) ||
+    if (ONEUI_COMPONENT_IS(type, Page) || ONEUI_COMPONENT_IS(type, Header) || ONEUI_COMPONENT_IS(type, Section) || ONEUI_COMPONENT_IS(type, EmptyState) ||
                ONEUI_COMPONENT_IS(type, LoadingState)) {
         auto title =
             make("Text", {}, ONEUI_COMPONENT_IS(type, Page) || ONEUI_COMPONENT_IS(type, Header) ? "heading" : "section-title");
@@ -436,7 +447,7 @@ Element Mount::make(std::string type, std::vector<Element> children, std::string
             }
         }
     }
-    styles_->addFresh(e);
+    styles_->registerFresh(e, deferStyle);
     return e;
 }
 } // namespace oneui::ui

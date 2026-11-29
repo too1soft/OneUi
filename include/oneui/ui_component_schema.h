@@ -8,7 +8,7 @@ enum class ValueType { None, Text, Boolean, Integer, Number, Strings, Columns, R
     X(ReorderableGrid, "reorderable-grid", "column-count column-gap row-gap item-height reorder-enabled item-drag-enabled", None) \
     X(GridItem, "grid-item", "grid-key", None) \
     X(Overlay, "overlay-host", "overlay-width overlay-height inset-left inset-right inset-top inset-bottom horizontal-align vertical-align overlay-visible", None) \
-    X(TemplateTable, "scroll-view", "minimum-width header-height content-height content-width wheel-step scroll-offset horizontal-offset", None) \
+    X(TemplateTable, "scroll-view", "minimum-width header-height content-height content-width wheel-step scroll-offset horizontal-offset scroll-revision", None) \
     X(Dialog, "dialog", "title subtitle icon close-visible edge-to-edge-content close-centered header-height header-text-layout", None) \
     X(PaneGrid, "workspace-collection", "nodes groups active-group active-pane maximized revision ack-request ack-accepted navigation-serial navigation-edge navigation-mode drag-domain gap divider-hit motion-ms resize-idle-ms motion", None) \
     X(Pane, "workspace-item", "pane-key closing close-request min-width min-height", None) \
@@ -59,8 +59,8 @@ enum class ValueType { None, Text, Boolean, Integer, Number, Strings, Columns, R
     X(TimeSeriesChart, "chart", "series range-min range-max axis-labels sample-positions smooth area-fill dashed-grid axes-visible latest-point line-width fill-alpha grid-lines plot-insets grid-style fill-extent scroll-rate thresholds threshold-style latest-style secondary-style", None) \
     X(Icon, "icon", "symbol size", None) \
     X(NativeHost, "native-host", "host themed resize-policy", None) \
-    X(Column, "stack", "align justify wrap", None) \
-    X(Row, "stack", "align justify wrap", None) \
+    X(Column, "stack", "align justify wrap direction clip-content", None) \
+    X(Row, "stack", "align justify wrap direction clip-content", None) \
     X(Content, "stack", "max-width align", None) \
     X(FormRow, "stack", "label hint error", None) \
     X(FormGrid, "stack", "min-column-width", None) \
@@ -71,7 +71,7 @@ enum class ValueType { None, Text, Boolean, Integer, Number, Strings, Columns, R
     X(ValidationMessage, "label", "text", None) \
     X(TextArea, "input", "text placeholder line-height read-only", Text) \
     X(Checkbox, "checkbox", "text checked tooltip", Boolean) \
-    X(Input, "input", "text placeholder password password-mask read-only prefix-icon accessible-name placeholder-when-focused", Text) \
+    X(Input, "input", "text placeholder password password-mask read-only prefix-icon accessible-name placeholder-when-focused coalesce-edit-paint", Text) \
     X(SearchInput, "input", "text placeholder prefix-icon placeholder-when-focused", Text) \
     X(Switch, "switch", "text checked", Boolean) \
     X(Select, "select", "items selectedIndex indicator-icon", Integer) \
@@ -85,7 +85,7 @@ enum class ValueType { None, Text, Boolean, Integer, Number, Strings, Columns, R
     X(MountPoint, "panel", "", None) \
     X(StateView, "state-view", "title message action icon", None) \
     X(Menu, "menu", "items", None) \
-    X(VirtualTemplateList, "virtual-template-list", "estimated-height overscan follow-end scroll-offset", None) \
+    X(VirtualTemplateList, "virtual-template-list", "estimated-height overscan follow-end scroll-offset row-height-field inset-left inset-right inset-top inset-bottom", None) \
     X(TreeView, "tree-view", "items selectedKey tree-items selected-id row-height loading-text", Text) \
     X(Table, "table", "items columns multiple row-height header-height selection-column selection-column-width scroll-offset sort-column sort-descending column-dividers tooltip", None) \
     X(DataGrid, "data-grid", "grid-columns grid-rows row-count window-start frozen-columns row-height header-height row-numbers editable anchor-row anchor-column focus-row focus-column select-kind", None) \
@@ -138,6 +138,8 @@ constexpr ValueType propertyType(Kind kind,std::string_view key) {
     if(!supports(kind,key))return ValueType::None;
     if(kind==Kind::VirtualList && key=="multiple")return ValueType::Boolean;
     if(key=="placeholder-when-focused")return ValueType::Boolean;
+    if(key=="coalesce-edit-paint")return ValueType::Boolean;
+    if(key=="clip-content")return ValueType::Boolean;
     if(kind==Kind::Popup && contains("anchor-x anchor-y anchor-width anchor-height",key))return ValueType::Number;
     if(kind==Kind::ReorderableGrid) {
         if(key=="column-count")return ValueType::Integer;
@@ -155,6 +157,7 @@ constexpr ValueType propertyType(Kind kind,std::string_view key) {
     if(contains("decorations-revision text-revision tab-size row-count window-start frozen-columns anchor-row anchor-column focus-row focus-column select-kind selectedIndex revision ack-request close-request navigation-serial number max-lines",key))return ValueType::Integer;
     if(contains("decorations completion-items tree-items grid-columns grid-rows nodes groups drag-sources placements tokens spans",key))return ValueType::Rows;
     if(contains("font-size gap divider-hit motion-ms resize-idle-ms min-width min-height threshold dock-min-width dock-min-height float-min-width float-min-height minimum maximum step opacity",key))return ValueType::Number;
+    if(kind==Kind::TemplateTable && key=="scroll-revision")return ValueType::Integer;
     if(contains("content-height content-width wheel-step scroll-offset scrollbar-inset trailing-width trailing-gap row-height line-height minimum-width header-height horizontal-offset overlay-width overlay-height inset-left inset-right inset-top inset-bottom",key))return ValueType::Number;
     if(key=="overlay-visible")return ValueType::Boolean;
     if(kind==Kind::Tabs && key=="decorations")return ValueType::Rows;
