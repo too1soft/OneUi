@@ -191,7 +191,7 @@ Compose detail content from `DetailPage`, `Section`, `FormGrid`, `FormRow`, and 
 
 ### Tables and status
 
-`DataTable` uses a surface body, control-colored content background, hover and selection roles, and native scrolling. Status uses muted text by default and semantic tones when requested. The component schema has no standalone navigation or chip primitive; document application-specific navigation separately if introduced.
+`DataTable` uses a surface body, control-colored content background, hover and selection roles, and native scrolling. Status uses muted text by default and semantic tones when requested. `Sidebar` with `SidebarLayout` is the retained native navigation pattern; it becomes a wrapping top row below its 960px container breakpoint. `MasterDetail` switches from two panes to a state-selected single pane below 800px. There is no generic routing/history or chip primitive.
 
 The [sidecar](.impeccable/design.json) contains self-contained HTML illustrations of representative native primitives for documentation panels. They are token translations, not native rendering or input-behavior evidence. The [native review record](docs/typed-authoring-design-review.md) links the actual screenshots and states the validation limits.
 
@@ -209,3 +209,7 @@ The [sidecar](.impeccable/design.json) contains self-contained HTML illustration
 - **Don't** introduce a second widget tree or layout engine for typed authoring.
 - **Don't** replace shared default tokens with page-specific coordinates to reproduce a screenshot.
 - **Don't** treat documentation HTML previews as proof of native input, focus, DPI, or IME behavior.
+
+### Page recipes and surface presets
+
+Standard keeps the existing 6px control / 12px surface radii. Soft uses 8px / 14px and a restrained default Surface shadow. Explicit flat, outlined, raised and tinted Surface appearances share theme roles. Settings actions remain outside the scrolling body. Use the [native recipe captures and constraints](docs/52-layout-recipes-and-presets.md); the two authoring entries share widgets and state.

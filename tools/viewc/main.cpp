@@ -92,7 +92,7 @@ struct Compiler {
         if(!std::regex_match(a.value,std::regex("[0-9]+(\\.[0-9]+)?"))) fail(d,a.line,key+" expects a finite nonnegative number in logical pixels (no px suffix)");
         float value=0;
         try { value=std::stof(a.value); validateLayoutNumber(key,value); }
-        catch(const std::exception&) { fail(d,a.line,key+" expects a finite "+std::string(key=="max-width" || key=="min-column-width"?"positive":"nonnegative")+" number within float range"); }
+        catch(const std::exception&) { fail(d,a.line,key+" expects a finite "+std::string(key=="max-width" || key=="min-column-width" || key=="breakpoint" || key=="pane-width"?"positive":"nonnegative")+" number within float range"); }
         return value;
     }
     std::string list(const std::vector<std::string>& values) { std::string s="{"; for(auto& v:values) s+=v+","; return s+"}"; }
@@ -115,8 +115,10 @@ struct Compiler {
         bool custom=d.imports.count(n.tag)>0;
         if(!custom && components().count(n.tag)) {
             auto tag=components().at(n.tag);
-            if(tag!="stack" && tag!="scroll-view" && tag!="reveal" && !n.children.empty())fail(d,n.line,"Leaf components cannot contain child elements");
+            if(tag!="stack" && tag!="scroll-view" && tag!="reveal" && tag!="panes" && !n.children.empty())fail(d,n.line,"Leaf components cannot contain child elements");
             if((n.tag=="Scroll" || n.tag=="FormRow" || n.tag=="Reveal") && n.children.size()!=1)fail(d,n.line,n.tag+" requires exactly one child");
+            if((n.tag=="SidebarLayout" || n.tag=="MasterDetail") && n.children.size()!=2)fail(d,n.line,n.tag+" requires exactly two children");
+            if(n.tag=="SidebarLayout" && n.children.front().tag!="Sidebar")fail(d,n.line,"SidebarLayout requires Sidebar first");
             if(n.tag=="FormGrid")for(auto& child:n.children) {
                 if(child.tag!="FormRow")fail(d,child.line,"FormGrid accepts FormRow children only");
                 if(child.attrs.count("v-for"))fail(d,child.line,"FormGrid direct v-for children are unsupported in v1");
@@ -184,14 +186,15 @@ struct Compiler {
             if(!property(custom?"Column":n.tag,key)) fail(d,n.line,"Unknown property/event: "+entry.first+" on "+n.tag);
             if(key=="item-key") { if(value!="id" || bound) fail(d,n.line,"DataTable uses TableRow.id as its stable key"); continue; }
             if(bound) {
-                if(layoutNumber(key) || key=="align" || key=="class" || key=="variant") fail(d,entry.second.line,"This property is static in v1");
+                if(layoutNumber(key) || key=="align" || key=="class" ) fail(d,entry.second.line,"This property is static in v1");
                 const auto* spec=oneui::ui::schema::component(custom?"Column":n.tag);
                 const auto type=oneui::ui::schema::cppType(oneui::ui::schema::propertyType(spec->kind,key));
                 out<<"ui.bindTyped<"<<type<<">("<<id<<","<<quote(key)<<","<<expr(d,n.line,value,item)<<");\n";
             } else {
                 std::string v="oneui::ui::wide("+quote(value)+")";
-                if(key=="class" || key=="variant") v="std::string("+quote(value)+")";
-                else if(key=="visible" || key=="disabled" || key=="checked" || key=="open" || key=="reduced-motion") { if(value!="true" && value!="false") fail(d,n.line,"Expected true or false"); v=value; }
+                if(key=="class") v="std::string("+quote(value)+")";
+                else if(key=="variant") {if(value!="normal" && value!="primary" && value!="danger")fail(d,entry.second.line,"Button variant must be normal, primary or danger");}
+                else if(key=="visible" || key=="disabled" || key=="checked" || key=="open" || key=="reduced-motion" || key=="detail-open") { if(value!="true" && value!="false") fail(d,n.line,"Expected true or false"); v=value; }
                 else if(layoutNumber(key)) {
                     std::ostringstream number; number<<std::setprecision(std::numeric_limits<float>::max_digits10)<<layoutValue(d,key,entry.second);
                     v="float("+number.str()+")";
@@ -204,6 +207,8 @@ struct Compiler {
                     if(value!="fade" && value!="expand")fail(d,entry.second.line,"Reveal preset must be fade or expand");
                 } else if(key=="tone") {
                     if(value!="neutral" && value!="success" && value!="warning" && value!="error" && value!="pending") fail(d,entry.second.line,"Status tone must be neutral, success, warning, error or pending");
+                } else if(key=="appearance") {
+                    if(value!="flat" && value!="outlined" && value!="raised" && value!="tinted")fail(d,n.line,"Surface appearance must be flat, outlined, raised or tinted");
                 } else if(key=="items" || key=="columns") fail(d,n.line,"Use a bound ViewModel member for collection properties");
                 out<<"ui.set("<<id<<","<<quote(key)<<","<<v<<");\n";
             }

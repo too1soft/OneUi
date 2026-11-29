@@ -35,11 +35,12 @@ inline bool layoutNumber(const std::string& key) {
 // Shared by the template compiler and native adapter. Reject values that Yoga
 // would otherwise clamp or reinterpret, while preserving legacy Builder APIs.
 inline void validateLayoutNumber(const std::string& key, float value) {
-    if (!std::isfinite(value) || value < 0 || ((key == "max-width" || key=="min-column-width") && value == 0))
-        throw std::invalid_argument(key + ((key == "max-width" || key=="min-column-width") ? " must be a finite positive number" : " must be a finite nonnegative number"));
+    if (!std::isfinite(value) || value < 0 || ((key == "max-width" || key=="min-column-width" || key=="breakpoint" || key=="pane-width") && value == 0))
+        throw std::invalid_argument(key + ((key == "max-width" || key=="min-column-width" || key=="breakpoint" || key=="pane-width") ? " must be a finite positive number" : " must be a finite nonnegative number"));
 }
 inline std::string lowerValue(std::string value) { for(auto& ch:value)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));return value; }
 inline std::set<std::string> cssProperties(const std::string& tag) {
+    if (tag == "panes") return {"gap","padding","background-color","border-color","border-width","border-radius","box-shadow"};
     if (tag == "reveal") return {"transition-duration","transition-timing-function"};
     if (tag == "label") return {"color","font-size","font-weight"};
     if (tag == "stack") return {"background","box-shadow","background-color","border-color","border-width","border-radius","padding","gap"};

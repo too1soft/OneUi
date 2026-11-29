@@ -1,5 +1,6 @@
 #pragma once
 #include "oneui/controls/reveal.h"
+#include "oneui/layout/adaptive_panes.h"
 #include "oneui/ui.h"
 #include "oneui/ui_density.h"
 #include "oneui/ui_reactive.h"
@@ -80,7 +81,7 @@ class StyleRegistry {
 public:
     struct Source { std::string component, file; int line=0; };
 private:
-    struct Entry { std::weak_ptr<Widget> widget; std::string component, classes; std::weak_ptr<Stack> content; std::string tone, file; int line=0; bool invalid=false; };
+    struct Entry { std::weak_ptr<Widget> widget; std::string component, classes; std::weak_ptr<Stack> content; std::string tone, file; int line=0; bool invalid=false; std::string appearance,variant; };
     std::vector<Entry> entries_;
     StyleSheet sheet_;
     Density density_=Density::Comfortable;
@@ -88,6 +89,8 @@ private:
         auto w = entry.widget.lock(); if (!w) return;
         StyleNode n; n.tag = syntax::components().at(entry.component); n.classes.push_back("one-" + entry.component);
         std::istringstream tokens(entry.classes); for (std::string c; tokens >> c;) n.classes.push_back(c);
+        if(!entry.variant.empty())n.classes.push_back(entry.variant);
+        if(!entry.appearance.empty())n.classes.push_back("surface-"+entry.appearance);
         if(!entry.tone.empty()) n.classes.push_back("tone-"+entry.tone);
         if(entry.invalid) n.classes.push_back("invalid");
         if(entry.component=="Input" || entry.component=="SearchInput" || entry.component=="Select") {
@@ -113,15 +116,25 @@ private:
         else if (auto v = std::dynamic_pointer_cast<Select>(w)) v->setStyleOverride(selectStyleOverrideFromStyleSheet(sheet,n));
         else if (auto v = std::dynamic_pointer_cast<Table>(w)) v->setStyleOverride(tableStyleOverrideFromStyleSheet(sheet,n));
         else if (auto v = std::dynamic_pointer_cast<ScrollView>(w)) v->setStyleBox(box);
+        else if (auto v = std::dynamic_pointer_cast<AdaptivePanes>(w)) v->setStyleBox(box);
         else if (auto v = std::dynamic_pointer_cast<Reveal>(w)) v->setTransition({box.transitionDurationMs.value_or(220),box.transitionEasing.value_or(EasingCurve::EaseOutCubic)});
     }
 public:
+    void variant(const Element& e,const std::wstring& value) {
+        if(e.component!="Button" || (value!=L"normal" && value!=L"primary" && value!=L"danger"))throw std::invalid_argument("Button variant must be normal, primary or danger");
+        for(auto& entry:entries_)if(entry.widget.lock()==e.widget){entry.variant=std::string(value.begin(),value.end());apply(entry,sheet_);return;}
+    }
+    void appearance(const Element& e,const std::wstring& value) {
+        if(e.component!="Surface" || (value!=L"flat" && value!=L"outlined" && value!=L"raised" && value!=L"tinted"))throw std::invalid_argument("Surface appearance must be flat, outlined, raised or tinted");
+        for(auto& entry:entries_)if(entry.widget.lock()==e.widget){entry.appearance=std::string(value.begin(),value.end());apply(entry,sheet_);return;}
+    }
     void invalid(const std::shared_ptr<Widget>& widget,bool value) {
         for(auto& entry:entries_)if(entry.widget.lock()==widget) {
             if(entry.invalid!=value){entry.invalid=value;apply(entry,sheet_);}return;
         }
     }
     void locate(const Element& e,std::string file,int line) {
+        e.widget->setDiagnosticSource({e.component,file,line});
         for(auto& entry:entries_) if(entry.widget.lock()==e.widget) {entry.file=std::move(file);entry.line=line;return;}
     }
     std::map<const Widget*,Source> sources() const {
@@ -137,6 +150,7 @@ public:
         }
     }
     void add(const Element& e) {
+        if(e.widget->diagnosticSource().file.empty())e.widget->setDiagnosticSource({e.component,{},0});
         entries_.erase(std::remove_if(entries_.begin(),entries_.end(),[](auto& entry){return entry.widget.expired();}),entries_.end());
         for (auto& entry : entries_) if (entry.widget.lock() == e.widget) { entry.component=e.component;entry.classes = e.classes; apply(entry,sheet_); return; }
         entries_.push_back({e.widget,e.component,e.classes,e.content}); apply(entries_.back(),sheet_);
@@ -248,6 +262,11 @@ public:
         else if (type == "Button") node = b.button(L"",{});
         else if (type == "DataTable") node = b.native(std::make_shared<Table>()).grow();
         else if (type == "Scroll") { if (nodes.size()!=1) throw std::invalid_argument("Scroll needs one child"); node=b.scroll(nodes.front()).grow(); }
+        else if(type=="SidebarLayout" || type=="MasterDetail") {
+            if(children.size()!=2)throw std::invalid_argument(type+" requires exactly two children");
+            if(type=="SidebarLayout" && children.front().component!="Sidebar")throw std::invalid_argument("SidebarLayout requires Sidebar first");
+            node=b.native(std::make_shared<AdaptivePanes>(type=="SidebarLayout"?PanePattern::Sidebar:PanePattern::MasterDetail,children[0].widget,children[1].widget)).basis(0).grow();
+        }
         else if(type=="Reveal") {
             if(children.size()!=1)throw std::invalid_argument("Reveal needs one child");
             node=b.native(std::make_shared<Reveal>(children.front().widget)).shrink(0);
@@ -313,6 +332,8 @@ public:
             if(!e.content || (value!=L"start" && value!=L"center" && value!=L"end")) throw std::invalid_argument("Content align must be start, center or end");
             e.as<Stack>()->setJustify(value==L"center" ? StackJustify::Center : value==L"end" ? StackJustify::End : StackJustify::Start);
         }
+        else if(key=="variant") styles_->variant(e,value);
+        else if(key=="appearance") styles_->appearance(e,value);
         else if(key=="tone") {if(e.component!="Status")throw std::invalid_argument("tone requires Status");styles_->tone(e,value);}
         else if(key=="subtitle") {if(!e.hint)throw std::invalid_argument("Component has no subtitle");e.hint->setText(value);e.hint->setVisible(!value.empty());}
         else if(key=="error") {
@@ -344,17 +365,20 @@ public:
     }
     void set(Element& e,const std::string& key,const wchar_t* value) { set(e,key,std::wstring(value)); }
     void set(Element& e,const std::string& key,const std::string& value) {
-        if(key=="class" || key=="variant") { e.classes += " " + value; styles_->add(e); }
+        if(key=="class") { e.classes += " " + value; styles_->add(e); }
         else set(e,key,wide(value));
     }
     void set(Element& e,const std::string& key,bool value) {
         if(key=="visible") e.widget->setVisible(value); else if(key=="disabled") e.widget->setDisabled(value);
+        else if(key=="detail-open") e.as<AdaptivePanes>()->setDetailOpen(value);
         else if(key=="open") e.as<Reveal>()->setOpen(value);
         else if(key=="reduced-motion") e.as<Reveal>()->setReducedMotion(value);
         else if(key=="checked") e.as<Switch>()->setChecked(value); else throw std::invalid_argument("Invalid bool property");
     }
     void set(Element& e,const std::string& key,float value) {
         syntax::validateLayoutNumber(key,value);
+        if(key=="breakpoint") {e.as<AdaptivePanes>()->setBreakpoint(value);return;}
+        if(key=="pane-width") {e.as<AdaptivePanes>()->setPaneWidth(value);return;}
         if(key=="min-column-width") {
             if(e.component!="FormGrid")throw std::invalid_argument("min-column-width requires FormGrid");
             for(auto& child:e.as<Stack>()->children())e.as<Stack>()->setFlex(child,{1,1,value,0});

@@ -1063,14 +1063,24 @@ void paintStyleBox(Canvas& canvas, Rect rect, const StyleBox& box) {
         if (!shadow.inset) {
             StyleShadow paintedShadow = shadow;
             paintedShadow.color = applyOpacity(paintedShadow.color, box.opacity);
-            canvas.drawBoxShadow(
-                Rect{
-                    rect.x + paintedShadow.offset.x,
-                    rect.y + paintedShadow.offset.y,
-                    rect.width,
-                    rect.height},
-                BoxShadow{paintedShadow.color, Point{0.0f, 0.0f}, paintedShadow.blurRadius, paintedShadow.spreadRadius},
-                radius);
+            const auto drawShadow = [&] {
+                canvas.drawBoxShadow(
+                    Rect{rect.x + paintedShadow.offset.x, rect.y + paintedShadow.offset.y, rect.width, rect.height},
+                    BoxShadow{paintedShadow.color, Point{0.0f, 0.0f}, paintedShadow.blurRadius, paintedShadow.spreadRadius}, radius);
+            };
+            // Do not blend pixels that the following opaque fill overwrites.
+            // Keep a conservative rounded-corner/antialias fringe; transparent
+            // surfaces still receive the complete shadow, including its center.
+            const bool opaque = box.background.color && applyOpacity(*box.background.color, box.opacity).a == 255;
+            const float inset = std::max(1.0f, radius + 1.0f);
+            if (opaque && rect.width > inset * 2 && rect.height > inset * 2) {
+                canvas.save();
+                canvas.clipOutRect(rect.inset(Insets{inset}));
+                drawShadow();
+                canvas.restore();
+            } else {
+                drawShadow();
+            }
         }
     }
 

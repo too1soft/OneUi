@@ -5,6 +5,10 @@
 namespace oneui::ui::schema {
 enum class ValueType { None, Text, Boolean, Integer, Number, Strings, Columns, Rows };
 #define ONEUI_AUTHORING_COMPONENTS(X) \
+    X(Surface, "stack", "appearance", None) \
+    X(Sidebar, "stack", "", None) \
+    X(SidebarLayout, "panes", "breakpoint pane-width", None) \
+    X(MasterDetail, "panes", "breakpoint pane-width detail-open", None) \
     X(Page, "stack", "title", None) \
     X(Header, "stack", "title", None) \
     X(Toolbar, "stack", "", None) \
@@ -69,11 +73,11 @@ constexpr bool supports(Kind kind,std::string_view key) {
     return contains("class grow basis min max shrink visible disabled name description",key) || contains(component(kind).properties,key);
 }
 constexpr bool layoutNumber(std::string_view key) {
-    return contains("grow shrink basis min max max-width min-column-width",key);
+    return contains("grow shrink basis min max max-width min-column-width breakpoint pane-width",key);
 }
 constexpr ValueType propertyType(Kind kind,std::string_view key) {
     if(!supports(kind,key))return ValueType::None;
-    if(contains("disabled visible checked open reduced-motion",key))return ValueType::Boolean;
+    if(contains("disabled visible checked open reduced-motion detail-open",key))return ValueType::Boolean;
     if(key=="selectedIndex")return ValueType::Integer;
     if(key=="items")return kind==Kind::Select?ValueType::Strings:ValueType::Rows;
     if(key=="columns")return ValueType::Columns;

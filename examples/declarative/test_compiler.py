@@ -3,6 +3,13 @@ compiler = sys.argv[1]
 with tempfile.TemporaryDirectory() as directory:
     root = pathlib.Path(directory)
     cases = [
+        ('<SidebarLayout><Sidebar/><Column/></SidebarLayout>', True, ''),
+        ('<MasterDetail detail-open="true"><Column/><Column/></MasterDetail>', True, ''),
+        ('<SidebarLayout><Column/><Column/></SidebarLayout>', False, 'Sidebar'),
+        ('<MasterDetail><Column/></MasterDetail>', False, 'two children'),
+        ('<MasterDetail breakpoint="0"><Column/><Column/></MasterDetail>', False, 'positive'),
+        ('<Surface appearance="glossy"/>', False, 'appearance'),
+        ('<Button variant="glossy"/>', False, 'variant'),
         ('<Text>hello</Text>', True, ''),
         ('<Reveal :open="flag" preset="expand" reduced-motion="false"><Input v-model="name"/></Reveal>', True, ''),
         ('<Reveal/>', False, 'exactly one child'),
@@ -84,6 +91,9 @@ with tempfile.TemporaryDirectory() as directory:
             assert (result.returncode==0)==valid, result.stdout.decode(errors='replace')
             if not valid: assert b'Typed.one(2)' in result.stdout, result.stdout.decode(errors='replace')
         compose_cases = [
+            ('ui.sidebarLayout(ui.sidebar({ui.text(L"Navigation")}),ui.masterDetail(ui.listPage({}),ui.detailPage({})).detailOpen(flag).breakpoint(800).paneWidth(380));ui.surface({}).appearance(L"raised");',True,''),
+            ('ui.sidebarLayout(ui.column({}),ui.column({}));',False,''),
+            ('ui.text(L"Caption").appearance(L"raised");',False,'Compose property is not supported'),
             ('ui.reveal(ui.input(name)).open(flag).preset(L"fade").reducedMotion(false);',True,''),
             ('ui.reveal(ui.text(L"Hint")).open(name);',False,'Compose property and State/Computed value types do not match'),
             ('ui.settingsPage({ui.formGrid({ui.field(L"Name",ui.input(name)).hint(L"Help").error(error)}),ui.actions({ui.button(L"Save",save).primary()})});',True,''),

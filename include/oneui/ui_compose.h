@@ -52,6 +52,9 @@ public:
             compose_detail::assign<schema::propertyType(Kind,key)>(*mount_,element_,key,std::forward<V>(value)); \
         return *this; \
     }
+    ONEUI_COMPOSE_PROPERTY(variant,"variant")
+    ONEUI_COMPOSE_PROPERTY(appearance,"appearance")
+    ONEUI_COMPOSE_PROPERTY(detailOpen,"detail-open")
     ONEUI_COMPOSE_PROPERTY(open,"open")
     ONEUI_COMPOSE_PROPERTY(preset,"preset")
     ONEUI_COMPOSE_PROPERTY(reducedMotion,"reduced-motion")
@@ -93,6 +96,12 @@ public:
     Part& grow(float value=1) {mount_->set(element_,"grow",value);return *this;}
     Part& basis(float value) {mount_->set(element_,"basis",value);return *this;}
     Part& shrink(float value) {mount_->set(element_,"shrink",value);return *this;}
+    Part& breakpoint(float value) {
+        static_assert(Kind==schema::Kind::SidebarLayout || Kind==schema::Kind::MasterDetail,"breakpoint requires a pane layout");mount_->set(element_,"breakpoint",value);return *this;
+    }
+    Part& paneWidth(float value) {
+        static_assert(Kind==schema::Kind::SidebarLayout || Kind==schema::Kind::MasterDetail,"paneWidth requires a pane layout");mount_->set(element_,"pane-width",value);return *this;
+    }
     Part& minColumnWidth(float value) {
         static_assert(Kind==schema::Kind::FormGrid,"Compose minColumnWidth requires FormGrid");mount_->set(element_,"min-column-width",value);return *this;
     }
@@ -107,6 +116,8 @@ public:
     explicit Compose(Mount& mount):mount_(mount) {}
 #define ONEUI_COMPOSE_CONTAINER(method,kind) \
     auto method(std::vector<Element> children={}) {return make<schema::Kind::kind>(std::move(children));}
+    ONEUI_COMPOSE_CONTAINER(surface,Surface)
+    ONEUI_COMPOSE_CONTAINER(sidebar,Sidebar)
     ONEUI_COMPOSE_CONTAINER(page,Page)
     ONEUI_COMPOSE_CONTAINER(header,Header)
     ONEUI_COMPOSE_CONTAINER(toolbar,Toolbar)
@@ -121,6 +132,8 @@ public:
     ONEUI_COMPOSE_CONTAINER(emptyState,EmptyState)
     ONEUI_COMPOSE_CONTAINER(loadingState,LoadingState)
 #undef ONEUI_COMPOSE_CONTAINER
+    auto sidebarLayout(Part<schema::Kind::Sidebar> navigation,Element content) {return make<schema::Kind::SidebarLayout>({navigation,content});}
+    auto masterDetail(Element list,Element detail) {return make<schema::Kind::MasterDetail>({list,detail});}
     auto reveal(Element child) {return make<schema::Kind::Reveal>({std::move(child)});}
     auto scroll(Element child) {return make<schema::Kind::Scroll>({std::move(child)});}
     auto field(const std::wstring& label,Element control) {return make<schema::Kind::FormRow>({std::move(control)}).label(label);}

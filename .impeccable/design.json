@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-09-28T06:31:18.579151+00:00",
+  "generatedAt": "2026-09-28T07:16:14.326366+00:00",
   "title": "Design System: OneUI",
   "extensions": {
     "colorMeta": {
@@ -115,6 +115,21 @@
         "name": "motion-press-active",
         "value": "inset 0px 2px 5px #00000038",
         "purpose": "Pressed feedback, removed when disabled."
+      },
+      {
+        "name": "soft-surface",
+        "value": "0px 3px 10px #0000001c",
+        "purpose": "Surface default only when VisualPreset::Soft is selected."
+      },
+      {
+        "name": "raised-light",
+        "value": "0px 5px 14px #00000026",
+        "purpose": "Explicit Surface appearance=raised, light theme."
+      },
+      {
+        "name": "raised-dark",
+        "value": "0px 5px 14px #00000070",
+        "purpose": "Explicit Surface appearance=raised, dark theme."
       }
     ],
     "motion": [
@@ -139,7 +154,18 @@
         "purpose": "Optional button inner-shadow press feedback."
       }
     ],
-    "breakpoints": []
+    "breakpoints": [
+      {
+        "name": "sidebar-container",
+        "value": "960px",
+        "purpose": "Navigation changes from a fixed-width side column to a wrapping top row."
+      },
+      {
+        "name": "master-detail-container",
+        "value": "800px",
+        "purpose": "Retained master/detail panes show one state-selected pane below this width."
+      }
+    ]
   },
   "components": [
     {
@@ -215,6 +241,11 @@
         "name": "Flat defaults, purposeful motion",
         "body": "Preserve flat default surfaces. Opt-in shadows indicate interaction; Reveal completes a content transition and stops. Respect reduced motion.",
         "section": "elevation"
+      },
+      {
+        "name": "Retained page recipes",
+        "body": "SidebarLayout and MasterDetail adapt to their own container width. SettingsPage keeps ActionBar outside the scrolling body. Standard preserves existing defaults; Soft and explicit Surface appearances share the same palette and widgets.",
+        "section": "layout"
       }
     ],
     "dos": [
