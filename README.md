@@ -81,7 +81,7 @@ MinGW 匹配文字依赖构建及 SDK 审计尚未完成。详见
 | 平台 | 状态 | 说明 |
 | --- | --- | --- |
 | Windows / Win32 | 当前产品主线 | 本轮 MSVC 与 Unicode 一致性回归通过；MinGW 匹配文字依赖、SDK 审计及原生交互验收仍待完成 |
-| Windows 7 API 级别 | 源码兼容目标 | CMake 定义 `_WIN32_WINNT=0x0601`；最终系统兼容性仍取决于所选 MSVC/Skia 构建产物 |
+| Windows 7 SP1 | 独立兼容构建，验收中 | x86 已在原版 SP1 虚拟机运行；x64 已编译，Win7 x64 原生验收待完成；不覆盖默认现代构建，见[兼容说明](docs/24-windows7-compatibility.md) |
 | Linux X11 / Wayland | 已实现，WSLg 已构建运行 | Ubuntu 原生桌面、麒麟/UOS、ARM64 仍待验收；运行时能力有差异 |
 | macOS Cocoa | 源码已接入，未构建 | 待 Intel / Apple Silicon Mac，不提前宣称可用 |
 

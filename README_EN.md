@@ -87,7 +87,7 @@ The current workspace adds or substantially extends:
 | Platform | Status | Notes |
 | --- | --- | --- |
 | Windows / Win32 | Current product baseline | Earlier MSVC/MinGW baseline passed; the full-text upgrade has conformance and MinGW dependency blockers |
-| Windows 7 API level | Source compatibility target | CMake defines `_WIN32_WINNT=0x0601`; final OS support still depends on the selected MSVC/Skia artifacts |
+| Windows 7 SP1 | Separate compatibility build; acceptance in progress | x86 tested on an original SP1 guest; x64 compiled, native Win7 x64 acceptance pending. The modern default is unchanged. See the [compatibility guide](docs/24-windows7-compatibility.md). |
 | Linux X11 / Wayland | Implemented; built under WSLg | Native Ubuntu, Kylin/UOS and ARM64 acceptance pending; runtime capabilities vary |
 | macOS Cocoa | Source integrated; not built | Intel / Apple Silicon Mac builds and native acceptance pending |
 
