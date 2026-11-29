@@ -147,7 +147,7 @@ class Verification:
         (licenses / 'skia').mkdir(exist_ok=True)
         shutil.copy2(skia / 'LICENSE', licenses / 'skia/LICENSE')
         shutil.copy2(self.root / 'ui/licenses/Yoga-LICENSE.txt', licenses / 'Yoga-LICENSE.txt')
-        packages = self.root / 'sdk-packages'
+        packages = self.root / 'sdk-packages' / self.payload['version']
         artifact_file = packages / 'artifacts-macos-native-arm64.json'
         if not artifact_file.exists():
             self.run('Package static and shared Mac SDK archives', 'python3', '-B',
@@ -155,7 +155,7 @@ class Verification:
                 '--build', self.root / 'ui', '--output', packages, '--licenses', licenses,
                 '--platform', 'macos', '--architecture', 'arm64', '--profile', 'native',
                 '--toolchain', 'AppleClang-17-libc++', '--minimum-os', 'macOS 13.0',
-                '--version', '0.1.0-preview.4', '--source-commit', self.payload['commit'])
+                '--version', self.payload['version'], '--source-commit', self.payload['commit'])
         self.report['sdkArtifacts'] = json.loads(artifact_file.read_text())
         for artifact in self.report['sdkArtifacts']:
             package = packages / artifact['file']
@@ -164,11 +164,11 @@ class Verification:
         self.run('Packaged C and C++ consumers static and shared', 'python3', '-B',
             self.source / 'scripts/test-versioned-sdk.py', '--packages', packages,
             '--work', self.root / 'sdk-consumer-current', '--target', 'macos-native-arm64',
-            '--version', '0.1.0-preview.4', '--report', self.root / 'sdk-consumers.json')
+            '--version', self.payload['version'], '--report', self.root / 'sdk-consumers.json')
         self.run('Packaged safe Rust consumers static and shared', 'python3', '-B',
             self.source / 'scripts/test-versioned-rust-sdk.py', '--packages', packages,
             '--work', self.root / 'rust-sdk-consumer-current', '--cargo-target', self.root / 'rust-sdk',
-            '--target', 'macos-native-arm64', '--version', '0.1.0-preview.4',
+            '--target', 'macos-native-arm64', '--version', self.payload['version'],
             '--report', self.root / 'rust-sdk-consumers.json', timeout=900)
         self.report['sdkConsumers'] = json.loads((self.root / 'sdk-consumers.json').read_text())
         self.report['rustConsumers'] = json.loads((self.root / 'rust-sdk-consumers.json').read_text())
@@ -234,7 +234,8 @@ class Verification:
             else:
                 self.prepare()
                 self.native()
-                self.packaged()
+                if not self.payload.get('nativeOnly'):
+                    self.packaged()
                 self.report['sourceStatus'] = subprocess.check_output(
                     ['git', '-C', str(self.source), 'status', '--porcelain'], text=True).strip()
                 self.report['passed'] = True

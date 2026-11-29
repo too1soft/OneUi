@@ -14,6 +14,8 @@ def main():
     parser.add_argument('--ssh-host', default='oneui-mac')
     parser.add_argument('--source-commit', default='HEAD')
     parser.add_argument('--jobs', type=int, default=4)
+    parser.add_argument('--version', default='0.1.0-preview.5', help='Version for newly packaged core SDK archives')
+    parser.add_argument('--native-only', action='store_true', help='Run native regressions before freezing release archives')
     parser.add_argument('--cli', type=Path, help='A cross-compiled Darwin arm64 CLI to execute on the Mac')
     parser.add_argument('--cleanup-only', action='store_true', help='Clean owned caches after a successful matching report')
     args = parser.parse_args()
@@ -27,6 +29,7 @@ def main():
     command = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                '-o', 'ConnectTimeout=10', args.ssh_host, '/usr/bin/python3 -c ' + shlex.quote(program)]
     payload = dict(commit=commit, jobs=args.jobs, cleanupOnly=args.cleanup_only,
+                   version=args.version, nativeOnly=args.native_only,
                    componentValidator=(root / 'scripts/test-component-sdk.py').read_text(encoding='utf-8'),
                    catalogValidator=(root / 'scripts/test-plugin-catalog.py').read_text(encoding='utf-8'))
     if args.cli:

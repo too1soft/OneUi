@@ -4,6 +4,7 @@ import json
 import platform
 import re
 import shlex
+import subprocess
 import zipfile
 from pathlib import Path
 from sdk_distribution import (bytes_hash, cmake_files, collect_bindings, digest,
@@ -91,6 +92,12 @@ def main():
         commit, dirty = args.source_commit, True
         if not re.fullmatch("[0-9a-f]{40}", commit):
             raise ValueError("Provide the actual source synchronization commit; file hashes also recorded")
+        revision = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], capture_output=True, text=True)
+        if revision.returncode == 0:
+            if revision.stdout.strip() != commit:
+                raise ValueError('Native source checkout differs from the requested revision')
+            status = subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain'], text=True)
+            dirty = bool(status.strip())
     for p in headers.rglob("*"):
         if p.is_file() and digest(p) != digest(source / "include" / p.relative_to(headers)):
             raise ValueError("Public header differs from the selected binary input")
