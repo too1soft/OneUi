@@ -169,10 +169,7 @@ CursorKind TerminalView::cursor(Point point) const {
     if (hyperlinkAt(point) != 0) {
         return CursorKind::Pointer;
     }
-    // Keep the system pointer distinct from the terminal's text caret on a
-    // canvas background. Selection remains a mouse interaction, independently
-    // of pointer shape; the system arrow preserves user size/color settings.
-    return CursorKind::Default;
+    return CursorKind::Text;
 }
 
 AccessibilityInfo TerminalView::accessibilityInfo() const {
