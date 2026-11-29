@@ -1,14 +1,14 @@
 # 预编译 SDK 平台矩阵
 
-按操作系统、架构、链接方式和 ABI 选择 SDK。最新公开核心 SDK 为 `0.1.0-preview.5`（ABI 47，Windows modern x86_64 与 macOS arm64）；其他目标提供下表所列的历史版本。全部包通过预览渠道分发。
+按操作系统、架构、链接方式和 ABI 选择 SDK。最新公开核心 SDK 为 `0.1.0-preview.6`（ABI 47，Windows modern x86_64 与 macOS arm64）；其他目标提供下表所列的历史版本。全部包通过预览渠道分发。
 
 | 目标 | 产物 | 系统与工具链 | 公开下载版本 |
 |---|---|---|---|
 | Windows modern x86 | DLL / LIB | MSVC 19.50，静态 CRT；Windows 10/11 | preview.1 / ABI 43 |
-| Windows modern x86_64 | DLL / LIB | MSVC 19.50，静态 CRT；Windows 10/11 | preview.5 / ABI 47 |
+| Windows modern x86_64 | DLL / LIB | MSVC 19.50，静态 CRT；Windows 10/11 | preview.6 / ABI 47 |
 | Windows legacy x86 | DLL / LIB | MSVC 19.44，静态 CRT；Win7 SP1 起 | preview.1 / ABI 43 |
 | Windows legacy x86_64 | DLL / LIB | MSVC 19.44，静态 CRT；Win7 SP1 起 | preview.1 / ABI 43 |
-| macOS arm64 | dylib / a | 部署目标 macOS 13；Apple Clang 17 / libc++ | preview.5 / ABI 47 |
+| macOS arm64 | dylib / a | 部署目标 macOS 13；Apple Clang 17 / libc++ | preview.6 / ABI 47 |
 | Linux x86_64 | so / a | Ubuntu 24.04；Clang 18 / libstdc++；glibc 至少 2.38 | preview.1 / ABI 43 |
 
 Linux 包适用于所列 Ubuntu/glibc 环境。macOS Intel、Linux ARM64 尚无上述核心 SDK 预编译下载项。各版本头文件、Rust 绑定和运行库必须成套使用。

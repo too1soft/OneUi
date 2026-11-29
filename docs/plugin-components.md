@@ -4,7 +4,7 @@
 
 ## 接入组件
 
-`oneui.status 0.1.1` 使用 OneUI ABI 47 SDK（preview.5）；历史 `0.1.0` 使用 ABI 46（preview.4）。组件包必须匹配核心 ABI、编译器、架构、链接方式与运行库。安装包后，在页面编译之前声明组件：
+`oneui.status 0.1.1` 使用 OneUI ABI 47 SDK（preview.5 / preview.6）；历史 `0.1.0` 使用 ABI 46（preview.4）。组件包必须匹配核心 ABI、编译器、架构、链接方式与运行库。安装包后，在页面编译之前声明组件：
 
 ```cmake
 find_package(OneUI CONFIG REQUIRED)

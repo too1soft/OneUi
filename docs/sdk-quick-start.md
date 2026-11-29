@@ -51,7 +51,7 @@ OneUI::oneui 由所下载的包决定是动态还是静态。静态包使用已�
 
 ```sh
 oneui-site sdk fetch --url https://oneui.too1.net \
-  --version 0.1.0-preview.5 \
+  --version 0.1.0-preview.6 \
   --target windows-modern-x86_64 --linkage shared
 ```
 

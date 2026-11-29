@@ -14,7 +14,7 @@ def main():
     parser.add_argument('--ssh-host', default='oneui-mac')
     parser.add_argument('--source-commit', default='HEAD')
     parser.add_argument('--jobs', type=int, default=4)
-    parser.add_argument('--version', default='0.1.0-preview.5', help='Version for newly packaged core SDK archives')
+    parser.add_argument('--version', default='0.1.0-preview.6', help='Version for newly packaged core SDK archives')
     parser.add_argument('--native-only', action='store_true', help='Run native regressions before freezing release archives')
     parser.add_argument('--cli', type=Path, help='A cross-compiled Darwin arm64 CLI to execute on the Mac')
     parser.add_argument('--cleanup-only', action='store_true', help='Clean owned caches after a successful matching report')

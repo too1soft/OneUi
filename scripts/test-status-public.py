@@ -13,7 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cli', type=Path, required=True)
     parser.add_argument('--work', type=Path, required=True)
-    parser.add_argument('--sdk-version', default='0.1.0-preview.5')
+    parser.add_argument('--sdk-version', default='0.1.0-preview.6')
     parser.add_argument('--plugin-version', default='0.1.1')
     args = parser.parse_args()
     root, work, cli = Path(__file__).resolve().parents[1], args.work.resolve(), args.cli.resolve()

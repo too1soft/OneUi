@@ -118,7 +118,7 @@ model Settings {
 
 ### 2. 用你熟悉的语言实现 ViewModel
 
-> **SDK 版本**：`0.1.0-preview.5` 提供 Windows modern x86_64 与 macOS arm64 的动态/静态包，包含 `oneui-viewc`、`.oneschema` 契约、视图 C ABI 和匹配 Rust 绑定。核心 ABI 为 47，头文件、绑定与运行库请成套升级；其他目标见[平台矩阵](docs/sdk-platforms.md)。
+> **SDK 版本**：`0.1.0-preview.6` 提供 Windows modern x86_64 与 macOS arm64 的动态/静态包，包含 `oneui-viewc`、`.oneschema` 契约、视图 C ABI 和匹配 Rust 绑定。核心 ABI 为 47，头文件、绑定与运行库请成套升级；其他目标见[平台矩阵](docs/sdk-platforms.md)。
 
 - **Rust**：`viewc --emit rust` 生成类型安全的 trait，你只需实现它。完整示例见 [examples/language_neutral_views](examples/language_neutral_views)：纯 Rust ViewModel，不需要任何 C++ 胶水代码。
 - **C++**：使用 `State`、`Computed`、`VmCommand`，同一份模板同样适用。见 [examples/declarative](examples/declarative)。
@@ -228,9 +228,9 @@ $sdk = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots'
 
 | 平台 | 状态 |
 |---|---|
-| Windows 10+ x64 | preview.5 / ABI 47，动态与静态 SDK |
+| Windows 10+ x64 | preview.6 / ABI 47，动态与静态 SDK |
 | Linux x64（X11 / Wayland） | preview.1 / ABI 43，Ubuntu 24.04 |
-| macOS 13+ arm64 | preview.5 / ABI 47，动态与静态 SDK |
+| macOS 13+ arm64 | preview.6 / ABI 47，动态与静态 SDK |
 
 OneUI 目前是 **0.1 开发版**：声明式开发、多语言视图协议、工作区组件均已交付并有回归测试，API 仍在演进，暂不承诺稳定性。真实系统下 125% / 150% DPI、跨屏、中文输入法候选窗口等场景仍在验收中。详见[平台支持矩阵](docs/37-native-desktop-backends.md)。
 
