@@ -3,7 +3,7 @@
 #include "include/core/SkFontArguments.h"
 #include "include/core/SkFontMgr.h"
 #include "include/core/SkTypeface.h"
-#include "embedded_font_provider.h"
+#include "embedded_font_registry.h"
 #include "font_catalog.h"
 #include <algorithm>
 #include <array>

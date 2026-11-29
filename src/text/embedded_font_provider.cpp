@@ -1,4 +1,4 @@
-#include "embedded_font_provider.h"
+#include "embedded_font_registry.h"
 #include "include/core/SkFontArguments.h"
 #include "include/core/SkTypeface.h"
 #include "include/private/base/SkTArray.h"
