@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 from sdk_distribution import (bytes_hash, cmake_files, collect_bindings, digest,
                               examples_cmake, inventory)
+from sdk_provenance import source_identity
 
 
 def posix_closure(build, target_platform):
@@ -104,7 +105,8 @@ def main():
     common = {"include/" + p.relative_to(headers).as_posix(): p
               for p in headers.rglob("*") if p.is_file()}
     common.update(collect_bindings(source))
-    for name in ('OneUIComponents.cmake','OneUIPluginRuntimes.cmake','OneUIView.cmake'):
+    for name in ('OneUIComponents.cmake','OneUIPluginRuntimes.cmake','OneUIView.cmake',
+                 'OneUIDemand.cmake','OneUIStatic.cmake'):
         common['cmake/' + name] = source / 'cmake' / name
     for doc in ('plugin-packages.md','plugin-services.md','plugin-components.md','plugin-platforms.md'):
         common['docs/' + doc] = source / 'docs' / doc
@@ -152,6 +154,7 @@ def main():
             manifest["upstreamManifestSha256"] = digest(args.input / "sdk-manifest.json")
             manifest["sourceTreeSha256"] = frozen["sourceTreeSha256"]
         else:
+            manifest["sourceTreeSha256"] = source_identity(source)[1]
             manifest["publicHeadersSha256"] = bytes_hash(json.dumps(inventory(
                 {k: v for k, v in entries.items() if k.startswith("include/")}), sort_keys=True).encode())
         encoded = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()

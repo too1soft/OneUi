@@ -84,7 +84,8 @@ def main():
     else:
         shutil.copytree(root / 'include', sdk / 'include')
         (sdk / 'cmake').mkdir()
-        for name in ('OneUIConfig.cmake', 'OneUITargets.cmake', 'OneUIComponents.cmake', 'OneUIPluginRuntimes.cmake', 'OneUIView.cmake'):
+        for name in ('OneUIConfig.cmake', 'OneUITargets.cmake', 'OneUIComponents.cmake',
+                     'OneUIPluginRuntimes.cmake', 'OneUIView.cmake', 'OneUIDemand.cmake', 'OneUIStatic.cmake'):
             shutil.copy2(root / 'cmake' / name, sdk / 'cmake' / name)
         (sdk / 'lib').mkdir()
         (sdk / 'bin').mkdir()

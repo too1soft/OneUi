@@ -118,7 +118,7 @@ model Settings {
 
 ### 2. Implement the ViewModel in your language
 
-> **Version note:** `.oneschema` contracts, the `oneui-viewc` compiler, the view C ABI (`oneui_view_*`) and the Rust `oneui::view` module are currently available **from source builds only**. The published `0.1.0-preview.1` prebuilt SDK does not include them yet; they ship with the next prebuilt release. To use this path today, build from source as described below.
+> **SDK version:** `0.1.0-preview.5` includes shared/static SDKs for Windows modern x86_64 and macOS arm64, with `oneui-viewc`, `.oneschema` contracts, the view C ABI and matching Rust bindings. Core ABI 47 requires updating headers, bindings and libraries together. See the [platform matrix](docs/sdk-platforms.md) for other targets.
 
 - **Rust**: `viewc --emit rust` generates a typed trait for you to implement. See [examples/language_neutral_views](examples/language_neutral_views) — a pure-Rust ViewModel with no C++ glue.
 - **C++**: use `State`, `Computed` and `VmCommand` with the same template. See [examples/declarative](examples/declarative).
@@ -158,6 +158,16 @@ int main() {
 | Styling | CSS variables, scoped styles, container queries, `ThemeScope`, shadows, multi-stop gradients, motion |
 
 Full properties and examples: [component docs](https://oneui.too1.net/docs/14-component-reference).
+
+## Plugins and native extensions
+
+Package platform services and custom controls independently. The [plugin catalog](https://oneui.too1.net/plugins) supports dependency resolution, version locks, offline restore and updates.
+
+- `oneui.native-sdk 0.1.1` and `oneui.uuid 0.1.1` use Plugin ABI 1, run without the UI SDK or Skia, and provide Windows x64 and macOS arm64 packages.
+- `oneui.status 0.1.1` targets core ABI 47; historical 0.1.0 targets ABI 46.
+- Develop packages from a local directory or a pinned Git commit, using service C function tables or `.onecomponents` contracts.
+
+See [package installation](docs/plugin-packages.md), the [UUID example](docs/plugin-uuid.md), [component authoring](docs/plugin-components.md), and the maintainer [build and release entry point](docs/internal/build-release.md).
 
 ## Performance
 

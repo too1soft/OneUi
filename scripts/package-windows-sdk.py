@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from sdk_provenance import source_identity
 
 
 def digest(path):
@@ -25,19 +26,6 @@ def inventory(root):
             result.append(dict(path=path.relative_to(root).as_posix(),
                                size=path.stat().st_size, sha256=digest(path)))
     return result
-
-
-def source_identity(source):
-    entries = []
-    for folder in ("include", "src", "cmake"):
-        for item in inventory(source / folder):
-            entries.append(dict(item, path=folder + "/" + item["path"]))
-    for name in ("CMakeLists.txt", "scripts/embed-compressed-binary.py", "scripts/prepare-icu-data.py"):
-        path = source / name
-        entries.append(dict(path=name, size=path.stat().st_size, sha256=digest(path)))
-    entries.sort(key=lambda item: item["path"])
-    encoded = json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
-    return entries, hashlib.sha256(encoded).hexdigest()
 
 
 def main():

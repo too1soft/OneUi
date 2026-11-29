@@ -47,11 +47,11 @@ OneUI::oneui 由所下载的包决定是动态还是静态。静态包使用已�
 
 ## 使用共享缓存与项目锁
 
-交付的 Go 程序同时提供 SDK 下载命令。将它改名为 `oneui-site`（Windows 为 `oneui-site.exe`）并加入 PATH。正式域名为 `oneui.too1.net`；以下命令需在官网实际部署后使用，下载页会按当前站点生成完整命令。
+交付的 Go 程序同时提供 SDK 下载命令。将它改名为 `oneui-site`（Windows 为 `oneui-site.exe`）并加入 PATH。正式域名为 `oneui.too1.net`；下载页会按当前站点生成完整命令。
 
 ```sh
 oneui-site sdk fetch --url https://oneui.too1.net \
-  --version 0.1.0-preview.1 \
+  --version 0.1.0-preview.5 \
   --target windows-modern-x86_64 --linkage shared
 ```
 

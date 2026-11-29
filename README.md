@@ -118,7 +118,7 @@ model Settings {
 
 ### 2. 用你熟悉的语言实现 ViewModel
 
-> **版本说明**：`.oneschema` 契约、`oneui-viewc` 编译器、视图 C ABI（`oneui_view_*`）和 Rust 的 `oneui::view` 模块目前只在**源码构建**中提供，当前公开的 `0.1.0-preview.1` 预编译 SDK 还不包含，将随下一个预编译版本一起发布。现在想使用这条链路，请按下文"从源码构建"操作。
+> **SDK 版本**：`0.1.0-preview.5` 提供 Windows modern x86_64 与 macOS arm64 的动态/静态包，包含 `oneui-viewc`、`.oneschema` 契约、视图 C ABI 和匹配 Rust 绑定。核心 ABI 为 47，头文件、绑定与运行库请成套升级；其他目标见[平台矩阵](docs/sdk-platforms.md)。
 
 - **Rust**：`viewc --emit rust` 生成类型安全的 trait，你只需实现它。完整示例见 [examples/language_neutral_views](examples/language_neutral_views)：纯 Rust ViewModel，不需要任何 C++ 胶水代码。
 - **C++**：使用 `State`、`Computed`、`VmCommand`，同一份模板同样适用。见 [examples/declarative](examples/declarative)。
@@ -160,6 +160,16 @@ int main() {
 | 样式能力 | CSS 变量、作用域样式、容器查询、`ThemeScope`、阴影、多色渐变、动效 |
 
 完整属性与示例见[组件文档](https://oneui.too1.net/docs/14-component-reference)。
+
+## 插件与原生扩展
+
+平台专用服务与自定义组件可独立成包，应用通过[插件目录](https://oneui.too1.net/plugins)安装、锁定版本、离线恢复和更新，无需为每个应用修改 OneUI。
+
+- `oneui.native-sdk 0.1.1` 与 `oneui.uuid 0.1.1` 使用 Plugin ABI 1，可独立于 UI SDK 和 Skia 使用，提供 Windows x64 与 macOS arm64 包。
+- `oneui.status 0.1.1` 是独立 UI 组件包，适配核心 ABI 47；历史 0.1.0 适配 ABI 46。
+- 自己开发包可使用本地目录或固定 Git 提交，通过服务 C 函数表或 `.onecomponents` 组件契约接入。
+
+见[安装插件](docs/plugin-packages.md)、[UUID 示例](docs/plugin-uuid.md)和[组件开发](docs/plugin-components.md)。维护者的构建、部署与发布步骤见[工程入口](docs/internal/build-release.md)。
 
 ## 性能数据
 
