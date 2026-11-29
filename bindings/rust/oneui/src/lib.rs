@@ -6221,6 +6221,16 @@ impl Tabs {
         };
     }
 
+    /// Opt in to document chrome: reserved 24px close targets, 13px glyphs,
+    /// persistent status indicators, separators and a selected underline.
+    pub fn set_document_mode(&self, enabled: bool) {
+        unsafe { sys::oneui_tabs_set_document_mode(self.widget.as_raw(), i32::from(enabled)) };
+    }
+    /// Per-item status colors; missing or transparent entries draw no dot.
+    pub fn set_item_status_colors(&self, colors: &[Color]) {
+        let values: Vec<sys::OneUiColor> = colors.iter().copied().map(Into::into).collect();
+        unsafe { sys::oneui_tabs_set_item_status_colors(self.widget.as_raw(), values.as_ptr(), values.len()) };
+    }
     pub fn set_selected_index(&self, index: i32) {
         unsafe { sys::oneui_tabs_set_selected_index(self.widget.as_raw(), index) };
     }

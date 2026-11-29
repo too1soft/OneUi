@@ -1172,6 +1172,8 @@ extern "C" {
         count: usize,
     );
     pub fn oneui_tabs_set_item_icons(tabs: *mut OneUiWidget, symbols: *const c_int, count: usize);
+    pub fn oneui_tabs_set_document_mode(tabs: *mut OneUiWidget, enabled: c_int);
+    pub fn oneui_tabs_set_item_status_colors(tabs: *mut OneUiWidget, colors: *const OneUiColor, count: usize);
     pub fn oneui_tabs_set_selected_index(tabs: *mut OneUiWidget, index: c_int);
     pub fn oneui_tabs_selected_index(tabs: *mut OneUiWidget) -> c_int;
     pub fn oneui_tabs_set_compact(tabs: *mut OneUiWidget, compact: c_int);
