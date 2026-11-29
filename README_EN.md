@@ -216,9 +216,9 @@ Samples use local simulated data only. More in the [lab guide](examples/performa
 
 | Platform | Status |
 |---|---|
-| Windows 10+ | Main platform, most complete coverage |
-| Linux x64 (X11 / Wayland) | Prebuilt SDK; runs under WSLg, native desktop validation in progress |
-| macOS arm64 | Prebuilt SDK; validation in progress |
+| Windows 10+ x64 | preview.5 / ABI 47, shared and static SDKs |
+| Linux x64 (X11 / Wayland) | preview.1 / ABI 43, Ubuntu 24.04 |
+| macOS 13+ arm64 | preview.5 / ABI 47, shared and static SDKs |
 
 OneUI is a **0.1 preview**. Declarative authoring, the any-language view protocol and workspace components are delivered with regression tests; the API is still evolving. 125% / 150% DPI on real systems, multi-monitor and IME candidate windows are still being validated. See the [platform matrix](docs/37-native-desktop-backends.md).
 

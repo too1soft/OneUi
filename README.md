@@ -228,9 +228,9 @@ $sdk = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots'
 
 | 平台 | 状态 |
 |---|---|
-| Windows 10+ | 主线平台，功能与验收最完整 |
-| Linux x64（X11 / Wayland） | 提供预编译 SDK，已在 WSLg 构建运行；原生桌面验收进行中 |
-| macOS arm64 | 提供预编译 SDK，验收进行中 |
+| Windows 10+ x64 | preview.5 / ABI 47，动态与静态 SDK |
+| Linux x64（X11 / Wayland） | preview.1 / ABI 43，Ubuntu 24.04 |
+| macOS 13+ arm64 | preview.5 / ABI 47，动态与静态 SDK |
 
 OneUI 目前是 **0.1 开发版**：声明式开发、多语言视图协议、工作区组件均已交付并有回归测试，API 仍在演进，暂不承诺稳定性。真实系统下 125% / 150% DPI、跨屏、中文输入法候选窗口等场景仍在验收中。详见[平台支持矩阵](docs/37-native-desktop-backends.md)。
 

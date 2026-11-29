@@ -130,6 +130,28 @@ python3 -B plugins/uuid/package.py --build <独立UUID构建目录> --prefix <UU
 
 `package-plugins.py` 不加 `--package` 会同时打 SDK 和 VPN；不要无意把未改版 VPN 的新内容覆盖到旧版本。合并不同平台的 `plugins.json` 时，按包 ID+版本合并 artifacts，manifest、description 和 sourceCommit 必须完全相同，保留全部 ZIP；不能混合来源提交。整体输入交给 [官网事务发布](publish-portal.md)。
 
+## UI Status 组件独立发布
+
+Status 0.1.1 要求 UI SDK ABI 47；历史 Status 0.1.0 的 ABI 46 产物保持不可变。使用已校验、解压的**动态 SDK**，而不是源码构建树。以下从本次选定的干净 Git 来源执行，Windows 在匹配 MSVC 开发者环境中运行：
+
+```sh
+cmake -S plugins/status -B out/plugins-current/status-release/build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
+  -DOneUI_DIR=<动态SDK绝对目录>/cmake \
+  -DCMAKE_INSTALL_PREFIX=<当前仓库绝对目录>/out/plugins-current/status-release/prefix
+cmake --build out/plugins-current/status-release/build --parallel 4
+cmake --install out/plugins-current/status-release/build
+python -B scripts/package-plugins.py --build out/plugins-current/status-release/build \
+  --prefix out/plugins-current/status-release/prefix --target windows-modern-x86_64 \
+  --linkage shared --package oneui.status --output dist/oneui-plugins/0.1.1
+python -B scripts/test-component-sdk.py --sdk <动态SDK绝对目录> \
+  --plugin out/plugins-current/status-release/prefix
+```
+
+Mac 使用目标 `macos-native-arm64`，配置时增加 `-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0`，去掉 MSVC 参数。这个工程只编译组件包。`test-component-sdk.py` 默认会清理临时消费者，因此不能把它清理掉的 plugin-build 当成正式打包输入；上面的 status-release 是单独、固定的组件发行目录。
+
+不同平台的 Status 包必须来自相同干净源码提交，合并 artifacts 前核对 manifest、description、sourceCommit 和每个 ZIP 的 SHA256。官网发布使用 `--site-only` 追加该新版本，同时保留旧版本。上线后用正式 CLI 安装插件、从公网获取匹配核心 SDK，再编译独立消费者。
+
 ## 移动端与证据
 
 Android/iOS/HarmonyOS 分别使用 `build-android-application-sdk.py`、`build-ios-application-sdk.py`、`build-harmony-application-sdk.py`，先读 `--help`、[移动宿主](../mobile-support.md)及对应平台文档。它们不是官网/桌面发布命令。真实目标、设备运行和签名需要独立证据；本手册不把脚本存在当作平台验收成功。
