@@ -223,6 +223,136 @@ std::string cachedLowerCss(const std::string& raw) {
     }
     return lowered;
 }
+
+bool isSafeColorTokenValue(std::string_view value) {
+    if (value == "transparent") return true;
+    if (value.size() >= 4 && value[0] == '#') {
+        const auto digits = value.size() - 1;
+        if (digits != 3 && digits != 4 && digits != 6 && digits != 8) return false;
+        for (std::size_t i = 1; i < value.size(); ++i) {
+            const unsigned char c = static_cast<unsigned char>(value[i]);
+            const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hex) return false;
+        }
+        return true;
+    }
+    if ((value.rfind("rgb(", 0) == 0 || value.rfind("rgba(", 0) == 0) && value.back() == ')') {
+        const std::size_t open = value.find('(');
+        const auto inner = value.substr(open + 1, value.size() - open - 2);
+        if (inner.empty()) return false;
+        for (const char ch : inner) {
+            const unsigned char c = static_cast<unsigned char>(ch);
+            const bool ok = (c >= '0' && c <= '9') || c == '.' || c == ',' || c == ' ' || c == '%';
+            if (!ok) return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+std::string_view trimAscii(std::string_view s) {
+    std::size_t begin = 0, end = s.size();
+    while (begin < end && std::isspace(static_cast<unsigned char>(s[begin]))) ++begin;
+    while (end > begin && std::isspace(static_cast<unsigned char>(s[end - 1]))) --end;
+    return s.substr(begin, end - begin);
+}
+
+// Extracts top-level `:root { --name: value; ... }` blocks into `tokens` and
+// replaces their contents with `:root{}` in `skeleton`. Returns false on any
+// unusual syntax so the caller safely falls back to the full CSS parser.
+bool extractRootTokensAndSkeleton(const std::string& raw,
+                                  std::string& skeleton,
+                                  std::map<std::string, std::string>& tokens) {
+    skeleton.clear();
+    skeleton.reserve(raw.size());
+    tokens.clear();
+    const std::size_t n = raw.size();
+    std::size_t i = 0;
+    unsigned depth = 0;
+    char quote = 0;
+    while (i < n) {
+        const char c = raw[i];
+        if (quote) {
+            skeleton.push_back(c);
+            if (c == '\\' && i + 1 < n) {
+                skeleton.push_back(raw[++i]);
+            } else if (c == quote) {
+                quote = 0;
+            }
+            ++i;
+            continue;
+        }
+        if (c == '/' && i + 1 < n && raw[i + 1] == '*') {
+            const auto end = raw.find("*/", i + 2);
+            if (end == std::string::npos) return false;
+            skeleton.append(raw, i, (end + 2) - i);
+            i = end + 2;
+            continue;
+        }
+        if (c == '\'' || c == '"') {
+            quote = c;
+            skeleton.push_back(c);
+            ++i;
+            continue;
+        }
+        if (depth == 0 && c == ':' && i + 5 <= n && raw.compare(i, 5, ":root") == 0) {
+            std::size_t j = i + 5;
+            while (j < n && std::isspace(static_cast<unsigned char>(raw[j]))) ++j;
+            if (j < n && raw[j] == '{') {
+                const std::size_t bodyStart = j + 1;
+                std::size_t k = bodyStart;
+                char innerQuote = 0;
+                while (k < n) {
+                    const char ch = raw[k];
+                    if (innerQuote) {
+                        if (ch == '\\' && k + 1 < n) { k += 2; continue; }
+                        if (ch == innerQuote) innerQuote = 0;
+                        ++k;
+                        continue;
+                    }
+                    if (ch == '/' && k + 1 < n && raw[k + 1] == '*') return false;
+                    if (ch == '\'' || ch == '"') { innerQuote = ch; ++k; continue; }
+                    if (ch == '{') return false;
+                    if (ch == '}') break;
+                    ++k;
+                }
+                if (k >= n || raw[k] != '}') return false;
+                std::string_view body(raw.data() + bodyStart, k - bodyStart);
+                std::size_t pos = 0;
+                while (pos < body.size()) {
+                    const auto semi = body.find(';', pos);
+                    const auto decl = trimAscii(body.substr(pos, semi == std::string_view::npos ? body.size() - pos : semi - pos));
+                    pos = semi == std::string_view::npos ? body.size() : semi + 1;
+                    if (decl.empty()) continue;
+                    const auto colon = decl.find(':');
+                    if (colon == std::string_view::npos) return false;
+                    const auto prop = trimAscii(decl.substr(0, colon));
+                    const auto val = trimAscii(decl.substr(colon + 1));
+                    if (prop.size() <= 2 || prop[0] != '-' || prop[1] != '-' || val.empty()) return false;
+                    if (val.find("var(") != std::string_view::npos || val.find("gradient") != std::string_view::npos) return false;
+                    std::string lowerProp(prop);
+                    for (char& ch : lowerProp) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                    tokens[std::move(lowerProp)] = std::string(val);
+                }
+                skeleton.append(":root{}");
+                i = k + 1;
+                continue;
+            }
+        }
+        if (c == '{') ++depth;
+        else if (c == '}' && depth > 0) --depth;
+        skeleton.push_back(c);
+        ++i;
+    }
+    return depth == 0 && !tokens.empty();
+}
+
+bool scopedCssContainsRoot(const oneui::views::Runtime& view) {
+    for (const auto& r : view.image.records[oneview::CSS]) {
+        if (view.image.strings[r[2]].find(":root") != std::string::npos) return true;
+    }
+    return false;
+}
 } // namespace
 
 OneUiViewResult oneui_view_mount_set_styles(OneUiViewMount *handle, OneUiUtf8String css,
@@ -239,25 +369,89 @@ OneUiViewResult oneui_view_mount_set_styles(OneUiViewMount *handle, OneUiUtf8Str
         catch (...) { }
         auto mark = [&] { return trace ? oneui::internal::scrollTraceNowMs() : 0.0; };
         const double start = mark();
-        auto external = cachedLowerCss(text(css));
-        const double lowered = mark();
-        auto combined = external;
+        auto raw = text(css);
+        auto nativeDensity =
+            density ? oneui::ui::Density::Compact : oneui::ui::Density::Comfortable;
         auto view = mount->active.lock();
+        if (view && mount->density == nativeDensity && raw == mount->rawExternalCss && !raw.empty()) {
+            return;
+        }
+        if (view && mount->density == nativeDensity && mount->hasStaticSkeleton && !scopedCssContainsRoot(*view)) {
+            std::string skeleton;
+            std::map<std::string, std::string> tokens;
+            if (extractRootTokensAndSkeleton(raw, skeleton, tokens) &&
+                skeleton == mount->staticRuleSkeleton &&
+                tokens.size() == mount->rootTokens.size()) {
+                bool compatible = true;
+                std::vector<std::pair<std::string, std::string>> changed;
+                for (const auto& [name, value] : tokens) {
+                    const auto prev = mount->rootTokens.find(name);
+                    if (prev == mount->rootTokens.end()) { compatible = false; break; }
+                    if (prev->second != value) {
+                        if (!isSafeColorTokenValue(value) || !isSafeColorTokenValue(prev->second)) {
+                            compatible = false;
+                            break;
+                        }
+                        changed.emplace_back(name, value);
+                    }
+                }
+                if (compatible) {
+                    const double validated = mark();
+                    if (!changed.empty()) {
+                        view->styles->replaceCustomProperties(changed);
+                        view->styles->inheritTransient(mount->window->styleSheet ? mount->window->styleSheet->transientStyleSheet() : nullptr);
+                        view->refreshRepeatLayouts(view->root);
+                    }
+                    mount->rawExternalCss = std::move(raw);
+                    mount->rootTokens = std::move(tokens);
+                    if (trace) try {
+                        const double finished = mark();
+                        const auto event = [&](const char* phase, double elapsed) {
+                            oneui::internal::ScrollTraceEvent sample;
+                            sample.component = "view_mount_styles";
+                            sample.phase = phase;
+                            sample.object = reinterpret_cast<std::uintptr_t>(handle);
+                            sample.durationMs = elapsed;
+                            sample.detailA = static_cast<double>(mount->rawExternalCss.size());
+                            sample.detailB = 2.0; // token-only fast path
+                            oneui::internal::writeScrollTrace(sample);
+                        };
+                        event("lower", validated - start);
+                        event("validate", 0.0);
+                        event("replace", finished - validated);
+                    } catch (...) { }
+                    return;
+                }
+            }
+        }
+        auto external = cachedLowerCss(raw);
+        const double lowered = mark();
+        if (view && mount->externalCss == external && mount->density == nativeDensity) {
+            return;
+        }
+        auto combined = external;
         if (view)
             for (const auto &r : view->image.records[oneview::CSS])
                 combined += '\n' + view->image.strings[r[2]];
-        auto nativeDensity =
-            density ? oneui::ui::Density::Compact : oneui::ui::Density::Comfortable;
-        oneui::ui::StyleRegistry validation;
         const double validateStart = mark();
-        validation.replace(combined, nativeDensity);
-        if (!view) oneui::internal::retainViewMountStyles(combined);
-        const double validated = mark();
-        if (view) {
+        double validated = validateStart;
+        if (!view) {
+            oneui::ui::StyleRegistry validation;
+            validation.replace(combined, nativeDensity);
+            oneui::internal::retainViewMountStyles(combined);
+            validated = mark();
+        } else {
+            if (!external.empty() && combined != external) {
+                oneui::internal::ensureViewMountBaseStyles(external);
+            }
+            validated = mark();
             view->styles->replace(combined, nativeDensity);
             view->styles->inheritTransient(mount->window->styleSheet ? mount->window->styleSheet->transientStyleSheet() : nullptr);
             view->refreshRepeatLayouts(view->root);
         }
+        mount->rawExternalCss = std::move(raw);
+        mount->hasStaticSkeleton = extractRootTokensAndSkeleton(
+            mount->rawExternalCss, mount->staticRuleSkeleton, mount->rootTokens);
         mount->externalCss = std::move(external);
         mount->density = nativeDensity;
         if(view) {view->externalCss=mount->externalCss;view->density=nativeDensity;}

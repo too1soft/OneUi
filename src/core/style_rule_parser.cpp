@@ -67,12 +67,12 @@ struct ParsedCssCache {
 namespace {
 using namespace style_detail;
 ParsedCssCache& parsedCssCache() {
-    thread_local ParsedCssCache cache(8, 2 * 1024 * 1024, 8192);
+    thread_local ParsedCssCache cache(32, 4 * 1024 * 1024, 24576);
     return cache;
 }
 ParsedCssCache& viewMountStyles() {
     // Independent template sheets should not evict the shared application bases.
-    thread_local ParsedCssCache cache(4, 512 * 1024, 3072);
+    thread_local ParsedCssCache cache(8, 1024 * 1024, 8192);
     return cache;
 }
 void parseRules(StyleSheet& sheet,const std::string& text,size_t begin,size_t end,
@@ -141,6 +141,21 @@ void internal::retainViewMountStyles(const std::string& css) {
         catch (const std::bad_alloc&) { /* Parsing already succeeded. */ }
     }
 }
+void internal::ensureViewMountBaseStyles(const std::string& css) {
+    if (css.empty()) return;
+    auto& bases = viewMountStyles();
+    if (bases.find(css)) return;
+    if (const auto* compiled = parsedCssCache().find(css)) {
+        try { bases.remember(css, *compiled); }
+        catch (const std::bad_alloc&) { /* Parsing already succeeded. */ }
+        return;
+    }
+    StyleSheet base;
+    if (base.addRulesFromCss(css)) {
+        try { bases.remember(css, base); }
+        catch (const std::bad_alloc&) { /* Caching is optional. */ }
+    }
+}
 
 bool StyleSheet::addRulesFromCss(const std::string& css,std::string* error) {
     try {
@@ -174,14 +189,19 @@ bool StyleSheet::addRulesFromCss(const std::string& css,std::string* error) {
                 candidate.ruleData_->hasQueries = first->hasQueries;
             }
         }
-        auto text=css;
-        for(size_t start=startOfRules;(start=text.find("/*",start))!=std::string::npos;) {
-            auto end=text.find("*/",start+2);
-            if(end==std::string::npos)throw std::invalid_argument("CSS: unclosed comment");
-            for(;start<end+2;++start)if(text[start]!='\n')text[start]=' ';
+        if (css.find("/*", startOfRules) == std::string::npos) {
+            // Parsing is transactional, including root tokens and query rules.
+            parseRules(candidate, css, startOfRules, css.size());
+        } else {
+            auto text = css;
+            for (size_t start = startOfRules; (start = text.find("/*", start)) != std::string::npos;) {
+                auto end = text.find("*/", start + 2);
+                if (end == std::string::npos) throw std::invalid_argument("CSS: unclosed comment");
+                for (; start < end + 2; ++start) if (text[start] != '\n') text[start] = ' ';
+            }
+            // Parsing is transactional, including root tokens and query rules.
+            parseRules(candidate, text, startOfRules, text.size());
         }
-        // Parsing is transactional, including root tokens and query rules.
-        parseRules(candidate,text,startOfRules,text.size());
         *this=std::move(candidate);
         if (independent) {
             try { parsedCssCache().remember(css, *this); }

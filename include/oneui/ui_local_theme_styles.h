@@ -1,7 +1,8 @@
 #pragma once
 namespace oneui::ui {
 inline void StyleRegistry::applyLocalTheme(const std::shared_ptr<ThemeScope>& scope,
-                                           const std::shared_ptr<StyleSheet>& parent) {
+                                           const std::shared_ptr<StyleSheet>& parent,
+                                           bool replay) {
     const oneui::detail::view_mount_timing::Scope measure(oneui::detail::view_mount_timing::ThemeReplay);
     if (parent) themeParents_[scope.get()] = parent;
     else themeParents_.erase(scope.get());
@@ -26,19 +27,19 @@ inline void StyleRegistry::applyLocalTheme(const std::shared_ptr<ThemeScope>& sc
         auto widget=work.back();work.pop_back();
         // NativeHost terminal palettes are deliberately outside this contract.
         if(std::dynamic_pointer_cast<NativeHostView>(widget))continue;
-        if(auto nested=std::dynamic_pointer_cast<ThemeScope>(widget)){applyLocalTheme(nested,sheet);continue;}
+        if(auto nested=std::dynamic_pointer_cast<ThemeScope>(widget)){applyLocalTheme(nested,sheet,replay);continue;}
         const auto previous = localThemes_.find(widget.get());
         if (sheet != (previous == localThemes_.end() ? nullptr : previous->second)) {
             if (const auto* entry = indexedEntry(widget)) {
                 if (sheet) localThemes_[widget.get()] = sheet;
                 else localThemes_.erase(previous);
-                apply(*entry, sheet_);
+                if (replay) apply(*entry, sheet_);
             }
         }
         if(auto view=std::dynamic_pointer_cast<View>(widget))for(auto& child:view->children())work.push_back(child);
     }
 }
-inline void StyleRegistry::refreshLocalThemes() {
+inline void StyleRegistry::refreshLocalThemes(bool replay) {
     localThemes_.clear();themeParents_.clear();
     std::vector<std::shared_ptr<ThemeScope>> scopes;
     std::set<const Widget*> nested;
@@ -52,6 +53,6 @@ inline void StyleRegistry::refreshLocalThemes() {
             if(auto view=std::dynamic_pointer_cast<View>(widget))for(auto& child:view->children())work.push_back(child);
         }
     }
-    for(auto& scope:scopes)if(!nested.count(scope.get()))applyLocalTheme(scope);
+    for(auto& scope:scopes)if(!nested.count(scope.get()))applyLocalTheme(scope, {}, replay);
 }
 } // namespace oneui::ui

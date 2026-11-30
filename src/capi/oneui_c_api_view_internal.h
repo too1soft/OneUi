@@ -14,6 +14,10 @@ struct Mount : std::enable_shared_from_this<Mount> {
     Window::EventSubscription closedSubscription;
     std::weak_ptr<Runtime> active;
     std::string externalCss;
+    std::string rawExternalCss;
+    std::string staticRuleSkeleton;
+    std::map<std::string, std::string> rootTokens;
+    bool hasStaticSkeleton = false;
     ui::Density density = ui::Density::Comfortable;
     std::shared_ptr<const oneui::views::components::Registry> components;
     bool closed = false, reserved = false;

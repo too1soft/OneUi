@@ -1,7 +1,6 @@
 #include "oneui/layout/theme_scope.h"
+#include <cstdio>
 #include <set>
-#include <sstream>
-#include <iomanip>
 #include <stdexcept>
 namespace oneui {
 void ThemeScope::validate(const std::vector<ThemeColorToken>& tokens) {
@@ -18,9 +17,10 @@ void ThemeScope::setTokens(std::vector<ThemeColorToken> tokens) {
 }
 StyleSheet ThemeScope::merge(const StyleSheet& parent) const {
     auto sheet=parent;
+    char value[10];
     for(auto& token:tokens_) {
-        std::ostringstream value;value<<'#'<<std::hex<<std::setw(8)<<std::setfill('0')<<uint32_t(token.rgba);
-        sheet.setCustomProperty("--"+token.id,value.str());
+        std::snprintf(value, sizeof(value), "#%08x", uint32_t(token.rgba));
+        sheet.setCustomProperty("--"+token.id, value);
     }
     return sheet;
 }
