@@ -56,6 +56,7 @@ if(ONEUI_SKIA_MODE STREQUAL "bundled-static")
                 --input "${_oneui_icu_data}"
                 --output "${_oneui_icu_source}"
                 --symbol oneuiEmbeddedIcuData
+                --icu-filter skunicode-text
             DEPENDS "${_oneui_icu_data}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed-compressed-binary.py" VERBATIM)
         target_sources(oneui_text PRIVATE src/text/icu_data_win32.cpp "${_oneui_icu_source}")
         target_compile_definitions(oneui_text PRIVATE ONEUI_EMBEDDED_ICU=1)

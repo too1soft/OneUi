@@ -129,6 +129,7 @@ target_include_directories(oneui PUBLIC include PRIVATE src)
 target_compile_definitions(oneui PRIVATE ONEUI_BUILDING_DLL)
 if(APPLE)
     set_target_properties(oneui PROPERTIES INSTALL_NAME_DIR "@rpath" INSTALL_RPATH "@loader_path")
+    target_link_options(oneui PRIVATE $<$<NOT:$<CONFIG:Debug>>:-Wl,-dead_strip;-Wl,-x>)
 else()
     set_target_properties(oneui PROPERTIES INSTALL_RPATH "$ORIGIN")
     # Keep embedded third-party symbols private, but do not hide OneUI's own

@@ -237,6 +237,13 @@ if(WIN32 AND ONEUI_BUILD_PLATFORM_WIN32)
             ONEUI_BUILDING_DLL
     )
 
+    if(MSVC)
+        target_link_options(oneui
+            PRIVATE
+                $<$<NOT:$<CONFIG:Debug>>:/OPT:REF;/OPT:ICF>
+        )
+    endif()
+
     set_target_properties(oneui PROPERTIES
         PREFIX ""
         OUTPUT_NAME "oneui"
@@ -344,6 +351,13 @@ elseif(WIN32)
             NOMINMAX
             ONEUI_BUILDING_DLL
     )
+
+    if(MSVC)
+        target_link_options(oneui
+            PRIVATE
+                $<$<NOT:$<CONFIG:Debug>>:/OPT:REF;/OPT:ICF>
+        )
+    endif()
 
     set_target_properties(oneui PROPERTIES
         PREFIX ""
