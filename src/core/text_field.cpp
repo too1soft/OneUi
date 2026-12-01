@@ -320,6 +320,9 @@ TextField::TextField(std::wstring placeholder) : placeholder_(std::move(placehol
 
 TextArea::TextArea(std::wstring placeholder) : TextField(std::move(placeholder)) {
     setMultiline(true);
+    TextOptions options = textOptions();
+    options.wrap = TextWrapMode::WordWrap;
+    setTextOptions(std::move(options));
 }
 
 void TextField::setPlaceholder(std::wstring placeholder) {
@@ -1044,7 +1047,12 @@ void TextField::setTextComposition(std::wstring text, std::size_t caret) {
     composition_ = std::move(text);
     compositionCaret_ = nextCaret;
     invalidateTextMetrics();
-    invalidateTextContents();
+    ensureCaretVisible();
+    if (focused() && editable()) {
+        restartCaretBlink();
+    } else {
+        invalidateTextContents();
+    }
 }
 Rect TextField::textInputCaretRect() const {
     ensureTextLayout();
@@ -1381,7 +1389,9 @@ void TextField::ensureCaretVisible() {
     const auto caret = textLayout_->display->caret({displayCaretOffset(), caretAffinity_});
     const float width = contentWidthForText();
     const float height = std::max(0.0f, frame().height - resolvedStyle().padding.vertical());
-    if (caret.x < horizontalScrollOffset_) horizontalScrollOffset_ = caret.x;
+    if (multiline_ && textOptions_.wrap == TextWrapMode::WordWrap) {
+        horizontalScrollOffset_ = 0.0f;
+    } else if (caret.x < horizontalScrollOffset_) horizontalScrollOffset_ = caret.x;
     else if (caret.x + CaretWidth + 2 * CaretVisualInset > horizontalScrollOffset_ + width)
         horizontalScrollOffset_ = std::max(0.0f, caret.x + CaretWidth + 2 * CaretVisualInset - width);
     if (multiline_) {
