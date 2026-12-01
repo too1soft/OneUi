@@ -132,6 +132,7 @@ if(APPLE)
     target_link_options(oneui PRIVATE $<$<NOT:$<CONFIG:Debug>>:-Wl,-dead_strip;-Wl,-x>)
 else()
     set_target_properties(oneui PROPERTIES INSTALL_RPATH "$ORIGIN")
+    target_link_options(oneui PRIVATE $<$<NOT:$<CONFIG:Debug>>:-Wl,--gc-sections>)
     # Keep embedded third-party symbols private, but do not hide OneUI's own
     # text archive: it implements exported APIs such as enumerateSystemFonts.
     get_target_property(_oneui_skia_main_archive oneui_skia IMPORTED_LOCATION)
