@@ -91,5 +91,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
 else()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(ONEUI_TEXT_FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
+    if(ONEUI_SKIA_MODE STREQUAL "bundled-static")
+        # The pinned Linux Skia archive omits RTTI; match its setting for
+        # translation units subclassing or instantiating TypefaceFontProvider.
+        set_property(SOURCE src/text/font_manager.cpp src/text/text_layout.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-rtti)
+    endif()
     target_link_libraries(oneui_text PUBLIC PkgConfig::ONEUI_TEXT_FONTCONFIG)
 endif()
