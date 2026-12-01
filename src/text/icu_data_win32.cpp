@@ -1,3 +1,4 @@
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -6,6 +7,9 @@
 #endif
 #include <windows.h>
 #include <bcrypt.h>
+#elif defined(__APPLE__)
+#include <CommonCrypto/CommonDigest.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -22,9 +26,19 @@ extern const std::size_t oneuiEmbeddedIcuDataCompressedSize;
 extern const std::size_t oneuiEmbeddedIcuDataOriginalSize;
 extern const unsigned char oneuiEmbeddedIcuDataSha256[32];
 
+#if defined(__APPLE__)
+// Provide a minimal U_ICUDATA_ENTRY_POINT stub inside oneui_text so ld64
+// resolves _icudt74_dat here instead of pulling the uncompressed ~10 MB
+// icudtl_dat.o archive member out of libicu.a / libskunicode_icu.a.
+// SkLoadICU() registers the decompressed, SHA-256-verified filtered package
+// via udata_setCommonData() before any ICU lookup executes.
+extern "C" alignas(16) const unsigned char icudt74_dat[16] = {};
+#endif
+
 namespace {
 
 bool sha256(const unsigned char* data, std::size_t size, std::array<unsigned char, 32>& digest) {
+#ifdef _WIN32
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
     DWORD objectSize = 0;
@@ -57,12 +71,29 @@ cleanup:
     if (hash) BCryptDestroyHash(hash);
     if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
     return ready;
+#elif defined(__APPLE__)
+    CC_SHA256_CTX ctx;
+    if (CC_SHA256_Init(&ctx) != 1) return false;
+    for (std::size_t offset = 0; offset < size;) {
+        const auto chunk = static_cast<CC_LONG>(std::min<std::size_t>(
+            size - offset,
+            std::numeric_limits<CC_LONG>::max()));
+        if (CC_SHA256_Update(&ctx, data + offset, chunk) != 1) return false;
+        offset += chunk;
+    }
+    return CC_SHA256_Final(digest.data(), &ctx) == 1;
+#else
+    (void)data;
+    (void)size;
+    (void)digest;
+    return false;
+#endif
 }
 
 } // namespace
 
 // Resolve SkUnicode's loader before the optional file-based Skia archive member
-// is selected. Works in both a DLL and an independently linked static consumer.
+// is selected. Works in both a DLL/dylib and an independently linked static consumer.
 bool SkLoadICU() {
     static std::once_flag once;
     static bool ready = false;
@@ -98,3 +129,12 @@ bool SkLoadICU() {
     });
     return ready;
 }
+
+#if defined(__APPLE__)
+// Ensure ICU common data is registered even if a test or helper calls ICU
+// directly before OneUI's text layout initializes SkUnicode.
+__attribute__((constructor))
+static void oneuiEnsureEmbeddedIcuLoadedOnApple() {
+    (void)SkLoadICU();
+}
+#endif

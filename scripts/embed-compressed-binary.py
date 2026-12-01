@@ -41,7 +41,15 @@ def filter_icu_common_data(data: bytes) -> bytes:
     def keep(name: str) -> bool:
         rel = name.split("/", 1)[1] if "/" in name else name
         if rel.startswith("brkitr/"):
-            # Keep all break iterator rules, locale maps, and CJK dictionary.
+            # Drop unused Southeast Asian dictionary break tables while keeping
+            # cjdict.dict (CJK word/phrase breaking) and all standard .brk rules.
+            if rel in {
+                "brkitr/burmesedict.dict",
+                "brkitr/thaidict.dict",
+                "brkitr/khmerdict.dict",
+                "brkitr/laodict.dict",
+            }:
+                return False
             return True
         if "/" in rel:
             # Drop coll/, curr/, zone/, lang/, region/, unit/, rbnf/, translit/.
@@ -138,7 +146,8 @@ def main() -> None:
     )
     destination = Path(args.output)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(output, encoding="utf-8", newline="\n")
+    with destination.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(output)
 
 
 if __name__ == "__main__":
