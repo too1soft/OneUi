@@ -88,6 +88,7 @@ include(cmake/OneUISources.cmake)
 include(cmake/OneUITests.cmake)
 option(ONEUI_BUILD_PLATFORM_WIN32 "Build the Win32 platform renderer and gallery integration" ON)
 option(ONEUI_BUILD_PLATFORM_DESKTOP "Build native Linux/macOS backends" ON)
+option(ONEUI_BUILD_WEBVIEW2 "Build the optional Windows WebView2 host" OFF)
 option(ONEUI_BUILD_STATIC "Build the OneUI static library alongside the DLL" ON)
 option(ONEUI_ENABLE_TEST_FRAME_CAPTURE "Enable test-only native frame PNG capture" OFF)
 option(ONEUI_ENABLE_DEVELOPER_TOOLS "Include developer tools in non-Debug QA builds (never for delivery)" OFF)
@@ -373,6 +374,10 @@ endif()
 
 if(TARGET oneui AND TARGET oneui_mobile_runtime)
     include(cmake/OneUIMobileWidgets.cmake)
+endif()
+
+if(ONEUI_BUILD_WEBVIEW2)
+    include(cmake/OneUIWebView2.cmake)
 endif()
 
 # Record the complete static closure after optional backends are attached.

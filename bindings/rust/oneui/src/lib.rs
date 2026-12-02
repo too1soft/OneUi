@@ -117,6 +117,8 @@ use std::sync::{
 pub use oneui_sys as sys;
 mod dispatcher;
 pub mod view;
+#[cfg(all(windows, feature = "webview2"))]
+pub mod webview2;
 pub use dispatcher::UiDispatcher;
 use dispatcher::{trace_ui_task, WindowState};
 
