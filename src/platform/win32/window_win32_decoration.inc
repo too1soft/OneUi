@@ -13,6 +13,12 @@
         // Rounded-corner/DWM and companion-window shadows are handled separately.
         const MARGINS margins{0, 0, 0, 0};
         DwmExtendFrameIntoClientArea(hwnd_, &margins);
+        // On Windows 11, suppress the default DWM window border (which turns light
+        // when the window is deactivated by a native modal file dialog).
+        // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE; ignored on Win10.
+        constexpr DWORD kDwmwaBorderColor = 34;
+        const COLORREF borderNone = 0xFFFFFFFEu;
+        DwmSetWindowAttribute(hwnd_, kDwmwaBorderColor, &borderNone, sizeof(borderNone));
     }
 
     // 整体圆角：Win11 优先用 DWM 圆角首选项（抗锯齿 + 保留投影）；Win10 无该属性，

@@ -446,6 +446,19 @@
             invalidateWorkerExtent();
             handleDpiChanged(wParam, lParam);
             return 0;
+        case WM_NCACTIVATE:
+            // When a native modal dialog (e.g. IFileOpenDialog) disables/deactivates a
+            // WS_THICKFRAME borderless window, DefWindowProcW paints a classic white
+            // non-client border directly via GDI unless WM_NCACTIVATE is intercepted.
+            if (options_.borderless && !IsIconic(hwnd_)) {
+                return TRUE;
+            }
+            return DefWindowProcW(hwnd_, message, wParam, lParam);
+        case WM_NCPAINT:
+            if (options_.borderless && !IsIconic(hwnd_)) {
+                return 0;
+            }
+            return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_NCCALCSIZE:
             // 无边框窗口带着 WS_THICKFRAME(为拿 DWM 投影)，这里把非客户区尺寸清零，
             // 使客户区铺满整个窗口——投影保留、可见边框消失。常规最大化走自定义逻辑
