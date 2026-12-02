@@ -1,6 +1,6 @@
 //! Optional Win32 WebView2 host from the OneUI SDK.
 
-use crate::Window;
+use crate::{sys, UiDispatcher, Window};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::os::windows::ffi::OsStrExt;
@@ -41,6 +41,11 @@ impl WebView2 {
     /// The profile directory must be absolute and writable by the current user.
     /// Use `state` after pumping the UI dispatcher to check availability.
     pub fn new(window: &Window, profile: &Path) -> Option<Self> {
+        Self::attach(&window.dispatcher(), profile)
+    }
+
+    /// Attaches to an existing window from its owning UI thread.
+    pub fn attach(dispatcher: &UiDispatcher, profile: &Path) -> Option<Self> {
         if !profile.is_absolute() {
             return None;
         }
@@ -48,7 +53,8 @@ impl WebView2 {
         // The native host observes HWND teardown, including when this Rust
         // handle is retained after the parent window closes.
         let native = unsafe {
-            window.with_platform_handle(|parent| oneui_webview2_create(parent, profile.as_ptr()))
+            dispatcher
+                .with_platform_handle(|parent| oneui_webview2_create(parent, profile.as_ptr()))
         }?;
         Some(Self {
             native: NonNull::new(native)?,
@@ -122,6 +128,21 @@ impl WebView2 {
             return None;
         }
         Some(String::from_utf16_lossy(&text[..written - 1]))
+    }
+}
+
+impl UiDispatcher {
+    /// Borrows the platform handle for a synchronous operation on the owning
+    /// window thread. The caller must not let the handle escape the callback.
+    pub unsafe fn with_platform_handle<R>(
+        &self,
+        callback: impl FnOnce(*mut c_void) -> R,
+    ) -> Option<R> {
+        if std::thread::current().id() != self.state.ui_thread {
+            return None;
+        }
+        self.state
+            .with_raw(|raw| callback(unsafe { sys::oneui_window_native_handle(raw) }))
     }
 }
 
