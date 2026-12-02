@@ -107,6 +107,15 @@ impl WebView2 {
         unsafe { oneui_webview2_navigate(self.native.as_ptr(), uri.as_ptr()) != 0 }
     }
 
+    /// Runs trusted host-owned script in this document and after navigation.
+    /// An empty string clears the script for subsequent navigations.
+    pub fn set_document_script(&self, script: &str) -> bool {
+        let Some(script) = wide(script.encode_utf16()) else {
+            return false;
+        };
+        unsafe { oneui_webview2_set_document_script(self.native.as_ptr(), script.as_ptr()) != 0 }
+    }
+
     pub fn navigation_state(&self) -> NavigationState {
         match unsafe { oneui_webview2_navigation_state(self.native.as_ptr()) } {
             1 => NavigationState::Loading,
@@ -192,6 +201,7 @@ extern "C" {
         user_data: *mut c_void,
     );
     fn oneui_webview2_navigate(view: *mut c_void, uri: *const u16) -> i32;
+    fn oneui_webview2_set_document_script(view: *mut c_void, script: *const u16) -> i32;
     fn oneui_webview2_navigation_state(view: *const c_void) -> i32;
     fn oneui_webview2_document_title(
         view: *const c_void,

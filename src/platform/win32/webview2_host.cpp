@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <memory>
 #include <new>
+#include <string>
 
 namespace {
 using Microsoft::WRL::Callback;
@@ -34,6 +35,12 @@ struct Host {
     ComPtr<ICoreWebView2> browser;
     OneUiWebView2NavigationFilter filter = nullptr;
     void* filterData = nullptr;
+    std::wstring documentScript;
+
+    HRESULT applyDocumentScript() const {
+        if (documentScript.empty()) return S_OK;
+        return browser->ExecuteScript(documentScript.c_str(), nullptr);
+    }
 
     ~Host() {
         if (controller) controller->Close();
@@ -136,6 +143,7 @@ HRESULT configureBrowser(const std::shared_ptr<Host>& host) {
                 if (FAILED(args->get_IsSuccess(&succeeded))) succeeded = FALSE;
                 live->navigation = succeeded ? ONEUI_WEBVIEW2_NAVIGATION_SUCCEEDED
                                             : ONEUI_WEBVIEW2_NAVIGATION_FAILED;
+                if (succeeded && live->browser && live->container) live->applyDocumentScript();
             }
             return S_OK;
         });
@@ -300,6 +308,18 @@ int oneui_webview2_navigate(OneUiWebView2* view, const wchar_t* uri) {
 
 OneUiWebView2NavigationState oneui_webview2_navigation_state(const OneUiWebView2* view) {
     return view ? view->host->navigation : ONEUI_WEBVIEW2_NAVIGATION_IDLE;
+}
+
+int oneui_webview2_set_document_script(OneUiWebView2* view, const wchar_t* script) {
+    if (!view || !view->host->container || !script) return 0;
+    auto& host = *view->host;
+    try {
+        host.documentScript = script;
+    } catch (const std::bad_alloc&) {
+        return 0;
+    }
+    return host.navigation != ONEUI_WEBVIEW2_NAVIGATION_SUCCEEDED ||
+        (host.browser && SUCCEEDED(host.applyDocumentScript()));
 }
 
 size_t oneui_webview2_document_title(const OneUiWebView2* view, wchar_t* buffer, size_t capacity) {

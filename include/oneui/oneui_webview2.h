@@ -61,6 +61,10 @@ ONEUI_WEBVIEW2_API void oneui_webview2_set_navigation_filter(
     OneUiWebView2* view, OneUiWebView2NavigationFilter filter, void* user_data);
 /* Navigation is available when state is READY. */
 ONEUI_WEBVIEW2_API int oneui_webview2_navigate(OneUiWebView2* view, const wchar_t* uri);
+/* Runs trusted host script in the current document and after successful
+ * top-level navigation. Pass an empty string to clear the script. */
+ONEUI_WEBVIEW2_API int oneui_webview2_set_document_script(
+    OneUiWebView2* view, const wchar_t* script);
 ONEUI_WEBVIEW2_API OneUiWebView2NavigationState oneui_webview2_navigation_state(
     const OneUiWebView2* view);
 /* Returns the required buffer size in wide characters, including the terminator.

@@ -194,6 +194,18 @@ int run(bool simulateMissingRuntime) {
     oneui_webview2_set_bounds(view.get(), 12, 16, 340, 220);
     require(waitFor([&] { return title(view.get()) == L"OneUI WebView2 340x220"; }),
             "WebView2 DOM did not report the restored viewport");
+    require(oneui_webview2_set_document_script(view.get(), L"document.title = 'Native appearance'"),
+            "could not set the host document script");
+    require(waitFor([&] { return title(view.get()) == L"Native appearance"; }),
+            "the host document script did not update the current page");
+    PageServer nextServer;
+    page = nextServer.origin + L"/community";
+    require(oneui_webview2_navigate(view.get(), page.c_str()) != 0, "could not load the second fixture");
+    require(waitFor([&] {
+        return oneui_webview2_navigation_state(view.get()) == ONEUI_WEBVIEW2_NAVIGATION_SUCCEEDED
+            && title(view.get()) == L"Native appearance";
+    }), "the host document script did not update the next document");
+    require(oneui_webview2_set_document_script(view.get(), L""), "could not clear the document script");
     require(oneui_webview2_focus(view.get()) != 0, "could not focus visible WebView2");
     oneui_webview2_set_visible(view.get(), 0);
     require(oneui_webview2_focus(view.get()) == 0, "hidden WebView2 accepted focus");
