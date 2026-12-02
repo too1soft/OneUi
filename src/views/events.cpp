@@ -243,8 +243,12 @@ void Runtime::wire(const std::shared_ptr<Instance> &instance) {
             element.as<Menu>()->setOnItemActivated([fire](int index) {
                 Value v; v.tag = 2; v.integer = index; fire({v});
             });
-        else if (name == "submit")
-            element.as<TextField>()->setOnSubmitted([fire](const std::wstring &) { fire({}); });
+        else if (name == "submit") {
+            auto field = element.as<TextField>();
+            if (element.component == "TextArea")
+                field->setSubmitOnEnter(true);
+            field->setOnSubmitted([fire](const std::wstring &) { fire({}); });
+        }
         else if (name == "closed" && element.component == "Popup")
             element.as<Popup>()->setOnClosed([fire] { fire({}); });
         else if (name == "close" && element.component == "Dialog")

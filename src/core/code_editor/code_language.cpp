@@ -140,6 +140,13 @@ CodeLanguage parseCodeLanguage(std::string_view json) {
     language.stringQuotes.clear();
     Reader reader(json);
     if (reader.done()) return CodeLanguage{};
+    if (json == "json" || json == "JSON") {
+        language.caseSensitive = true;
+        language.constants = {L"true", L"false", L"null"};
+        language.stringQuotes = L"\"";
+        language.backslashEscapes = true;
+        return language;
+    }
     reader.expect('{');
     if (reader.peek('}')) {
         reader.expect('}');

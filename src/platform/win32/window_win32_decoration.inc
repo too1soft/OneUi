@@ -29,13 +29,13 @@
         }
         // Win11：DWMWA_WINDOW_CORNER_PREFERENCE = 33，DWMWCP_ROUND = 2 / DWMWCP_DONOTROUND = 1。
         const DWORD attr = 33;
-        const DWORD pref = (cornerRadiusLogical_ > 0.0f) ? 2 : 1;
+        const bool square = cornerRadiusLogical_ <= 0.0f || borderlessMaximized_ || options_.fullscreen;
+        const DWORD pref = square ? 1 : 2;
         // DWM rounding and explicit square corners survive a size change.
         // Clearing a window region generates more window-position messages.
         if (sizeIndependentCornerPreference_ == pref) return;
         const bool dwmRounded = SUCCEEDED(DwmSetWindowAttribute(hwnd_, attr, &pref, sizeof(pref)));
 
-        const bool square = cornerRadiusLogical_ <= 0.0f || borderlessMaximized_ || options_.fullscreen;
         if (dwmRounded || square) {
             // A maximized/fullscreen fallback can need a clipped region again
             // on restore, even when its requested preference is unchanged.

@@ -254,6 +254,8 @@
             if (options_.fullscreen) {
                 if (!fullscreenApplied_) {
                     GetWindowRect(hwnd_, &savedFullscreenRect_);
+                    savedStyle_ = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_STYLE));
+                    savedExStyle_ = static_cast<DWORD>(GetWindowLongPtrW(hwnd_, GWL_EXSTYLE));
                     fullscreenApplied_ = true;
                 }
 
@@ -262,6 +264,13 @@
                 monitorInfo.cbSize = sizeof(monitorInfo);
                 GetMonitorInfoW(monitor, &monitorInfo);
                 const RECT& bounds = monitorInfo.rcMonitor;
+                const DWORD fullscreenStyle = WS_POPUP | (IsWindowVisible(hwnd_) ? WS_VISIBLE : 0);
+                SetWindowLongPtrW(hwnd_, GWL_STYLE, fullscreenStyle);
+                SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, windowExStyle());
+                const MARGINS margins{0, 0, 0, 0};
+                DwmExtendFrameIntoClientArea(hwnd_, &margins);
+                sizeIndependentCornerPreference_ = 0;
+                applyRoundedCorners();
                 SetWindowPos(
                     hwnd_,
                     options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
@@ -269,13 +278,22 @@
                     bounds.top,
                     bounds.right - bounds.left,
                     bounds.bottom - bounds.top,
-                    SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+                    SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
                 finishWindowStateChange();
                 return;
             }
 
             if (fullscreenApplied_) {
                 fullscreenApplied_ = false;
+                const DWORD restoreStyle =
+                    (savedStyle_ ? (savedStyle_ & ~WS_VISIBLE) : windowStyle()) |
+                    (IsWindowVisible(hwnd_) ? WS_VISIBLE : 0);
+                const DWORD restoreExStyle = savedExStyle_ ? savedExStyle_ : windowExStyle();
+                SetWindowLongPtrW(hwnd_, GWL_STYLE, restoreStyle);
+                SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, restoreExStyle);
+                applyBorderlessShadow();
+                sizeIndependentCornerPreference_ = 0;
+                applyRoundedCorners();
                 SetWindowPos(
                     hwnd_,
                     options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
@@ -283,7 +301,7 @@
                     savedFullscreenRect_.top,
                     savedFullscreenRect_.right - savedFullscreenRect_.left,
                     savedFullscreenRect_.bottom - savedFullscreenRect_.top,
-                    SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+                    SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
                 finishWindowStateChange();
                 return;
             }
