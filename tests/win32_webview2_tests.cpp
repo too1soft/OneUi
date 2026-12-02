@@ -214,6 +214,10 @@ int run(bool simulateMissingRuntime) {
     require(waitFor([&] {
         return oneui_webview2_navigation_state(view.get()) == ONEUI_WEBVIEW2_NAVIGATION_FAILED;
     }), "host navigation filter did not cancel a blocked URI");
+    require(oneui_webview2_set_document_script(view.get(), L"document.title = 'Session updated'"),
+            "could not update the script after a canceled navigation");
+    require(waitFor([&] { return title(view.get()) == L"Session updated"; }),
+            "a canceled navigation stopped updates to the visible document");
     std::wcout << L"Loaded live HTML, resized to 460x295, and restored " << title(view.get()) << L"\n";
     window.reset();
     require(oneui_webview2_state(view.get()) == ONEUI_WEBVIEW2_FAILED

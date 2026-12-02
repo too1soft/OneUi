@@ -29,6 +29,7 @@ struct Host {
     int height = 0;
     OneUiWebView2State state = ONEUI_WEBVIEW2_INITIALIZING;
     OneUiWebView2NavigationState navigation = ONEUI_WEBVIEW2_NAVIGATION_IDLE;
+    bool documentAvailable = false;
     UINT64 navigationId = 0;
     HRESULT error = S_OK;
     ComPtr<ICoreWebView2Controller> controller;
@@ -143,7 +144,10 @@ HRESULT configureBrowser(const std::shared_ptr<Host>& host) {
                 if (FAILED(args->get_IsSuccess(&succeeded))) succeeded = FALSE;
                 live->navigation = succeeded ? ONEUI_WEBVIEW2_NAVIGATION_SUCCEEDED
                                             : ONEUI_WEBVIEW2_NAVIGATION_FAILED;
-                if (succeeded && live->browser && live->container) live->applyDocumentScript();
+                if (succeeded) live->documentAvailable = true;
+                if (live->documentAvailable && live->browser && live->container) {
+                    live->applyDocumentScript();
+                }
             }
             return S_OK;
         });
@@ -318,7 +322,7 @@ int oneui_webview2_set_document_script(OneUiWebView2* view, const wchar_t* scrip
     } catch (const std::bad_alloc&) {
         return 0;
     }
-    return host.navigation != ONEUI_WEBVIEW2_NAVIGATION_SUCCEEDED ||
+    return !host.documentAvailable || host.navigation == ONEUI_WEBVIEW2_NAVIGATION_LOADING ||
         (host.browser && SUCCEEDED(host.applyDocumentScript()));
 }
 
