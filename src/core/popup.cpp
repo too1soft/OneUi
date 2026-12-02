@@ -486,7 +486,7 @@ bool Popup::onKeyDown(const KeyEvent& event) {
         return false;
     }
 
-    if (isOpen() && closeOnEscape_ && event.key == Key::Escape) {
+    if (isOpen() && closeOnEscape_ && event.key == Key::Escape && !hasTextComposition()) {
         setOpen(false);
         return true;
     }
@@ -494,6 +494,11 @@ bool Popup::onKeyDown(const KeyEvent& event) {
         focusChild(nullptr);
     }
     return focusedChild_ ? focusedChild_->onKeyDown(event) : false;
+}
+
+bool Popup::hasTextComposition() const {
+    auto child = activeFocusChild();
+    return child && child->hasTextComposition();
 }
 
 bool Popup::onTextInput(wchar_t character) {
@@ -514,6 +519,32 @@ bool Popup::onTextInputText(const std::wstring& text) {
         focusChild(nullptr);
     }
     return focusedChild_ ? focusedChild_->onTextInputText(text) : false;
+}
+
+bool Popup::onTextCommitted(const std::wstring& text) {
+    auto child = activeFocusChild();
+    return child && child->onTextCommitted(text);
+}
+
+TextInputState Popup::textInputState() const {
+    auto child = activeFocusChild();
+    return child ? child->textInputState() : TextInputState{};
+}
+
+void Popup::setTextComposition(std::wstring text, std::size_t caret) {
+    if (auto child = activeFocusChild()) {
+        child->setTextComposition(std::move(text), caret);
+    }
+}
+
+bool Popup::replaceTextRange(std::size_t start, std::size_t end, const std::wstring& text) {
+    auto child = activeFocusChild();
+    return child && child->replaceTextRange(start, end, text);
+}
+
+Rect Popup::textInputCaretRect() const {
+    auto child = activeFocusChild();
+    return child ? child->textInputCaretRect() : frame();
 }
 
 bool Popup::onFocusChanged(bool focused) {

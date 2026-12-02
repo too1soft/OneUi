@@ -47,10 +47,17 @@ public:
     bool onMouseUp(const MouseEvent& event) override;
     bool onMouseWheel(const MouseWheelEvent& event) override;
     bool onKeyDown(const KeyEvent& event) override;
+    bool hasTextComposition() const override;
     bool onTextInput(wchar_t character) override;
     bool onTextInputText(const std::wstring& text) override;
+    bool onTextCommitted(const std::wstring& text) override;
+    TextInputState textInputState() const override;
+    void setTextComposition(std::wstring text, std::size_t caret) override;
+    bool replaceTextRange(std::size_t start, std::size_t end, const std::wstring& text) override;
+    Rect textInputCaretRect() const override;
     bool onFocusChanged(bool focused) override;
     bool isFocusable() const override;
+    std::shared_ptr<Widget> activeFocusChild() const override;
     CursorKind cursor(Point point) const override;
     void setFocusVisible(bool visible) override;
     bool tickAnimations(double nowMs) override;

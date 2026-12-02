@@ -305,12 +305,49 @@ bool FormField::onKeyDown(const KeyEvent& event) {
     return interactive() && child_ ? child_->onKeyDown(event) : false;
 }
 
+bool FormField::hasTextComposition() const {
+    auto child = activeFocusChild();
+    return child && child->hasTextComposition();
+}
+
 bool FormField::onTextInput(wchar_t character) {
     return interactive() && child_ ? child_->onTextInput(character) : false;
 }
 
 bool FormField::onTextInputText(const std::wstring& text) {
     return interactive() && child_ ? child_->onTextInputText(text) : false;
+}
+
+bool FormField::onTextCommitted(const std::wstring& text) {
+    auto child = activeFocusChild();
+    return child && child->onTextCommitted(text);
+}
+
+TextInputState FormField::textInputState() const {
+    auto child = activeFocusChild();
+    return child ? child->textInputState() : TextInputState{};
+}
+
+void FormField::setTextComposition(std::wstring text, std::size_t caret) {
+    if (auto child = activeFocusChild()) {
+        child->setTextComposition(std::move(text), caret);
+    }
+}
+
+bool FormField::replaceTextRange(std::size_t start, std::size_t end, const std::wstring& text) {
+    auto child = activeFocusChild();
+    return child && child->replaceTextRange(start, end, text);
+}
+
+Rect FormField::textInputCaretRect() const {
+    auto child = activeFocusChild();
+    return child ? child->textInputCaretRect() : frame();
+}
+
+std::shared_ptr<Widget> FormField::activeFocusChild() const {
+    return interactive() && child_ && child_->visible() && child_->focused()
+        ? child_
+        : std::shared_ptr<Widget>{};
 }
 
 bool FormField::onFocusChanged(bool focused) {

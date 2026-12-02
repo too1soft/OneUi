@@ -402,7 +402,8 @@ class CocoaWindow final : public platform::DesktopWindow {
                                [native_ standardWindowButton:NSWindowMiniaturizeButton],
                                [native_ standardWindowButton:NSWindowZoomButton]};
         if (!buttons[0] || !buttons[1] || !buttons[2]) return;
-        NSView* container = buttons[0].superview.superview; // NSTitlebarContainerView
+        NSView* titlebar = buttons[0].superview;           // NSTitlebarView
+        NSView* container = titlebar ? titlebar.superview : nil; // NSTitlebarContainerView
         if (!container) return;
         const NSSize button = buttons[0].frame.size;
         const CGFloat caption = std::max<CGFloat>(captionHeight_ * contentScale_, button.height);
@@ -410,11 +411,20 @@ class CocoaWindow final : public platform::DesktopWindow {
         bar.size.height = caption;
         bar.origin.y = native_.frame.size.height - caption;
         container.frame = bar;
+        titlebar.frame = container.bounds;
         const CGFloat y = std::round((caption - button.height) / 2);
         for (int i = 0; i < 3; ++i)
             [buttons[i] setFrameOrigin:NSMakePoint(kTrafficLightLeading + i * kTrafficLightStep, y)];
     }
-    void didExitFullScreen() { layoutTrafficLights(); }
+    void didEnterFullScreen() {
+        queueStateChange();
+        resized();
+    }
+    void didExitFullScreen() {
+        queueStateChange();
+        layoutTrafficLights();
+        resized();
+    }
     // Clicking the Dock icon with no visible window brings back a window that
     // was closed to the tray (or minimized), as macOS users expect.
     static void reopenFromDock() {
@@ -600,6 +610,9 @@ class CocoaWindow final : public platform::DesktopWindow {
         NSMenu* window = [[NSMenu alloc] initWithTitle:text(@"窗口", @"Window")];
         [window addItemWithTitle:text(@"最小化", @"Minimize") action:@selector(performMiniaturize:) keyEquivalent:@"m"];
         [window addItemWithTitle:text(@"缩放", @"Zoom") action:@selector(performZoom:) keyEquivalent:@""];
+        NSMenuItem* fullscreen = [window addItemWithTitle:text(@"进入全屏幕", @"Enter Full Screen")
+                                                   action:@selector(toggleFullScreen:) keyEquivalent:@"f"];
+        fullscreen.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
         [window addItem:NSMenuItem.separatorItem];
         [window addItemWithTitle:text(@"前置全部窗口", @"Bring All to Front") action:@selector(arrangeInFront:) keyEquivalent:@""];
         NSMenuItem* windowItem = [NSMenuItem new];
@@ -613,6 +626,14 @@ class CocoaWindow final : public platform::DesktopWindow {
         native_.titlebarAppearsTransparent = overlay;
         native_.titleVisibility = overlay ? NSWindowTitleHidden : NSWindowTitleVisible;
         if (overlay) native_.tabbingMode = NSWindowTabbingModeDisallowed;
+        NSWindowCollectionBehavior behavior = native_.collectionBehavior;
+        if (options_.resizable) {
+            behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+            behavior &= ~NSWindowCollectionBehaviorFullScreenNone;
+        } else {
+            behavior &= ~NSWindowCollectionBehaviorFullScreenPrimary;
+        }
+        native_.collectionBehavior = behavior;
         layoutTrafficLights();
     }
     // The app caption covers the system title bar, so its empty area follows
@@ -665,6 +686,10 @@ class CocoaWindow final : public platform::DesktopWindow {
     (void)n;
     if (_owner)
         _owner->resized();
+}
+- (void)windowDidEnterFullScreen:(NSNotification *)n {
+    (void)n;
+    if (_owner) _owner->didEnterFullScreen();
 }
 - (void)windowDidExitFullScreen:(NSNotification *)n {
     (void)n;
