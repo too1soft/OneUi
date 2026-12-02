@@ -15,6 +15,17 @@ int main() {
     const std::string utf8 = u8"中文😀A";
     expect(oneui::platform::logicalKey(oneui::platform::asciiVirtualKey('.')) != oneui::Key::Delete,
            "Period must not become Delete in the native key namespace");
+    for (const char ch : std::string("!@#$%^&*()_+{}|:\"<>?~")) {
+        const auto vk = oneui::platform::asciiVirtualKey(static_cast<unsigned char>(ch));
+        const auto logical = oneui::platform::logicalKey(vk);
+        expect(oneui::platform::printableVirtualKey(vk),
+               "Shifted ASCII symbol must map to a printable virtual key");
+        expect(logical != oneui::Key::Up && logical != oneui::Key::Down &&
+                   logical != oneui::Key::Left && logical != oneui::Key::Right &&
+                   logical != oneui::Key::Home && logical != oneui::Key::End &&
+                   logical != oneui::Key::PageUp && logical != oneui::Key::PageDown,
+               "Shifted ASCII symbol must never collide with navigation keys");
+    }
     const auto wide = oneui::unicode::fromUtf8(utf8);
     expect(oneui::unicode::toUtf8(wide) == utf8, "UTF-8/native wchar round trip");
     expect(oneui::unicode::toUtf8(oneui::unicode::fromUtf8("\xF0\x28\x8C\x28")) == u8"�(�(",

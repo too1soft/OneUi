@@ -110,6 +110,29 @@ static unsigned int virtualKey(NSEvent *event) {
         return 92;
     case 57:
         return 20;
+    // Map ANSI top-row digits directly by hardware keyCode so Shift+1..0
+    // (!@#$%^&*()) never depend on charactersIgnoringModifiers (which still
+    // applies Shift on AppKit) and never collide with VK_LEFT/VK_UP/VK_DOWN.
+    case 18:
+        return '1';
+    case 19:
+        return '2';
+    case 20:
+        return '3';
+    case 21:
+        return '4';
+    case 23:
+        return '5';
+    case 22:
+        return '6';
+    case 26:
+        return '7';
+    case 28:
+        return '8';
+    case 25:
+        return '9';
+    case 29:
+        return '0';
     default:
         break;
     }
