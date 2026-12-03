@@ -290,4 +290,17 @@ impl UiDispatcher {
         };
         Ok(())
     }
+
+    /// Borrows the platform handle for a synchronous operation on the owning
+    /// window thread. The caller must not let the handle escape the callback.
+    pub unsafe fn with_platform_handle<R>(
+        &self,
+        callback: impl FnOnce(*mut std::ffi::c_void) -> R,
+    ) -> Option<R> {
+        if std::thread::current().id() != self.state.ui_thread {
+            return None;
+        }
+        self.state
+            .with_raw(|raw| callback(unsafe { sys::oneui_window_native_handle(raw) }))
+    }
 }

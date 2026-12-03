@@ -119,6 +119,8 @@ mod dispatcher;
 pub mod view;
 #[cfg(all(windows, feature = "webview2"))]
 pub mod webview2;
+#[cfg(all(target_os = "macos", feature = "wkwebview"))]
+pub mod wkwebview;
 pub use dispatcher::UiDispatcher;
 use dispatcher::{trace_ui_task, WindowState};
 

@@ -1,6 +1,6 @@
 //! Optional Win32 WebView2 host from the OneUI SDK.
 
-use crate::{sys, UiDispatcher, Window};
+use crate::{UiDispatcher, Window};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::os::windows::ffi::OsStrExt;
@@ -137,21 +137,6 @@ impl WebView2 {
             return None;
         }
         Some(String::from_utf16_lossy(&text[..written - 1]))
-    }
-}
-
-impl UiDispatcher {
-    /// Borrows the platform handle for a synchronous operation on the owning
-    /// window thread. The caller must not let the handle escape the callback.
-    pub unsafe fn with_platform_handle<R>(
-        &self,
-        callback: impl FnOnce(*mut c_void) -> R,
-    ) -> Option<R> {
-        if std::thread::current().id() != self.state.ui_thread {
-            return None;
-        }
-        self.state
-            .with_raw(|raw| callback(unsafe { sys::oneui_window_native_handle(raw) }))
     }
 }
 
