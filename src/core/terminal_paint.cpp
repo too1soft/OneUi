@@ -267,14 +267,73 @@ void TerminalView::paint(Canvas& canvas) {
             Color next{0, 0, 0, 0};
             if (!uniformBackground(end, next) || !sameColor(color, next)) break;
         }
+        const float left = std::round(terminalBounds.x + metrics.cellWidth * static_cast<float>(firstColumn));
+        const float right = std::round(terminalBounds.x + metrics.cellWidth * static_cast<float>(lastColumn));
+        const float top = std::round(bounds.y + metrics.cellHeight * static_cast<float>(row));
+        const float bottom = std::round(bounds.y + metrics.cellHeight * static_cast<float>(end));
         canvas.fillRect(Rect{
-            terminalBounds.x + metrics.cellWidth * firstColumn,
-            bounds.y + metrics.cellHeight * row,
-            metrics.cellWidth * (lastColumn - firstColumn),
-            metrics.cellHeight * (end - row),
+            left,
+            top,
+            std::max(0.0f, right - left),
+            std::max(0.0f, bottom - top),
         }, color);
         for (auto filled = row; filled < end; ++filled) filledRows[filled] = true;
         row = end;
+    }
+
+    // Merge contiguous same-background spans on mixed-color rows (e.g. Starship /
+    // Powerline prompts with Nerd Font icons) and snap edges to integer coordinates
+    // so fractional cell widths never expose 1px seams between adjacent blocks.
+    for (std::uint16_t row = firstRow; row < lastRow; ++row) {
+        if (filledRows[row]) continue;
+        const float top = std::round(bounds.y + metrics.cellHeight * static_cast<float>(row));
+        const float bottom = std::round(bounds.y + metrics.cellHeight * static_cast<float>(row + 1));
+        const float rowHeight = std::max(0.0f, bottom - top);
+        std::uint16_t col = firstColumn;
+        if (col > 0) {
+            const TerminalCell* first = cellAt(row, col);
+            if (first && hasStyle(*first, TerminalCellWideContinuation)) {
+                --col;
+            }
+        }
+        while (col < lastColumn) {
+            const TerminalCell* cell = cellAt(row, col);
+            if (!cell) {
+                ++col;
+                continue;
+            }
+            const bool wide = hasStyle(*cell, TerminalCellWide);
+            const std::uint16_t span = wide ? 2 : 1;
+            const PaintStyle style = styleFor(*cell, row, col);
+            const bool drawBg = !sameColor(style.background, background_) ||
+                (style.cursor && focused() && cursorStyle_ == TerminalCursorStyle::Block);
+            if (!drawBg) {
+                col = static_cast<std::uint16_t>(std::min<std::uint32_t>(columns_, col + span));
+                continue;
+            }
+            const Color bgColor = style.background;
+            std::uint16_t endCol = static_cast<std::uint16_t>(std::min<std::uint32_t>(columns_, col + span));
+            while (endCol < lastColumn) {
+                const TerminalCell* next = cellAt(row, endCol);
+                if (!next) break;
+                if (hasStyle(*next, TerminalCellWideContinuation)) {
+                    ++endCol;
+                    continue;
+                }
+                const PaintStyle nextStyle = styleFor(*next, row, endCol);
+                const bool nextDrawBg = !sameColor(nextStyle.background, background_) ||
+                    (nextStyle.cursor && focused() && cursorStyle_ == TerminalCursorStyle::Block);
+                if (!nextDrawBg || !sameColor(bgColor, nextStyle.background)) {
+                    break;
+                }
+                const std::uint16_t nextSpan = hasStyle(*next, TerminalCellWide) ? 2 : 1;
+                endCol = static_cast<std::uint16_t>(std::min<std::uint32_t>(columns_, endCol + nextSpan));
+            }
+            const float left = std::round(terminalBounds.x + metrics.cellWidth * static_cast<float>(col));
+            const float right = std::round(terminalBounds.x + metrics.cellWidth * static_cast<float>(endCol));
+            canvas.fillRect(Rect{left, top, std::max(0.0f, right - left), rowHeight}, bgColor);
+            col = endCol;
+        }
     }
 
     const auto paintTextRun = [&](std::uint16_t row,
@@ -288,10 +347,6 @@ void TerminalView::paint(Canvas& canvas) {
             metrics.cellWidth * static_cast<float>(span),
             metrics.cellHeight,
         };
-        if (!filledRows[row] && (!sameColor(style.background, background_) ||
-            (style.cursor && focused() && cursorStyle_ == TerminalCursorStyle::Block))) {
-            canvas.fillRect(runRect, style.background);
-        }
         if (style.textVisible && !text.empty()) {
             canvas.drawTextCells(
                 text,

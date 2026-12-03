@@ -62,6 +62,11 @@ bool TerminalView::onMouseDown(const MouseEvent& event) {
         clearSelection();
         return true;
     }
+    if (event.button == MouseButton::Right && !event.shift &&
+        rightButtonAction_ != TerminalAuxiliaryButtonAction::Ignore) {
+        handleAuxiliaryButton(event);
+        return true;
+    }
     if (mouseReporting_ && !event.shift && !selecting_ && onPointer_) {
         reportedButton_ = event.button;
         reportPointer(

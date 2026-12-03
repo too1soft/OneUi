@@ -925,6 +925,12 @@ void testAuxiliaryButtonPoliciesRespectRemoteMouseOwnership() {
     terminal.onMouseDown(shifted);
     expectEqual("terminal shift restores local middle policy", pasted == L"whoami" ? 1 : 0, 1);
     expectEqual("terminal shift bypass is not reported remotely", static_cast<int>(pointers.size()), 1);
+
+    terminal.setRightButtonAction(oneui::TerminalAuxiliaryButtonAction::Paste);
+    clipboard->setText(L"vim-paste");
+    terminal.onMouseDown(oneui::MouseEvent{{6.0f, 8.0f}, oneui::MouseButton::Right});
+    expectEqual("terminal right-button paste wins over remote mouse reporting", pasted == L"vim-paste" ? 1 : 0, 1);
+    expectEqual("terminal right-button paste does not leak to remote mouse reporting", static_cast<int>(pointers.size()), 1);
 }
 
 void testProgrammaticSelectionUsesHalfOpenCellRanges() {

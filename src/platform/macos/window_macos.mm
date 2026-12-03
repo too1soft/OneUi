@@ -270,8 +270,10 @@ class CocoaWindow final : public platform::DesktopWindow {
                     [item->view_ syncTextInput];
                     if (std::find(windows.begin(), windows.end(), item) == windows.end())
                         continue;
-                    if (item->needsPaint() && item->shown_)
+                    if (item->needsPaint() && item->shown_) {
                         [item->view_ setNeedsDisplay:YES];
+                        [item->view_ displayIfNeeded];
+                    }
                 }
                 if (windows.empty())
                     break;
@@ -289,8 +291,17 @@ class CocoaWindow final : public platform::DesktopWindow {
                                                     untilDate:deadline
                                                        inMode:NSDefaultRunLoopMode
                                                       dequeue:YES];
-                if (event)
-                    [NSApp sendEvent:event];
+                if (event) {
+                    if (event.type == NSEventTypeApplicationDefined && event.subtype == 0) {
+                        while ([NSApp nextEventMatchingMask:NSEventMaskApplicationDefined
+                                                  untilDate:nil
+                                                     inMode:NSDefaultRunLoopMode
+                                                    dequeue:YES]) {
+                        }
+                    } else {
+                        [NSApp sendEvent:event];
+                    }
+                }
             }
         }
         return 0;
@@ -326,7 +337,10 @@ class CocoaWindow final : public platform::DesktopWindow {
             if (std::find(windows.begin(), windows.end(), item) == windows.end()) continue;
             [item->view_ syncTextInput];
             if (std::find(windows.begin(), windows.end(), item) == windows.end()) continue;
-            if (item->needsPaint() && item->shown_) [item->view_ setNeedsDisplay:YES];
+            if (item->needsPaint() && item->shown_) {
+                [item->view_ setNeedsDisplay:YES];
+                [item->view_ displayIfNeeded];
+            }
         }
         [NSApp updateWindows];
         NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
@@ -399,7 +413,12 @@ class CocoaWindow final : public platform::DesktopWindow {
     }
     void nativeFocus(bool value) {
         const auto alive = lifetime_;
-        if (!value) [view_ cancelComposition];
+        if (!value) {
+            [view_ cancelComposition];
+        } else if (native_ && view_ &&
+                   (native_.firstResponder == nil || native_.firstResponder == native_)) {
+            [native_ makeFirstResponder:view_];
+        }
         if (*alive && !isClosed()) focus(value);
     }
     void setTitleBarDragMetrics(float height, float reserved) override {
@@ -466,6 +485,10 @@ class CocoaWindow final : public platform::DesktopWindow {
         return Window::prepareContentTransfer(subtree);
     }
     void draw() {
+        if (drawing_ || isClosed()) return;
+        struct DrawGuard { bool& flag; ~DrawGuard() { flag = false; } };
+        drawing_ = true;
+        DrawGuard guard{drawing_};
         if (paintGpu()) return;
         const auto &data = render();
         const auto size = clientPixelSize();
@@ -670,6 +693,7 @@ class CocoaWindow final : public platform::DesktopWindow {
     NSWindow *native_ = nil;
     Size minimum_{};
     float captionHeight_ = 0;
+    bool drawing_ = false;
     OneUiNativeView *view_ = nil;
     OneUiNativeDelegate *delegate_ = nil;
 };
