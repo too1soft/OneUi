@@ -1,4 +1,6 @@
 #include "window_operations_macos.h"
+#include "window_backdrop_macos.h"
+#include "oneui/platform/window_backdrop_macos.h"
 #include "application_events_macos.h"
 #include "dock_drag_macos.h"
 #include "include/core/SkFontMgr.h"
@@ -301,6 +303,7 @@ class CocoaWindow final : public platform::DesktopWindow {
         finishClose();
         windows.erase(std::remove(windows.begin(), windows.end(), this), windows.end());
         view_.owner = nullptr;
+        backdrop_.reset();
         delegate_.owner = nullptr;
         native_.delegate = nil;
         [native_ close];
@@ -332,6 +335,17 @@ class CocoaWindow final : public platform::DesktopWindow {
         if (event) [NSApp sendEvent:event];
     }
     NativeWindowHandle nativeHandle() const override { return (__bridge void *)native_; }
+    bool setSystemBackdrop(int mode) {
+        if (!native_ || !view_ || isClosed() || mode < -1 || mode > 1) return false;
+        if (mode == -1) return true;
+        const bool enabled = mode == 1;
+        if (backdrop_.active() == enabled) return true;
+        backdrop_.configure(native_, view_, enabled);
+        setGpuOpaque(!enabled);
+        [native_ invalidateShadow];
+        requestRedraw();
+        return true;
+    }
     void setTitle(std::wstring title) override {
         assertUiThread();
         options_.title = std::move(title);
@@ -463,6 +477,7 @@ class CocoaWindow final : public platform::DesktopWindow {
                                          provider, nullptr, false, kCGRenderingIntentDefault);
         CGContextRef context = NSGraphicsContext.currentContext.CGContext;
         CGContextSaveGState(context);
+        if (backdrop_.active()) CGContextSetBlendMode(context, kCGBlendModeCopy);
         CGContextTranslateCTM(context, 0, logicalSize_.height);
         CGContextScaleCTM(context, 1, -1);
         CGContextDrawImage(context, CGRectMake(0, 0, logicalSize_.width, logicalSize_.height), image);
@@ -533,6 +548,7 @@ class CocoaWindow final : public platform::DesktopWindow {
     }
 
   protected:
+    bool transparentClient() const override { return backdrop_.active(); }
     void contentScaleChanged() override {
         setMinimumClientSize(minimum_);
         layoutTrafficLights();
@@ -650,6 +666,7 @@ class CocoaWindow final : public platform::DesktopWindow {
         return NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
                (options_.resizable ? NSWindowStyleMaskResizable : 0);
     }
+    WindowBackdrop backdrop_;
     NSWindow *native_ = nil;
     Size minimum_{};
     float captionHeight_ = 0;
@@ -1030,3 +1047,13 @@ std::vector<MonitorInfo> enumerateMonitors() {
 namespace rendering {
 } // namespace rendering
 } // namespace oneui
+
+int oneui_cocoa_set_window_backdrop(void* handle, int mode) {
+    if (![NSThread isMainThread] || !handle) return 0;
+    NSWindow* window = (__bridge NSWindow*)handle;
+    if (![window isKindOfClass:[OneUiNativeWindow class]]) return 0;
+    id<NSWindowDelegate> delegate = window.delegate;
+    if (![delegate isKindOfClass:[OneUiNativeDelegate class]]) return 0;
+    auto* owner = ((OneUiNativeDelegate*)delegate).owner;
+    return owner && owner->setSystemBackdrop(mode) ? 1 : 0;
+}

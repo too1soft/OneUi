@@ -4,6 +4,7 @@
 #include "internal/frame_profile.h"
 #include "internal/developer_tools.h"
 #include "include/core/SkCanvas.h"
+#include "include/core/SkColor.h"
 #include "include/core/SkGraphics.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkSurface.h"
@@ -416,6 +417,9 @@ void DesktopWindow::initializeGpu(void* display, void* window) {
     rendererInfo_.vsync = gpu_ && gpu_->vsync();
     ++rendererInfo_.backendChanges;
 }
+void DesktopWindow::setGpuOpaque(bool opaque) {
+    if (gpu_) gpu_->setOpaque(opaque);
+}
 void DesktopWindow::releaseGpu() { gpu_.reset(); }
 bool DesktopWindow::setDeveloperTools(DeveloperOptions options) {
     assertUiThread();
@@ -558,7 +562,11 @@ DeveloperFrame DesktopWindow::paintScene(SkCanvas& target, bool fullFrame) {
     const Rect dirty = fullFrame || showOverlay ? Rect{0, 0, logicalSize_.width, logicalSize_.height} : *dirty_;
     dirty_.reset(); // Invalidations raised during layout/paint belong to the next frame.
     canvas->clipRect(dirty);
-    canvas->fillRect(dirty, colors::Surface, 0);
+    if (transparentClient()) {
+        sk->clear(SK_ColorTRANSPARENT);
+    } else {
+        canvas->fillRect(dirty, colors::Surface, 0);
+    }
     paintChrome(*canvas);
     if (content_ && content_->visible()) {
         const auto client = clientSize();

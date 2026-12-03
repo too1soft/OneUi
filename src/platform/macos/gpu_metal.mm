@@ -80,6 +80,7 @@ public:
         drawable_ = nil;
         return true;
     }
+    void setOpaque(bool opaque) override { layer_.opaque = opaque ? YES : NO; }
     RenderBackend backend() const override { return RenderBackend::Metal; }
     std::string device() const override { return device_.name.UTF8String ?: "Metal"; }
     bool vsync() const override { return layer_.displaySyncEnabled; }
