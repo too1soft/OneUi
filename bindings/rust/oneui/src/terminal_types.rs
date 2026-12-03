@@ -48,6 +48,8 @@ pub mod terminal_style {
     pub const CONCEAL: u32 = 1 << 9;
     pub const STRIKETHROUGH: u32 = 1 << 10;
     pub const OVERLINE: u32 = 1 << 11;
+    /// Last cell of a row continued on the next physical row.
+    pub const SOFT_WRAP: u32 = 1 << 12;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

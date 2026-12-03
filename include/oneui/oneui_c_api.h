@@ -542,7 +542,8 @@ enum {
     OneUiTerminalCellBlinkRapid = 1u << 8,
     OneUiTerminalCellConceal = 1u << 9,
     OneUiTerminalCellStrikethrough = 1u << 10,
-    OneUiTerminalCellOverline = 1u << 11
+    OneUiTerminalCellOverline = 1u << 11,
+    OneUiTerminalCellSoftWrap = 1u << 12 /* Last cell of a row continued on the next row. */
 };
 
 #define ONEUI_UTF8_ABI_VERSION 47u

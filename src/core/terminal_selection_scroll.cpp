@@ -22,11 +22,15 @@ void TerminalView::rememberSelectionViewport() {
     selectionRows_.erase(selectionRows_.upper_bound(last), selectionRows_.end());
     for (std::uint16_t row = 0; row < rows_; ++row) {
         auto& line = selectionRows_[top + row];
-        line.clear();
-        line.reserve(columns_);
+        line.wraps = selectedRowWraps(row);
+        line.contentColumns = 0;
+        line.cells.clear();
+        line.cells.reserve(columns_);
         for (std::uint16_t column = 0; column < columns_; ++column) {
             const auto* cell = cellAt(row, column);
-            line.push_back(!cell || hasStyle(*cell, TerminalCellWideContinuation) ? L""
+            const bool wideContinuation = cell && hasStyle(*cell, TerminalCellWideContinuation);
+            if (cell && (!cell->text.empty() || wideContinuation)) line.contentColumns = column + 1;
+            line.cells.push_back(!cell || wideContinuation ? L""
                 : cell->text.empty() ? L" " : cell->text);
         }
     }
@@ -53,7 +57,18 @@ void TerminalView::selectionScrolled(std::uint64_t historyRows, std::uint64_t of
     if (selecting_) requestAnimationFrame();
 }
 
-std::wstring TerminalView::selectedRowText(std::int64_t row, std::uint16_t from, std::uint16_t to) const {
+bool TerminalView::selectedRowWraps(std::int64_t row) const {
+    if (row >= 0 && row < rows_) {
+        const auto* cell = cellAt(static_cast<std::uint16_t>(row), columns_ - 1);
+        return cell && hasStyle(*cell, TerminalCellSoftWrap);
+    }
+    const auto top = static_cast<std::int64_t>(historyRows_ - scrollbackOffset_);
+    const auto cached = selectionRows_.find(top + row);
+    return cached != selectionRows_.end() && cached->second.wraps;
+}
+
+std::wstring TerminalView::selectedRowText(
+    std::int64_t row, std::uint16_t from, std::uint16_t to, bool continues) const {
     const auto top = static_cast<std::int64_t>(historyRows_ - scrollbackOffset_);
     const bool visible = row >= 0 && row < rows_;
     const auto cached = selectionRows_.find(top + row);
@@ -63,12 +78,25 @@ std::wstring TerminalView::selectedRowText(std::int64_t row, std::uint16_t from,
             if (!cell || hasStyle(*cell, TerminalCellWideContinuation)) return {};
             return cell->text.empty() ? L" " : cell->text;
         }
-        return cached != selectionRows_.end() && column < cached->second.size() ? cached->second[column] : L"";
+        return cached != selectionRows_.end() && column < cached->second.cells.size()
+            ? cached->second.cells[column] : L"";
     };
+    if (continues && visible) {
+        // A double-width glyph can leave an unused cell before the wrap.
+        while (to > from) {
+            const auto* cell = cellAt(static_cast<std::uint16_t>(row), to - 1);
+            if (cell && (!cell->text.empty() || hasStyle(*cell, TerminalCellWideContinuation))) break;
+            --to;
+        }
+    } else if (continues && cached != selectionRows_.end()) {
+        to = std::min(to, cached->second.contentColumns);
+    }
     if (from > 0 && from < columns_ && textAt(from).empty()) --from;
     std::wstring result;
     for (auto column = from; column < to; ++column) result += textAt(column);
-    while (!result.empty() && result.back() == L' ') result.pop_back();
+    if (!continues) {
+        while (!result.empty() && result.back() == L' ') result.pop_back();
+    }
     return result;
 }
 
