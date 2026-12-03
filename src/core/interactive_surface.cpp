@@ -97,6 +97,7 @@ void InteractiveSurface::setOnDrag(std::function<void(const PointerDragEvent&)> 
     dragThreshold_ = std::isfinite(threshold) ? std::max(0.0f, threshold) : 7.0f;
 }
 void InteractiveSurface::setPointerCursor(CursorKind cursor) { pointerCursor_ = cursor; }
+void InteractiveSurface::setGrabOnDrag(bool enabled) { grabOnDrag_ = enabled; }
 void InteractiveSurface::finishDrag(PointerDragPhase phase, const MouseEvent& event) {
     const bool notify = dragging_;
     const auto callback = onDrag_;
@@ -321,11 +322,18 @@ bool InteractiveSurface::onFocusChanged(bool focused) {
 }
 
 CursorKind InteractiveSurface::cursor(Point point) const {
+    const bool deferredGrab = grabOnDrag_ && pointerCursor_ == CursorKind::Grab;
+    if (deferredGrab && interactive() && dragging_) {
+        return CursorKind::Grab;
+    }
     const auto childCursor = View::cursor(point);
     if (childCursor != CursorKind::Default) {
         return childCursor;
     }
-    return interactive() && (contains(point) || dragging_) ? pointerCursor_ : CursorKind::Default;
+    if (!interactive() || (!contains(point) && !dragging_)) {
+        return CursorKind::Default;
+    }
+    return deferredGrab ? CursorKind::Pointer : pointerCursor_;
 }
 
 bool InteractiveSurface::isFocusable() const {

@@ -268,6 +268,10 @@ void Mount::set(Element &e, const std::string &key, const std::string &value) {
         set(e, key, wide(value));
 }
 void Mount::set(Element &e, const std::string &key, bool value) {
+    if (e.component == "InteractiveSurface" && key == "grab-on-drag") {
+        e.as<InteractiveSurface>()->setGrabOnDrag(value);
+        return;
+    }
     if (e.component == "Dialog") {
         if (key == "edge-to-edge-content") { e.as<Dialog>()->setEdgeToEdgeContent(value); return; }
         if (key == "close-centered") { e.as<Dialog>()->setCloseCentered(value); return; }

@@ -20,7 +20,7 @@ enum class ValueType { None, Text, Boolean, Integer, Number, Strings, Columns, R
     X(MediaSlot, "stack", "slot-name", None) \
     X(Slider, "slider", "minimum maximum step value", Number) \
     X(Card, "card", "", None) \
-    X(InteractiveSurface, "interactive-surface", "", None) \
+    X(InteractiveSurface, "interactive-surface", "grab-on-drag", None) \
     X(ThemeScope, "theme-scope", "tokens", None) \
     X(ContainerPage, "container-page", "selected", None) \
     X(DragHandle, "drag-handle", "source domain kind threshold", None) \
@@ -140,6 +140,7 @@ constexpr ValueType propertyType(Kind kind,std::string_view key) {
     if(key=="placeholder-when-focused")return ValueType::Boolean;
     if(key=="coalesce-edit-paint")return ValueType::Boolean;
     if(key=="clip-content")return ValueType::Boolean;
+    if(key=="grab-on-drag")return ValueType::Boolean;
     if(kind==Kind::Popup && contains("anchor-x anchor-y anchor-width anchor-height",key))return ValueType::Number;
     if(kind==Kind::ReorderableGrid) {
         if(key=="column-count")return ValueType::Integer;

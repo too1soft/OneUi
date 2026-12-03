@@ -133,6 +133,7 @@ P("InteractiveSurface", 7, "min", 3, 1, "")
 P("InteractiveSurface", 8, "name", 4, 3, "")
 P("InteractiveSurface", 9, "shrink", 3, 1, "")
 P("InteractiveSurface", 10, "visible", 1, 3, "")
+P("InteractiveSurface", 11, "grab-on-drag", 1, 3, "")
 
 E("InteractiveSurface", 1, "click", 0)
 r.at("InteractiveSurface").events.push_back({2,"pointer",{{"x",3},{"y",3},{"control",1},{"shift",1},{"click_count",2}}});
@@ -146,3 +147,4 @@ r.at("InteractiveSurface").events.push_back({4,"drag",{{"phase",2},{"origin_x",3
 r.at("InteractiveSurface").events.push_back({5,"hover",{{"hovered",1}}});
 r.at("InteractiveSurface").events.push_back({6,"focus",{{"focused",1}}});
 ++r.at("InteractiveSurface").version;
+++r.at("InteractiveSurface").version; // Opt-in grab cursor after the drag threshold.
