@@ -356,6 +356,7 @@
             animationFrameIntervalMs_ = 1000.0 / 60.0;
             return 0;
         case WM_DWMCOMPOSITIONCHANGED:
+            if (backdrop_.active()) backdrop_.extendFrame(hwnd_);
             sizeIndependentCornerPreference_ = 0;
             applyRoundedCorners();
             return DefWindowProcW(hwnd_, message, wParam, lParam);

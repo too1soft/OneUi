@@ -261,6 +261,7 @@ PIXELFORMATDESCRIPTOR openGlWindowPixelFormat() noexcept {
     format.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
     format.iPixelType = PFD_TYPE_RGBA;
     format.cColorBits = 32;
+    format.cAlphaBits = 8; // DWM consumes premultiplied alpha for transparent window backdrops.
     format.iLayerType = PFD_MAIN_PLANE;
     return format;
 }

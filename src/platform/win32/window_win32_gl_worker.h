@@ -26,6 +26,7 @@ public:
         std::uint64_t extent = 0;
         std::uint64_t serial = 0;
         bool softwareHandoff = false;
+        bool transparentBacking = false;
         bool skipResizeRaster = false;
         std::uint64_t resizeGeneration = 0;
 

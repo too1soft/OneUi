@@ -138,7 +138,7 @@
 #endif
         const int width = std::max<LONG>(1, clientRect.right - clientRect.left);
         const int height = std::max<LONG>(1, clientRect.bottom - clientRect.top);
-        const bool softwareResize = !useGPU && !IsRectEmpty(&dirtyRect) && glWorker_.drawsSoftwareResize();
+        const bool softwareResize = !backdrop_.active() && !useGPU && !IsRectEmpty(&dirtyRect) && glWorker_.drawsSoftwareResize();
         if (softwareResize) dirtyRect = clientRect;
         const bool threadedGl = !softwareResize && glWorker_.ready() && !IsRectEmpty(&dirtyRect);
         if (rasterFrame.surface && !threadedGl && !useGPU && !interactiveResizeActive_ && IsWindowVisible(hwnd_) &&
@@ -186,6 +186,7 @@
         if (threadedGl) {
             workerFrame = glWorker_.plan(width, height, dirtyRect, interactiveResizeActive_, resizeGeneration);
             dirtyRect = workerFrame.damage;
+            workerFrame.transparentBacking = backdrop_.active();
         }
         const double surfaceStartMs = currentTimeMs();
         const bool deferredHandoffPaint = deferHandoffRaster && workerFrame.softwareHandoff;
@@ -268,7 +269,13 @@
             skCanvas->clipRect(SkRect::MakeLTRB(static_cast<float>(dirtyX), static_cast<float>(dirtyY),
                 static_cast<float>(dirtyRight), static_cast<float>(dirtyBottom)));
         }
-        if (fullPaint) {
+        if (backdrop_.active()) {
+            skCanvas->save();
+            skCanvas->clipRect(SkRect::MakeLTRB(static_cast<float>(dirtyX), static_cast<float>(dirtyY),
+                static_cast<float>(dirtyRight), static_cast<float>(dirtyBottom)));
+            skCanvas->clear(SK_ColorTRANSPARENT);
+            skCanvas->restore();
+        } else if (fullPaint) {
             const auto background = colors::Surface;
             skCanvas->clear(SkColorSetARGB(background.a, background.r, background.g, background.b));
         }
@@ -288,7 +295,7 @@
                 static_cast<float>(dirtyHeight) / scale};
             canvas.save();
             canvas.clipRect(dirtyCanvasRect);
-            canvas.fillRect(dirtyCanvasRect, colors::Surface, 0.0f);
+            if (!backdrop_.active()) canvas.fillRect(dirtyCanvasRect, colors::Surface, 0.0f);
         }
 
         const auto recordResizePresentation = [&] {
@@ -435,7 +442,7 @@
             internal::traceInteractionPaint(interactionPaint, "submit_begin", "opengl");
             const double submitStartMs = currentTimeMs();
             SkCanvas* presentCanvas = windowSurface_->getCanvas();
-            presentCanvas->clear(SK_ColorBLACK);
+            presentCanvas->clear(backdrop_.active() ? SK_ColorTRANSPARENT : SK_ColorBLACK);
             const bool angleResize = angleContext_ && (windowSurface_->width() != width || windowSurface_->height() != height);
             if (angleResize) {
                 // ANGLE/D3D11 resizes its swap chain after swapping the old

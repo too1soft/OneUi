@@ -5,14 +5,25 @@
         return fn ? fn(index, dpi) : GetSystemMetrics(index);
     }
 
+public:
+    bool setSystemBackdrop(int mode) {
+        if (mode == -1) return win32::WindowBackdrop::supported();
+        if (mode != 0 && mode != 1) return false;
+        const bool enabled = mode == 1;
+        if (backdrop_.active() == enabled) return true;
+        if (!backdrop_.configure(hwnd_, enabled)) return false;
+        startupRaster_.cancel();
+        glWorker_.invalidateExtent();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        return true;
+    }
+
+private:
     void applyBorderlessShadow() {
         if (!hwnd_ || !options_.borderless || options_.fullscreen) {
             return;
         }
-        // Keep the opaque application client area out of the DWM glass frame.
-        // Rounded-corner/DWM and companion-window shadows are handled separately.
-        const MARGINS margins{0, 0, 0, 0};
-        DwmExtendFrameIntoClientArea(hwnd_, &margins);
+        backdrop_.extendFrame(hwnd_);
         // On Windows 11, suppress the default DWM window border (which turns light
         // when the window is deactivated by a native modal file dialog).
         // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE; ignored on Win10.
