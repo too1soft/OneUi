@@ -262,7 +262,8 @@ function(oneui_register_native_tests)
         find_package(Python3 COMPONENTS Interpreter REQUIRED)
         # Separate process/source avoids inheriting a disabled writer singleton.
         add_executable(oneui_interaction_trace_scope_tests
-            tests/interaction_trace_scope_tests.cpp src/core/interaction_trace.cpp)
+            tests/interaction_trace_scope_tests.cpp src/core/interaction_trace.cpp
+            src/core/scroll_trace.cpp)
         target_include_directories(oneui_interaction_trace_scope_tests PRIVATE include src)
         target_compile_definitions(oneui_interaction_trace_scope_tests PRIVATE
             ONEUI_STATIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
