@@ -555,6 +555,7 @@ oneui_window_minimize
 oneui_window_native_handle
 oneui_window_notify_tray
 oneui_window_observe_state
+oneui_window_post_after_pointer_release_owned
 oneui_window_post_owned
 oneui_window_prompt_text
 oneui_window_query_command_utf8

@@ -150,6 +150,8 @@ void delayedContent() {
 void closingAndKeyboard() {
     Fixture f;f.grid.setMotionEnabled(false);f.split();f.paint();f.frame(now+1);
     f.grid.onFocusChanged(true);
+    check(f.grid.onMouseDown({{500,300},MouseButton::Left}),"focus the divider before keyboard resize");
+    f.grid.onMouseUp({{500,300},MouseButton::Left});
     KeyEvent key;key.key=Key::Right;f.grid.onKeyDown(key);
     check(near(f.panes[0]->frame().width,995*.525f),"keyboard divider .025 step");
     key.control=true;f.grid.onKeyDown(key);check(near(f.panes[0]->frame().width,995*.525f),"modifier does not resize");
@@ -186,7 +188,10 @@ void idleAndDividerBoundaries() {
     check(f.grid.cursor({495,300})==CursorKind::ResizeHorizontal,"left hit boundary");
     check(f.grid.cursor({494.99f,300})!=CursorKind::ResizeHorizontal,"outside left boundary belongs to body");
     check(f.grid.cursor({504.99f,300})==CursorKind::ResizeHorizontal,"inside right boundary");
-    f.grid.onFocusChanged(true);KeyEvent key;key.key=Key::End;f.grid.onKeyDown(key);
+    f.grid.onFocusChanged(true);
+    check(f.grid.onMouseDown({{500,300},MouseButton::Left}),"focus the divider before End");
+    f.grid.onMouseUp({{500,300},MouseButton::Left});
+    KeyEvent key;key.key=Key::End;f.grid.onKeyDown(key);
     check(near(f.panes[1]->frame().width,220),"End preserves second minimum");
     key.key=Key::Escape;f.grid.onKeyDown(key);f.paint();f.frame(now+1);
     check(near(f.panes[0]->frame().width,497.5f),"keyboard Esc restores begin geometry");

@@ -20,6 +20,8 @@ inline void StyleRegistry::pruneEntries() {
     entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
         [](const Entry& entry) { return entry.widget.expired(); }), entries_.end());
     if (previous == entries_.size()) return;
+    // Expired weak references can still hold allocate_shared storage.
+    pruneStyleDiagnostics();
     entryIndices_.reset();
     std::unordered_set<const Widget*> live;
     live.reserve(entries_.size());
