@@ -1,11 +1,27 @@
 #pragma once
 
-#include <dwmapi.h>
 #include <windows.h>
+#include <dwmapi.h>
 
 namespace oneui::win32 {
 
+namespace backdrop {
+enum class Kind { None, System, Accent, Acrylic };
+
+// Use a minimally tinted live acrylic layer on Windows 11. The application
+// supplies its own tint in premultiplied pixels. DWMSBT_TRANSIENTWINDOW adds
+// a bright system tint underneath those pixels, masking changes in opacity.
+template<class Try>
+Kind choose(DWORD build, Try apply) {
+    if (build < 10240) return Kind::None;
+    if (build >= 22000 && apply(Kind::Acrylic)) return Kind::Acrylic;
+    if (build >= 22621 && apply(Kind::System)) return Kind::System;
+    return apply(Kind::Accent) ? Kind::Accent : Kind::None;
+}
+} // namespace backdrop
+
 class WindowBackdrop {
+    using Kind = backdrop::Kind;
 public:
     static bool supported() {
         return versionBuild() >= 10240 && (versionBuild() >= 22621 || setAttribute());
@@ -19,28 +35,30 @@ public:
             setFrame(window, false);
             return true;
         }
-        if (!supported()) return false;
-        if (versionBuild() >= 22621 && setFrame(window, true) && set(window, Kind::System, true)) {
-            kind_ = Kind::System;
-            return true;
+        const auto selected = backdrop::choose(versionBuild(), [&](Kind kind) {
+            // Only the DWM system material needs the extended glass frame.
+            // Clear it before an accent fallback, including after a failed DWM call.
+            return setFrame(window, kind == Kind::System) && set(window, kind, true);
+        });
+        if (selected == Kind::None) {
+            setFrame(window, false);
+            return false;
         }
-        // The extended non-client frame on Windows 10 fills a resizable
-        // window with glass white, hiding the accent. Only the system
-        // backdrop on newer Windows needs the frame extended.
-        if (setFrame(window, false) && set(window, Kind::Accent, true)) {
-            kind_ = Kind::Accent;
-            return true;
-        }
-        setFrame(window, false);
-        return false;
+        kind_ = selected;
+        return true;
     }
 
     bool active() const { return kind_ != Kind::None; }
 
     void extendFrame(HWND window) const { setFrame(window, kind_ == Kind::System); }
 
+    void restore(HWND window) const {
+        if (!active()) return;
+        extendFrame(window);
+        set(window, kind_, true);
+    }
+
 private:
-    enum class Kind { None, System, Accent };
     Kind kind_ = Kind::None;
 
     static DWORD versionBuild() {
@@ -75,8 +93,13 @@ private:
         }
         auto fn = setAttribute();
         if (!fn) return false;
-        // WCA_ACCENT_POLICY (19), ACCENT_ENABLE_BLURBEHIND (3) and ACCENT_DISABLED (0).
-        AccentPolicy policy{enabled ? 3 : 0, 0, 0, 0};
+        // WCA_ACCENT_POLICY (19). A zero gradient alpha can suppress the
+        // acrylic blur itself. Keep one alpha step, with no accent borders.
+        AccentPolicy policy{};
+        if (enabled) {
+            policy = kind == Kind::Acrylic ? AccentPolicy{4, 2, 0x01000000u, 0}
+                                           : AccentPolicy{3, 0, 0, 0};
+        }
         const CompositionAttribute data{19, &policy, sizeof(policy)};
         return fn(window, &data) != FALSE;
     }
