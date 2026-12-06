@@ -63,7 +63,8 @@ inline unsigned int asciiVirtualKey(unsigned int code) {
     }
 }
 inline bool printableVirtualKey(unsigned int code) {
-    return code == 0 || code == 32 || (code >= 48 && code <= 90) || (code >= 186 && code <= 222);
+    return code == 0 || code == 32 || (code >= 48 && code <= 90) || (code >= 96 && code <= 111) ||
+           (code >= 186 && code <= 222);
 }
 // virtualKey uses the existing Win32-compatible namespace on every backend;
 // scanCode remains native. This keeps terminal/raw-key consumers compatible.

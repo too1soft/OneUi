@@ -275,7 +275,6 @@ bool TerminalView::onMouseWheel(const MouseWheelEvent& event) {
         }
         return true;
     }
-    clearSelection();
     onScroll_(rows);
     return true;
 }

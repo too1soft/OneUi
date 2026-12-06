@@ -135,7 +135,12 @@ void TerminalView::paint(Canvas& canvas) {
     hasGridMetrics_ = true;
     reportViewport(bounds, metrics);
     canvas.save();
-    canvas.clipRect(bounds);
+    canvas.clipRect(Rect{
+        bounds.x,
+        bounds.y,
+        std::max(0.0f, terminalBounds.x + terminalBounds.width - bounds.x),
+        bounds.height,
+    });
 
     const auto firstRow = static_cast<std::uint16_t>(std::clamp(
         static_cast<int>(std::floor((paintBounds.y - bounds.y) / metrics.cellHeight)),
@@ -425,7 +430,37 @@ void TerminalView::paint(Canvas& canvas) {
                                cell->text.front() >= L' ' && cell->text.front() <= L'~';
             if (!ascii) {
                 const std::uint16_t span = wide ? 2 : 1;
-                paintTextRun(row, column, span, cell->text, style);
+                std::uint16_t drawSpan = span;
+                if (!wide && !cell->text.empty()) {
+                    const auto codepoint = [&]() -> std::uint32_t {
+                        const auto first = static_cast<std::uint32_t>(cell->text[0]);
+#if WCHAR_MAX <= 0xFFFF
+                        if (first >= 0xD800u && first <= 0xDBFFu && cell->text.size() >= 2) {
+                            const auto second = static_cast<std::uint32_t>(cell->text[1]);
+                            if (second >= 0xDC00u && second <= 0xDFFFu) {
+                                return 0x10000u + (((first - 0xD800u) << 10) | (second - 0xDC00u));
+                            }
+                        }
+#endif
+                        return first;
+                    }();
+                    const bool isNerdIcon =
+                        (codepoint >= 0xE000u && codepoint <= 0xF8FFu) ||
+                        (codepoint >= 0xF0000u && codepoint <= 0x10FFFDu) ||
+                        (codepoint >= 0x23FBu && codepoint <= 0x23FEu) ||
+                        codepoint == 0x2B58u;
+                    if (isNerdIcon && column + 1 < columns_) {
+                        const TerminalCell* next = cellAt(row, static_cast<std::uint16_t>(column + 1));
+                        const bool nextEmpty = next &&
+                            !hasStyle(*next, TerminalCellWideContinuation) &&
+                            (next->text.empty() || next->text == L" ") &&
+                            !(cursorPaintVisible() && cursor_.row == row && cursor_.column == column + 1);
+                        if (nextEmpty) {
+                            drawSpan = 2;
+                        }
+                    }
+                }
+                paintTextRun(row, column, drawSpan, cell->text, style);
                 column = static_cast<std::uint16_t>(std::min<std::uint32_t>(columns_, column + span));
                 continue;
             }

@@ -164,6 +164,8 @@ unsigned int virtualKey(KeySym symbol) {
         return symbol;
     if (symbol >= XK_0 && symbol <= XK_9)
         return symbol;
+    if (symbol >= XK_KP_0 && symbol <= XK_KP_9)
+        return 96 + (symbol - XK_KP_0);
     if (symbol >= XK_F1 && symbol <= XK_F24)
         return 112 + symbol - XK_F1;
     switch (symbol) {
@@ -172,33 +174,59 @@ unsigned int virtualKey(KeySym symbol) {
         return 13;
     case XK_Tab:
     case XK_ISO_Left_Tab:
+    case XK_KP_Tab:
         return 9;
     case XK_space:
+    case XK_KP_Space:
         return 32;
     case XK_BackSpace:
         return 8;
     case XK_Escape:
         return 27;
     case XK_Left:
+    case XK_KP_Left:
         return 37;
     case XK_Right:
+    case XK_KP_Right:
         return 39;
     case XK_Up:
+    case XK_KP_Up:
         return 38;
     case XK_Down:
+    case XK_KP_Down:
         return 40;
     case XK_Home:
+    case XK_KP_Home:
         return 36;
     case XK_End:
+    case XK_KP_End:
         return 35;
     case XK_Page_Up:
+    case XK_KP_Page_Up:
         return 33;
     case XK_Page_Down:
+    case XK_KP_Page_Down:
         return 34;
     case XK_Delete:
+    case XK_KP_Delete:
         return 46;
     case XK_Insert:
+    case XK_KP_Insert:
         return 45;
+    case XK_KP_Multiply:
+        return 106;
+    case XK_KP_Add:
+        return 107;
+    case XK_KP_Separator:
+        return 108;
+    case XK_KP_Subtract:
+        return 109;
+    case XK_KP_Decimal:
+        return 110;
+    case XK_KP_Divide:
+        return 111;
+    case XK_KP_Equal:
+        return 187;
     case XK_Shift_L:
     case XK_Shift_R:
         return 16;
@@ -453,8 +481,6 @@ class X11Window final : public platform::DesktopWindow {
         if(event.type==PropertyNotify||event.type==MapNotify||event.type==UnmapNotify||event.type==ConfigureNotify)queueStateChange();
         const auto alive = lifetime_;
         if (drop_ && drop_->event(event)) return;
-        if (XFilterEvent(&event, id_))
-            return;
         switch (event.type) {
         case ClientMessage:
             if (static_cast<Atom>(event.xclient.data.l[0]) == deleteAtom_)
@@ -503,9 +529,13 @@ class X11Window final : public platform::DesktopWindow {
             Rect caret = caretRect();
             XPoint spot{static_cast<short>(caret.x * scale_),
                         static_cast<short>((caret.y + caret.height) * scale_)};
-            auto attributes = XVaCreateNestedList(0, XNSpotLocation, &spot, nullptr);
-            XSetICValues(ic_, XNPreeditAttributes, attributes, nullptr);
-            XFree(attributes);
+            if (!hasLastSpot_ || spot.x != lastSpot_.x || spot.y != lastSpot_.y) {
+                lastSpot_ = spot;
+                hasLastSpot_ = true;
+                auto attributes = XVaCreateNestedList(0, XNSpotLocation, &spot, nullptr);
+                XSetICValues(ic_, XNPreeditAttributes, attributes, nullptr);
+                XFree(attributes);
+            }
         }
     }
 
@@ -599,6 +629,11 @@ class X11Window final : public platform::DesktopWindow {
     void keyboard(XKeyEvent &event) {
         const auto alive = lifetime_;
         KeySym symbol = XLookupKeysym(&event, 0);
+        if (IsKeypadKey(symbol) && (event.state & Mod2Mask) && !(event.state & ShiftMask)) {
+            KeySym shifted = XLookupKeysym(&event, 1);
+            if (shifted != NoSymbol)
+                symbol = shifted;
+        }
         KeyEvent e;
         e.virtualKey = virtualKey(symbol);
         e.key = platform::logicalKey(e.virtualKey);
@@ -721,6 +756,8 @@ class X11Window final : public platform::DesktopWindow {
     std::set<unsigned int> pressedKeys_;
     Time lastClick_ = 0;
     int clicks_ = 1, lastX_ = 0, lastY_ = 0;
+    XPoint lastSpot_{0, 0};
+    bool hasLastSpot_ = false;
 };
 std::unique_ptr<Window> X11Connection::create(WindowOptions options) {
     return std::make_unique<X11Window>(*this, std::move(options));
@@ -808,6 +845,8 @@ void X11Connection::pump(int timeout) {
     while (XPending(display)) {
         XEvent e{};
         XNextEvent(display, &e);
+        if (XFilterEvent(&e, 0))
+            continue;
         if (x11DockEvent(display, e)) continue;
         selection(e);
         auto it = windows.find(e.xany.window);
