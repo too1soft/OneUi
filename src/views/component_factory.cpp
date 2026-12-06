@@ -480,13 +480,15 @@ void StyleRegistry::inheritTransient(const std::shared_ptr<StyleSheet>& sheet) {
 namespace {
 thread_local std::map<const Widget*,StyleDiagnostic> diagnostics;
 }
+void pruneStyleDiagnostics() {
+    if (!internal::layoutSnapshotStylesEnabled()) return;
+    for(auto it=diagnostics.begin();it!=diagnostics.end();) {
+        if(it->second.widget.expired())it=diagnostics.erase(it);else ++it;
+    }
+}
 void rememberStyleDiagnostic(const std::shared_ptr<Widget>& widget,const StyleNode& node,const StyleBox& box) {
     if (!internal::layoutSnapshotStylesEnabled()) return;
-    if(diagnostics.size()%256==0) {
-        for(auto it=diagnostics.begin();it!=diagnostics.end();) {
-            if(it->second.widget.expired())it=diagnostics.erase(it);else ++it;
-        }
-    }
+    if(diagnostics.size()%256==0) pruneStyleDiagnostics();
     diagnostics[widget.get()]={widget,node,box};
 }
 std::vector<StyleDiagnostic> styleDiagnostics() {

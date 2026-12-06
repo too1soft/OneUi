@@ -14,6 +14,8 @@
 #include "window_win32_startup_raster.h"
 #include "window_win32_handoff_refresh.h"
 #include "window_win32_gpu_backing.h"
+#include "window_win32_backdrop.h"
+#include "oneui/platform/window_backdrop_win32.h"
 #include "accessibility_proxy_win32.h"
 #include "internal/frame_profile.h"
 #include "internal/developer_tools.h"
@@ -106,6 +108,7 @@
 #include <cstdint>
 #include <cmath>
 #include <cstring>
+#include <cwchar>
 #include <deque>
 #include <functional>
 #include <iterator>
@@ -277,6 +280,7 @@ public:
     bool applyingWindowState_ = false;
     bool windowStatePaintPending_ = false;
     bool deferredFullPaintPending_ = false;
+    win32::WindowBackdrop backdrop_;
     bool interactiveResizeActive_ = false;
     bool clientSizeChangedAtPaint_ = false;
     bool interactiveSizeChanged_ = false;
@@ -356,4 +360,14 @@ std::unique_ptr<Window> Window::create(WindowOptions options) {
 }
 
 } // namespace oneui
+
+int oneui_win32_set_window_backdrop(void* handle, int mode) {
+    auto window = static_cast<HWND>(handle);
+    if (!window || GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId()) return 0;
+    wchar_t name[16]{};
+    if (!GetClassNameW(window, name, 16) || std::wcscmp(name, L"OneUIWindow") != 0) return 0;
+    auto* owner = reinterpret_cast<oneui::Win32Window*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    return owner && owner->setSystemBackdrop(mode) ? 1 : 0;
+}
+
 #include "oneui/localization.h"

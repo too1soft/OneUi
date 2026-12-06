@@ -148,6 +148,27 @@ inline const std::vector<ComponentContract>& legacyBranchContracts() {
         }, {
             {1, "viewport-size-changed", {{"width", 3}, {"height", 3}}},
         }},
+        // InteractiveSurface before grab-on-drag was added.
+        {"InteractiveSurface", "one", 4, 0, {
+            {1, 3, 1, "basis", ""},
+            {2, 4, 3, "class", ""},
+            {3, 4, 3, "description", ""},
+            {4, 1, 3, "disabled", ""},
+            {5, 3, 1, "grow", ""},
+            {6, 3, 1, "max", ""},
+            {7, 3, 1, "min", ""},
+            {8, 4, 3, "name", ""},
+            {9, 3, 1, "shrink", ""},
+            {10, 1, 3, "visible", ""},
+        }, {
+            {1, "click", {}},
+            {2, "pointer", {{"x", 3}, {"y", 3}, {"control", 1}, {"shift", 1}, {"click_count", 2}}},
+            {3, "contextMenu", {{"x", 3}, {"y", 3}}},
+            {4, "drag", {{"phase", 2}, {"origin_x", 3}, {"origin_y", 3}, {"x", 3}, {"y", 3},
+                         {"alt", 1}, {"control", 1}, {"shift", 1}}},
+            {5, "hover", {{"hovered", 1}}},
+            {6, "focus", {{"focused", 1}}},
+        }},
     };
     return contracts;
 }

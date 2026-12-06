@@ -356,6 +356,10 @@
             animationFrameIntervalMs_ = 1000.0 / 60.0;
             return 0;
         case WM_DWMCOMPOSITIONCHANGED:
+            if (backdrop_.active()) {
+                backdrop_.restore(hwnd_);
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             sizeIndependentCornerPreference_ = 0;
             applyRoundedCorners();
             return DefWindowProcW(hwnd_, message, wParam, lParam);
@@ -446,12 +450,25 @@
             invalidateWorkerExtent();
             handleDpiChanged(wParam, lParam);
             return 0;
+        case WM_NCACTIVATE:
+            // When a native modal dialog (e.g. IFileOpenDialog) disables/deactivates a
+            // WS_THICKFRAME borderless window, DefWindowProcW paints a classic white
+            // non-client border directly via GDI unless WM_NCACTIVATE is intercepted.
+            if (options_.borderless && !IsIconic(hwnd_)) {
+                return TRUE;
+            }
+            return DefWindowProcW(hwnd_, message, wParam, lParam);
+        case WM_NCPAINT:
+            if (options_.borderless && !IsIconic(hwnd_)) {
+                return 0;
+            }
+            return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_NCCALCSIZE:
             // 无边框窗口带着 WS_THICKFRAME(为拿 DWM 投影)，这里把非客户区尺寸清零，
             // 使客户区铺满整个窗口——投影保留、可见边框消失。常规最大化走自定义逻辑
             // (applyBorderlessMaximize，摆到工作区，IsZoomed 恒 false)，此时直接铺满。
-            if (wParam == TRUE && options_.borderless && !options_.fullscreen) {
-                if (IsZoomed(hwnd_)) {
+            if (wParam == TRUE && options_.borderless) {
+                if (!options_.fullscreen && IsZoomed(hwnd_)) {
                     // 兜底：若经由 Aero Snap 贴顶等路径进入真·系统最大化，系统会把窗口
                     // 摆成工作区外溢一圈边框。此时必须按边框厚度内缩，否则内容被屏幕边缘
                     // 裁掉、标题栏按钮跑到屏幕外。

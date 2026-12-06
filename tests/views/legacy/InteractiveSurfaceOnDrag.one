@@ -1,0 +1,5 @@
+<template view-model="Root">
+  <InteractiveSurface name="legacy" view-id="legacy-root" grab-on-drag="true" @click="activate" @pointer="pointer" @contextMenu="context" @drag="drag">
+    <Text text="Host row"/>
+  </InteractiveSurface>
+</template>

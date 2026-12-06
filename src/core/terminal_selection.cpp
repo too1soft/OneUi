@@ -75,13 +75,15 @@ std::wstring TerminalView::selectedText() const {
     const TextPosition start = selectionStart();
     const TextPosition end = selectionEnd();
     std::wstring result;
+    bool continues = false;
     for (auto row = start.row; row <= end.row; ++row) {
         const auto from = row == start.row ? std::min(start.column, columns_) : 0;
         const auto to = row == end.row ? std::min(end.column, columns_) : columns_;
-        if (row != start.row) {
+        if (row != start.row && !continues) {
             result += L"\r\n";
         }
-        result += selectedRowText(row, from, to);
+        continues = row < end.row && selectedRowWraps(row);
+        result += selectedRowText(row, from, to, continues);
     }
     return result;
 }

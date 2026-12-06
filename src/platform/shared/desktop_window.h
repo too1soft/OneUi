@@ -128,6 +128,8 @@ class DesktopWindow : public Window {
     void initializeGpu(void* display, void* window);
     void initializeAccessibility(void* nativeView = nullptr);
     bool paintGpu();
+    void setGpuOpaque(bool opaque);
+    virtual bool transparentClient() const { return false; }
     void releaseGpu();
     bool hasGpu() const { return gpu_ != nullptr; }
     void assertUiThread() const;

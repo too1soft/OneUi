@@ -11,6 +11,7 @@ public:
     virtual ~GpuRenderer() = default;
     virtual SkCanvas* beginFrame(Size pixels, float scale) = 0;
     virtual bool present() = 0;
+    virtual void setOpaque(bool) {}
     virtual RenderBackend backend() const = 0;
     virtual std::string device() const = 0;
     virtual bool vsync() const = 0;

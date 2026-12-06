@@ -93,7 +93,7 @@ void Table::paint(Canvas& canvas) {
         auto label = Rect{x, rect.y, width, headerHeight}.inset(headerPadding);
         if (columnIndex == sortColumn_) {
             const float titleWidth = std::min(canvas.measureTextWidth(columns_[columnIndex].header, style.headerFontSize, 400), std::max(0.0f, label.width - 22.0f));
-            paintIcon(canvas, sortDescending_ ? IconSymbol::ChevronUp : IconSymbol::ChevronDown,
+            paintIcon(canvas, sortDescending_ ? IconSymbol::ChevronDown : IconSymbol::ChevronUp,
                 {label.x + titleWidth + 8.0f, rect.y + (headerHeight - 12.0f) * .5f, 12.0f, 12.0f}, style.headerForeground);
             label.width = titleWidth;
         }

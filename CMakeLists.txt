@@ -14,12 +14,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(MSVC)
-    add_compile_options(/utf-8)
+    add_compile_options(/utf-8 $<$<NOT:$<CONFIG:Debug>>:/Gy> $<$<NOT:$<CONFIG:Debug>>:/Gw>)
     # Localized MSVC output can be misdecoded during CMake's compiler probe.
     # A wrong prefix silently loses all Ninja header dependencies.
     if(DEFINED ONEUI_MSVC_INCLUDE_PREFIX)
         set(CMAKE_CL_SHOWINCLUDES_PREFIX "${ONEUI_MSVC_INCLUDE_PREFIX} ")
     endif()
+else()
+    add_compile_options($<$<NOT:$<CONFIG:Debug>>:-ffunction-sections> $<$<NOT:$<CONFIG:Debug>>:-fdata-sections>)
 endif()
 
 include(CTest)
@@ -91,6 +93,7 @@ include(cmake/OneUISources.cmake)
 include(cmake/OneUITests.cmake)
 option(ONEUI_BUILD_PLATFORM_WIN32 "Build the Win32 platform renderer and gallery integration" ON)
 option(ONEUI_BUILD_PLATFORM_DESKTOP "Build native Linux/macOS backends" ON)
+option(ONEUI_BUILD_WEBVIEW2 "Build the optional Windows WebView2 host" OFF)
 option(ONEUI_BUILD_STATIC "Build the OneUI static library alongside the DLL" ON)
 option(ONEUI_ENABLE_TEST_FRAME_CAPTURE "Enable test-only native frame PNG capture" OFF)
 option(ONEUI_ENABLE_DEVELOPER_TOOLS "Include developer tools in non-Debug QA builds (never for delivery)" OFF)
@@ -242,6 +245,13 @@ if(WIN32 AND ONEUI_BUILD_PLATFORM_WIN32)
             ONEUI_BUILDING_DLL
     )
 
+    if(MSVC)
+        target_link_options(oneui
+            PRIVATE
+                $<$<NOT:$<CONFIG:Debug>>:/OPT:REF;/OPT:ICF>
+        )
+    endif()
+
     set_target_properties(oneui PROPERTIES
         PREFIX ""
         OUTPUT_NAME "oneui"
@@ -353,6 +363,13 @@ elseif(WIN32)
             ONEUI_BUILDING_DLL
     )
 
+    if(MSVC)
+        target_link_options(oneui
+            PRIVATE
+                $<$<NOT:$<CONFIG:Debug>>:/OPT:REF;/OPT:ICF>
+        )
+    endif()
+
     set_target_properties(oneui PROPERTIES
         PREFIX ""
         OUTPUT_NAME "oneui"
@@ -365,6 +382,10 @@ endif()
 
 if(TARGET oneui AND TARGET oneui_mobile_runtime)
     include(cmake/OneUIMobileWidgets.cmake)
+endif()
+
+if(ONEUI_BUILD_WEBVIEW2)
+    include(cmake/OneUIWebView2.cmake)
 endif()
 
 # Record the complete static closure after optional backends are attached.

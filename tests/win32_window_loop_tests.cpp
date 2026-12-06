@@ -414,8 +414,15 @@ void testSlowSoftwarePaintLetsQueuedInputRun(QueuedPaintSource source, const cha
                 postRelease();
             });
         } else {
+            // Prime the initial presentation even when show() deferred it.
+            InvalidateRect(hwnd, nullptr, FALSE);
+            UpdateWindow(hwnd);
             window.requestAnimationFrame([&](double) {
-                window.requestRedraw();
+                // A newly shown window may coalesce the rAF redraw with
+                // its initial paint. Establish a completed slow paint here
+                // so the posted callback always exercises a second paint.
+                InvalidateRect(hwnd, nullptr, FALSE);
+                UpdateWindow(hwnd);
                 window.post([&] {
                     window.requestRedraw();
                     postRelease();

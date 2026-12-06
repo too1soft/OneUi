@@ -12,5 +12,6 @@ struct StyleDiagnostic {
     StyleBox box;
 };
 ONEUI_API void rememberStyleDiagnostic(const std::shared_ptr<Widget>&, const StyleNode&, const StyleBox&);
+ONEUI_API void pruneStyleDiagnostics();
 ONEUI_API std::vector<StyleDiagnostic> styleDiagnostics();
 }

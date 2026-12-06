@@ -92,6 +92,8 @@ inline void retainedPointerEvents(const std::filesystem::path& directory) {
     const auto old = image(directory, "BaselineInteractiveSurface");
     const auto drag = image(directory, "BaselineInteractiveSurfaceNew");
     const auto click = image(directory, "BaselineInteractiveSurfaceClick");
+    const auto previousDrag = image(directory, "InteractiveSurfaceV4");
+    const auto onDrag = image(directory, "InteractiveSurfaceOnDrag");
     Vm vm(old, "Root");
     initializeValues(vm, old);
     auto runtime = std::make_shared<Runtime>(old);
@@ -140,6 +142,33 @@ inline void retainedPointerEvents(const std::filesystem::path& directory) {
     expect(surface->onMouseUp(moved) && vm.invokes == started + 2 &&
            vm.invokedCommand == dragCommand && vm.invokedArgs[0].integer == 2,
            "unchanged event reload cancelled active drag or duplicated delivery");
+    runtime->reload(previousDrag);
+    expect(runtime->root->element.widget == surface, "v4 reload replaced the draggable surface");
+    // This standalone fixture has no window layout. Hit the passive text child
+    // like the connection row instead of the parent's accessibility fallback.
+    surface->children().front()->setFrame(surface->frame());
+    expect(surface->cursor(down.position) == oneui::CursorKind::Grab,
+           "v4 draggable surface must retain the existing hover cursor");
+    runtime->reload(onDrag);
+    expect(runtime->root->element.widget == surface, "cursor opt-in replaced the draggable surface");
+    surface->children().front()->setFrame(surface->frame());
+    expect(surface->cursor(down.position) == oneui::CursorKind::Pointer,
+           "opt-in draggable rows keep a pointer on hover");
+    surface->onMouseDown(down);
+    surface->onMouseMove({{13, 10}, oneui::MouseButton::Left});
+    expect(surface->cursor(down.position) == oneui::CursorKind::Pointer,
+           "a press below the threshold must not show a drag cursor");
+    surface->onMouseMove(moved);
+    expect(surface->cursor(moved.position) == oneui::CursorKind::Grab,
+           "the grab cursor must appear when dragging starts");
+    surface->onMouseUp(moved);
+    expect(surface->cursor(moved.position) == oneui::CursorKind::Pointer &&
+           vm.invokedCommand == dragCommand && vm.invokedArgs[0].integer == 2,
+           "drop must restore the pointer and still dispatch the drag event");
+    runtime->reload(previousDrag);
+    surface->children().front()->setFrame(surface->frame());
+    expect(surface->cursor(down.position) == oneui::CursorKind::Grab,
+           "removing the opt-in must restore the previous hover cursor");
     runtime->reload(old);
     tap();
     expect(vm.invokedCommand == pointer, "old pointer binding failed after current reload");

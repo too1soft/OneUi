@@ -41,6 +41,7 @@ bool PaneGrid::onMouseDown(const MouseEvent& event) {
     if(!interactive())return false;
     auto index=dividerAt(event.position);
     if(event.button!=MouseButton::Left||index==State::none)return View::onMouseDown(event);
+    focusChild(nullptr);
     auto& s=*state_;s.divider=s.focusedDivider=index;s.beginRatio=s.nodes[index].current;
     onFocusChanged(true);setFocusVisible(false);
     if(event.clickCount==2) {
@@ -71,6 +72,8 @@ bool PaneGrid::onKeyDown(const KeyEvent& event) {
         WorkspaceIntent intent{WorkspaceIntentKind::Ratio,s.snapshot.nodes[s.divider].id};intent.value=s.beginRatio;
         cancelDivider();emit(std::move(intent));return true;
     }
+    // A pane owns navigation keys as soon as it regains focus.
+    if(activeFocusChild())return View::onKeyDown(event);
     auto index=s.focusedDivider;
     if(!interactive()||!event.pressed||event.control||event.alt||event.win||s.dragging||index==State::none)
         return View::onKeyDown(event);
@@ -91,6 +94,8 @@ bool PaneGrid::onKeyDown(const KeyEvent& event) {
     WorkspaceIntent e{WorkspaceIntentKind::Ratio,s.snapshot.nodes[index].id};e.value=ratio;emit(std::move(e));return true;
 }
 bool PaneGrid::onFocusChanged(bool focused) {
+    if(focused && state_->focusedDivider!=State::none && !focusedChild())
+        return Widget::onFocusChanged(focused);
     bool changed=View::onFocusChanged(focused);
     if(focused && state_->focusedDivider==State::none && state_->snapshot.maximized.empty()) {
         for(size_t i=0;i<state_->nodes.size();++i)if(state_->nodes[i].first!=State::none) {

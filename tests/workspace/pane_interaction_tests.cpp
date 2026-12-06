@@ -3,6 +3,7 @@
 #include "oneui/controls/pane_header.h"
 #include "oneui/controls/drag_handle.h"
 #include "oneui/controls/icon_button.h"
+#include "oneui/controls/terminal_view.h"
 #include "internal/ui_clock.h"
 #include "../support/recording_canvas.h"
 #include <cmath>
@@ -224,6 +225,41 @@ void keyboardAcceptance() {
     f.grid->tickAnimations(269);check(f.grid->resizeHeld(),"hold through keyboard idle threshold");
     f.grid->tickAnimations(270);check(!f.grid->resizeHeld(),"keyboard settles once at 120ms");
 }
+void dividerYieldsNavigationToFocusedTerminal() {
+    for(auto axis:{DockAxis::Horizontal,DockAxis::Vertical}) {
+        Fixture f;
+        f.state.nodes.back().axis=axis;
+        f.grid->setSnapshot(f.state,f.panes);
+        auto terminal=std::make_shared<TerminalView>();
+        f.panes[0]->add(terminal);
+        terminal->setFrame(f.panes[0]->frame());
+        std::vector<Key> received;
+        terminal->setOnRawKey([&](const KeyEvent& event){received.push_back(event.key);});
+        const auto click=[&](Point p){f.root.onMouseDown({p});f.root.onMouseUp({p});};
+        const auto press=[&](Key key){KeyEvent event;event.key=key;return f.root.onKeyDown(event);};
+        const auto first=f.panes[0]->frame();
+        const auto second=f.panes[1]->frame();
+        const bool horizontal=axis==DockAxis::Horizontal;
+        const Point divider=horizontal
+            ? Point{(first.x+first.width+second.x)/2,first.y+30}
+            : Point{first.x+30,(first.y+first.height+second.y)/2};
+        click(divider);
+        click({first.x+20,first.y+20});
+        check(terminal->focused(),"terminal regains focus after clicking the divider");
+        f.events.clear();
+        for(auto key:{Key::Up,Key::Down,Key::Left,Key::Right,Key::Home,Key::End}) {
+            const auto count=received.size();
+            check(press(key)&&received.size()==count+1&&received.back()==key,
+                  "focused terminal receives navigation keys");
+        }
+        check(f.events.empty(),"navigation in the terminal does not resize the split");
+        click(divider);
+        f.events.clear();
+        check(press(horizontal?Key::Right:Key::Down)&&f.events.size()==1&&
+              f.events.back().kind==WorkspaceIntentKind::Ratio,
+              "the explicitly focused divider can still be resized with an arrow key");
+    }
+}
 void preview() {
     Fixture f;f.grid->setMotionEnabled(true);f.grid->showPreview({0,0,100,100},true);
     f.grid->tickAnimations(0);f.grid->showPreview({100,0,100,100},true);f.grid->tickAnimations(16);
@@ -251,6 +287,6 @@ void preview() {
     }
 }
 }
-int main(){try {internal::ScopedUiClock clock(clockNow);header();headerButtonCascade();handleActivation();drag();dividerStyles();navigation();keyboardAcceptance();preview();
+int main(){try {internal::ScopedUiClock clock(clockNow);header();headerButtonCascade();handleActivation();drag();dividerStyles();navigation();keyboardAcceptance();dividerYieldsNavigationToFocusedTerminal();preview();
     std::cout<<"PASS workspace interactions: 6 groups\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

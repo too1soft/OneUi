@@ -79,5 +79,34 @@ int main() {
     check(view.selectedText() == L"DDD\r\nEEE\r\nFFF\r\n", "wheel selection keeps its original anchor");
     view.setScrollback(0, 0);
     check(!view.hasSelection(), "clearing history releases cached selection text");
+
+    const auto cell = [](std::wstring text, std::uint32_t style) {
+        oneui::TerminalCell value{std::move(text)};
+        value.style = style;
+        return value;
+    };
+    view.setScrollback(1, 0);
+    view.setGrid(3, 3, {
+        {L"a"}, {L"b"}, cell(L" ", oneui::TerminalCellSoftWrap),
+        {L"c"}, {L"d"}, {L"e"},
+        {L"x"}, {L"y"}, {L"z"},
+    });
+    view.setSelection(0, 0, 2, 2);
+    check(view.selectedText() == L"ab cde\r\nxy", "soft wrap keeps a typed space and hard break");
+    view.setScrollback(2, 0);
+    view.setGrid(3, 3, {
+        {L"c"}, {L"d"}, {L"e"},
+        {L"x"}, {L"y"}, {L"z"},
+        {}, {}, {},
+    });
+    check(view.selectedText() == L"ab cde\r\nxy", "a selected wrap stays joined after scrolling");
+
+    view.setGrid(2, 3, {
+        {L"a"}, {L"b"}, cell(L"", oneui::TerminalCellSoftWrap),
+        cell(L"界", oneui::TerminalCellWide),
+        cell(L"", oneui::TerminalCellWideContinuation), {L"z"},
+    });
+    view.setSelection(0, 0, 1, 3);
+    check(view.selectedText() == L"ab界z", "unused cells before a wide-character wrap are not copied");
     return failures ? 1 : 0;
 }

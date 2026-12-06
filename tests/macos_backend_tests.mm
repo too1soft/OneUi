@@ -4,6 +4,7 @@
 #include "oneui/controls/slider.h"
 #include "oneui/controls/progress_bar.h"
 #include "oneui/platform/window.h"
+#include "oneui/platform/window_backdrop_macos.h"
 #include "oneui/oneui_c_api.h"
 #include "oneui/ui_declarative.h"
 #include "platform/shared/desktop_window.h"
@@ -35,6 +36,38 @@ int failures = 0;
 void check(bool value, const char* name) {
     if (!value) { std::cerr << name << '\n'; ++failures; }
 }
+void testWindowBackdrop() {
+    oneui::WindowOptions options;
+    options.visible = false;
+    options.width = 320;
+    options.height = 200;
+    auto window = oneui::Window::create(options);
+    window->initialize();
+    auto handle = window->nativeHandle();
+    NSWindow* native = (__bridge NSWindow*)handle;
+    NSView* content = native.contentView;
+    NSResponder* responder = native.firstResponder;
+    const BOOL opaque = native.opaque;
+    check(oneui_cocoa_set_window_backdrop(handle, -1) == 1, "Cocoa backdrop capability");
+    check(oneui_cocoa_set_window_backdrop(handle, 1) == 1, "Cocoa enables backdrop");
+    auto* effect = (NSVisualEffectView*)native.contentView.subviews.firstObject;
+    check([effect isKindOfClass:[NSVisualEffectView class]] &&
+          effect.blendingMode == NSVisualEffectBlendingModeBehindWindow, "Compositor samples behind the Cocoa window");
+    check(!native.opaque && [content isDescendantOf:native.contentView] &&
+          native.firstResponder == responder, "Transparent content retains its input view and focus");
+    auto* desktop = dynamic_cast<oneui::platform::DesktopWindow*>(window.get());
+    check(desktop && (desktop->render().front() >> 24) == 0, "Raster backing clears alpha for AppKit blur");
+    window->setClientSize({360, 240});
+    check(NSEqualRects(effect.frame, native.contentView.bounds) &&
+          NSEqualRects(content.frame, native.contentView.bounds), "Backdrop stays attached during resize");
+    check(oneui_cocoa_set_window_backdrop(handle, 0) == 1 &&
+          native.opaque == opaque && native.contentView.subviews.count == 1, "Disabling blur restores the previous window opacity");
+    check(desktop && (desktop->render().front() >> 24) == 255, "Raster backing restores opaque pixels");
+    check(oneui_cocoa_set_window_backdrop(handle, 1) == 1 &&
+          native.contentView.subviews.count == 2, "Repeated toggles reuse the content container");
+    window->close();
+}
+
 void testWheelUnits() {
     class WheelProbe final : public oneui::Widget {
     public:
@@ -374,7 +407,7 @@ int main(int argc, char** argv) {
             testWheelUnits();
             if (argc > 1 && std::string_view(argv[1]) == "--wheel-units") return failures ? 1 : 0;
             testRecoverableContainerQuery();
-            testApplicationMenu(); testNativeInput(); testNativeServices(); testModalLifetimeAndScaling(); testNativeAccessibility(); testNativeAccessibleTextAndValue();
+            testWindowBackdrop(); testApplicationMenu(); testNativeInput(); testNativeServices(); testModalLifetimeAndScaling(); testNativeAccessibility(); testNativeAccessibleTextAndValue();
         }
         @catch (NSException* error) {
             std::cerr << "AppKit exception: " << error.reason.UTF8String << '\n';

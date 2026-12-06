@@ -1,5 +1,7 @@
 #include "internal/input_layout.h"
+#include "oneui/controls/form_field.h"
 #include "oneui/controls/popup.h"
+#include "oneui/controls/text_field.h"
 #include "oneui/view.h"
 #include <iostream>
 
@@ -147,11 +149,72 @@ void sizeObserverCanReplaceAndCloseContent() {
     check(replacement->second->clicks == 1,
         "replacement popup content recovers on reopening without paint");
 }
+void popupAndFormFieldForwardImeComposition() {
+    // Case 1: direct TextField inside Popup (matches New Group & Terminal search popups).
+    {
+        auto field = std::make_shared<TextField>();
+        field->setPreferredSize({180, 32});
+        auto container = std::make_shared<View>();
+        container->add(field);
+        container->setPreferredSize({220, 60});
+        auto popup = openPopup(container);
+        popup->setCloseOnEscape(true);
+        internal::InputLayoutSnapshot snapshot;
+        snapshot.prepare(popup, {0, 0, 640, 480});
+        field->setFrame({container->frame().x, container->frame().y, 180, 32});
+        popup->onFocusChanged(true);
+        check(popup->requestFocus(field.get(), true), "popup focuses direct TextField");
+        const auto state = popup->textInputState();
+        check(state.editable && state.identity == field.get(),
+            "popup forwards textInputState for native IME");
+        popup->setTextComposition(L"zhongwen", 8);
+        check(popup->hasTextComposition(), "popup reports active IME preedit composition");
+        KeyEvent esc{};
+        esc.key = Key::Escape;
+        esc.pressed = true;
+        popup->onKeyDown(esc);
+        check(popup->isOpen(), "Escape during active IME preedit does not close popup");
+        check(popup->onTextCommitted(L"中文分组"), "popup forwards committed CJK text");
+        popup->setTextComposition({}, 0);
+        check(!popup->hasTextComposition() && field->text() == L"中文分组",
+            "committed Chinese text lands in direct TextField inside Popup");
+    }
+    // Case 2: TextField wrapped in FormField inside Popup.
+    {
+        auto field = std::make_shared<TextField>();
+        field->setPreferredSize({180, 32});
+        auto formField = std::make_shared<FormField>();
+        formField->setLabel(L"名称");
+        formField->setChild(field);
+        formField->setPreferredSize({200, 64});
+        auto container = std::make_shared<View>();
+        container->add(formField);
+        container->setPreferredSize({220, 80});
+        auto popup = openPopup(container);
+        internal::InputLayoutSnapshot snapshot;
+        snapshot.prepare(popup, {0, 0, 640, 480});
+        formField->setFrame(container->frame());
+        field->setFrame({container->frame().x, container->frame().y + 24, 180, 32});
+        popup->onFocusChanged(true);
+        check(popup->requestFocus(formField.get(), true), "popup focuses FormField wrapper");
+        const auto state = popup->textInputState();
+        check(state.editable && state.identity == field.get(),
+            "popup + formField forward textInputState for native IME");
+        popup->setTextComposition(L"sou", 3);
+        check(popup->hasTextComposition() && formField->hasTextComposition(),
+            "popup + formField report active IME preedit composition");
+        check(popup->onTextCommitted(L"搜索"), "popup + formField forward committed CJK text");
+        popup->setTextComposition({}, 0);
+        check(!popup->hasTextComposition() && field->text() == L"搜索",
+            "committed Chinese text lands in TextField inside Popup + FormField");
+    }
+}
 } // namespace
 int main() {
     deepMenuGeometry();
     ownedAnchorGeometryAndReplacement();
     foreignAnchorIsNotAdopted();
     sizeObserverCanReplaceAndCloseContent();
+    popupAndFormFieldForwardImeComposition();
     return failures ? 1 : 0;
 }

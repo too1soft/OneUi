@@ -59,6 +59,8 @@ public:
     /// click; a completed/cancelled drag never also activates the surface.
     void setOnDrag(std::function<void(const PointerDragEvent&)> callback, float threshold = 7.0f);
     void setPointerCursor(CursorKind cursor);
+    /// Use a normal pointer before the drag threshold when a grab cursor is configured.
+    void setGrabOnDrag(bool enabled);
     void setDisabled(bool disabled) override;
 
     void paint(Canvas& canvas) override;
@@ -91,6 +93,7 @@ private:
     int pressedClickCount_ = 1;
     bool dragArmed_ = false;
     bool dragging_ = false;
+    bool grabOnDrag_ = false;
     float dragThreshold_ = 7.0f;
     Point dragOrigin_;
     MouseEvent dragPointer_;

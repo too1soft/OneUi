@@ -108,6 +108,9 @@
         traceGpu("context-current");
         GrContextOptions contextOptions;
         contextOptions.fPersistentCache = rendering::shaderCache();
+        // Cache SkSL rather than driver-specific GL program binaries so GPU
+        // driver updates or hybrid-GPU switches cannot replay corrupt binaries.
+        contextOptions.fShaderCacheStrategy = GrContextOptions::ShaderCacheStrategy::kSkSL;
         grContext_ = GrDirectContexts::MakeGL(internal::makeWin32GaneshGlInterface(nvidiaDriver_), contextOptions);
         if (!grContext_) {
             rendererInfo_.reason = "ganesh-context-failed";

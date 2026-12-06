@@ -30,6 +30,8 @@ enum TerminalCellStyle : std::uint32_t {
     TerminalCellConceal = 1u << 9,
     TerminalCellStrikethrough = 1u << 10,
     TerminalCellOverline = 1u << 11,
+    // Set on the last cell of a row continued on the next physical row.
+    TerminalCellSoftWrap = 1u << 12,
 };
 
 enum class TerminalUnderlineStyle : std::uint32_t {
@@ -271,7 +273,9 @@ private:
     void rememberSelectionViewport();
     void selectionScrolled(std::uint64_t historyRows, std::uint64_t offset);
     bool tickSelectionScroll(double nowMs);
-    std::wstring selectedRowText(std::int64_t row, std::uint16_t from, std::uint16_t to) const;
+    bool selectedRowWraps(std::int64_t row) const;
+    std::wstring selectedRowText(
+        std::int64_t row, std::uint16_t from, std::uint16_t to, bool continues) const;
     void restartCursorBlink();
     bool cursorPaintVisible() const;
     void rebuildBlinkCellCounts();
@@ -337,7 +341,12 @@ private:
     Point selectionPointer_{};
     double selectionScrollLastMs_ = 0.0;
     bool selectionScrollPending_ = false;
-    std::map<std::int64_t, std::vector<std::wstring>> selectionRows_;
+    struct SelectionRow {
+        std::vector<std::wstring> cells;
+        std::uint16_t contentColumns = 0;
+        bool wraps = false;
+    };
+    std::map<std::int64_t, SelectionRow> selectionRows_;
     bool hasSelection_ = false;
     bool copyOnSelect_ = false;
     std::shared_ptr<Clipboard> clipboard_;

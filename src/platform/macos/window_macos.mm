@@ -1,4 +1,6 @@
 #include "window_operations_macos.h"
+#include "window_backdrop_macos.h"
+#include "oneui/platform/window_backdrop_macos.h"
 #include "application_events_macos.h"
 #include "dock_drag_macos.h"
 #include "include/core/SkFontMgr.h"
@@ -110,6 +112,29 @@ static unsigned int virtualKey(NSEvent *event) {
         return 92;
     case 57:
         return 20;
+    // Map ANSI top-row digits directly by hardware keyCode so Shift+1..0
+    // (!@#$%^&*()) never depend on charactersIgnoringModifiers (which still
+    // applies Shift on AppKit) and never collide with VK_LEFT/VK_UP/VK_DOWN.
+    case 18:
+        return '1';
+    case 19:
+        return '2';
+    case 20:
+        return '3';
+    case 21:
+        return '4';
+    case 23:
+        return '5';
+    case 22:
+        return '6';
+    case 26:
+        return '7';
+    case 28:
+        return '8';
+    case 25:
+        return '9';
+    case 29:
+        return '0';
     default:
         break;
     }
@@ -245,8 +270,10 @@ class CocoaWindow final : public platform::DesktopWindow {
                     [item->view_ syncTextInput];
                     if (std::find(windows.begin(), windows.end(), item) == windows.end())
                         continue;
-                    if (item->needsPaint() && item->shown_)
+                    if (item->needsPaint() && item->shown_) {
                         [item->view_ setNeedsDisplay:YES];
+                        [item->view_ displayIfNeeded];
+                    }
                 }
                 if (windows.empty())
                     break;
@@ -264,8 +291,17 @@ class CocoaWindow final : public platform::DesktopWindow {
                                                     untilDate:deadline
                                                        inMode:NSDefaultRunLoopMode
                                                       dequeue:YES];
-                if (event)
-                    [NSApp sendEvent:event];
+                if (event) {
+                    if (event.type == NSEventTypeApplicationDefined && event.subtype == 0) {
+                        while ([NSApp nextEventMatchingMask:NSEventMaskApplicationDefined
+                                                  untilDate:nil
+                                                     inMode:NSDefaultRunLoopMode
+                                                    dequeue:YES]) {
+                        }
+                    } else {
+                        [NSApp sendEvent:event];
+                    }
+                }
             }
         }
         return 0;
@@ -278,6 +314,7 @@ class CocoaWindow final : public platform::DesktopWindow {
         finishClose();
         windows.erase(std::remove(windows.begin(), windows.end(), this), windows.end());
         view_.owner = nullptr;
+        backdrop_.reset();
         delegate_.owner = nullptr;
         native_.delegate = nil;
         [native_ close];
@@ -300,7 +337,10 @@ class CocoaWindow final : public platform::DesktopWindow {
             if (std::find(windows.begin(), windows.end(), item) == windows.end()) continue;
             [item->view_ syncTextInput];
             if (std::find(windows.begin(), windows.end(), item) == windows.end()) continue;
-            if (item->needsPaint() && item->shown_) [item->view_ setNeedsDisplay:YES];
+            if (item->needsPaint() && item->shown_) {
+                [item->view_ setNeedsDisplay:YES];
+                [item->view_ displayIfNeeded];
+            }
         }
         [NSApp updateWindows];
         NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
@@ -309,6 +349,17 @@ class CocoaWindow final : public platform::DesktopWindow {
         if (event) [NSApp sendEvent:event];
     }
     NativeWindowHandle nativeHandle() const override { return (__bridge void *)native_; }
+    bool setSystemBackdrop(int mode) {
+        if (!native_ || !view_ || isClosed() || mode < -1 || mode > 1) return false;
+        if (mode == -1) return true;
+        const bool enabled = mode == 1;
+        if (backdrop_.active() == enabled) return true;
+        backdrop_.configure(native_, view_, enabled);
+        setGpuOpaque(!enabled);
+        [native_ invalidateShadow];
+        requestRedraw();
+        return true;
+    }
     void setTitle(std::wstring title) override {
         assertUiThread();
         options_.title = std::move(title);
@@ -362,7 +413,12 @@ class CocoaWindow final : public platform::DesktopWindow {
     }
     void nativeFocus(bool value) {
         const auto alive = lifetime_;
-        if (!value) [view_ cancelComposition];
+        if (!value) {
+            [view_ cancelComposition];
+        } else if (native_ && view_ &&
+                   (native_.firstResponder == nil || native_.firstResponder == native_)) {
+            [native_ makeFirstResponder:view_];
+        }
         if (*alive && !isClosed()) focus(value);
     }
     void setTitleBarDragMetrics(float height, float reserved) override {
@@ -379,7 +435,8 @@ class CocoaWindow final : public platform::DesktopWindow {
                                [native_ standardWindowButton:NSWindowMiniaturizeButton],
                                [native_ standardWindowButton:NSWindowZoomButton]};
         if (!buttons[0] || !buttons[1] || !buttons[2]) return;
-        NSView* container = buttons[0].superview.superview; // NSTitlebarContainerView
+        NSView* titlebar = buttons[0].superview;           // NSTitlebarView
+        NSView* container = titlebar ? titlebar.superview : nil; // NSTitlebarContainerView
         if (!container) return;
         const NSSize button = buttons[0].frame.size;
         const CGFloat caption = std::max<CGFloat>(captionHeight_ * contentScale_, button.height);
@@ -387,11 +444,20 @@ class CocoaWindow final : public platform::DesktopWindow {
         bar.size.height = caption;
         bar.origin.y = native_.frame.size.height - caption;
         container.frame = bar;
+        titlebar.frame = container.bounds;
         const CGFloat y = std::round((caption - button.height) / 2);
         for (int i = 0; i < 3; ++i)
             [buttons[i] setFrameOrigin:NSMakePoint(kTrafficLightLeading + i * kTrafficLightStep, y)];
     }
-    void didExitFullScreen() { layoutTrafficLights(); }
+    void didEnterFullScreen() {
+        queueStateChange();
+        resized();
+    }
+    void didExitFullScreen() {
+        queueStateChange();
+        layoutTrafficLights();
+        resized();
+    }
     // Clicking the Dock icon with no visible window brings back a window that
     // was closed to the tray (or minimized), as macOS users expect.
     static void reopenFromDock() {
@@ -419,6 +485,10 @@ class CocoaWindow final : public platform::DesktopWindow {
         return Window::prepareContentTransfer(subtree);
     }
     void draw() {
+        if (drawing_ || isClosed()) return;
+        struct DrawGuard { bool& flag; ~DrawGuard() { flag = false; } };
+        drawing_ = true;
+        DrawGuard guard{drawing_};
         if (paintGpu()) return;
         const auto &data = render();
         const auto size = clientPixelSize();
@@ -430,6 +500,7 @@ class CocoaWindow final : public platform::DesktopWindow {
                                          provider, nullptr, false, kCGRenderingIntentDefault);
         CGContextRef context = NSGraphicsContext.currentContext.CGContext;
         CGContextSaveGState(context);
+        if (backdrop_.active()) CGContextSetBlendMode(context, kCGBlendModeCopy);
         CGContextTranslateCTM(context, 0, logicalSize_.height);
         CGContextScaleCTM(context, 1, -1);
         CGContextDrawImage(context, CGRectMake(0, 0, logicalSize_.width, logicalSize_.height), image);
@@ -500,6 +571,7 @@ class CocoaWindow final : public platform::DesktopWindow {
     }
 
   protected:
+    bool transparentClient() const override { return backdrop_.active(); }
     void contentScaleChanged() override {
         setMinimumClientSize(minimum_);
         layoutTrafficLights();
@@ -577,6 +649,9 @@ class CocoaWindow final : public platform::DesktopWindow {
         NSMenu* window = [[NSMenu alloc] initWithTitle:text(@"窗口", @"Window")];
         [window addItemWithTitle:text(@"最小化", @"Minimize") action:@selector(performMiniaturize:) keyEquivalent:@"m"];
         [window addItemWithTitle:text(@"缩放", @"Zoom") action:@selector(performZoom:) keyEquivalent:@""];
+        NSMenuItem* fullscreen = [window addItemWithTitle:text(@"进入全屏幕", @"Enter Full Screen")
+                                                   action:@selector(toggleFullScreen:) keyEquivalent:@"f"];
+        fullscreen.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
         [window addItem:NSMenuItem.separatorItem];
         [window addItemWithTitle:text(@"前置全部窗口", @"Bring All to Front") action:@selector(arrangeInFront:) keyEquivalent:@""];
         NSMenuItem* windowItem = [NSMenuItem new];
@@ -590,6 +665,14 @@ class CocoaWindow final : public platform::DesktopWindow {
         native_.titlebarAppearsTransparent = overlay;
         native_.titleVisibility = overlay ? NSWindowTitleHidden : NSWindowTitleVisible;
         if (overlay) native_.tabbingMode = NSWindowTabbingModeDisallowed;
+        NSWindowCollectionBehavior behavior = native_.collectionBehavior;
+        if (options_.resizable) {
+            behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+            behavior &= ~NSWindowCollectionBehaviorFullScreenNone;
+        } else {
+            behavior &= ~NSWindowCollectionBehaviorFullScreenPrimary;
+        }
+        native_.collectionBehavior = behavior;
         layoutTrafficLights();
     }
     // The app caption covers the system title bar, so its empty area follows
@@ -606,9 +689,11 @@ class CocoaWindow final : public platform::DesktopWindow {
         return NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
                (options_.resizable ? NSWindowStyleMaskResizable : 0);
     }
+    WindowBackdrop backdrop_;
     NSWindow *native_ = nil;
     Size minimum_{};
     float captionHeight_ = 0;
+    bool drawing_ = false;
     OneUiNativeView *view_ = nil;
     OneUiNativeDelegate *delegate_ = nil;
 };
@@ -642,6 +727,10 @@ class CocoaWindow final : public platform::DesktopWindow {
     (void)n;
     if (_owner)
         _owner->resized();
+}
+- (void)windowDidEnterFullScreen:(NSNotification *)n {
+    (void)n;
+    if (_owner) _owner->didEnterFullScreen();
 }
 - (void)windowDidExitFullScreen:(NSNotification *)n {
     (void)n;
@@ -982,3 +1071,13 @@ std::vector<MonitorInfo> enumerateMonitors() {
 namespace rendering {
 } // namespace rendering
 } // namespace oneui
+
+int oneui_cocoa_set_window_backdrop(void* handle, int mode) {
+    if (![NSThread isMainThread] || !handle) return 0;
+    NSWindow* window = (__bridge NSWindow*)handle;
+    if (![window isKindOfClass:[OneUiNativeWindow class]]) return 0;
+    id<NSWindowDelegate> delegate = window.delegate;
+    if (![delegate isKindOfClass:[OneUiNativeDelegate class]]) return 0;
+    auto* owner = ((OneUiNativeDelegate*)delegate).owner;
+    return owner && owner->setSystemBackdrop(mode) ? 1 : 0;
+}

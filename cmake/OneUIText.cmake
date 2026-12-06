@@ -53,6 +53,8 @@ if(ONEUI_SKIA_MODE STREQUAL "bundled-static")
             unset(ONEUI_SKIA_CHECK_ONLY)
             target_compile_definitions(oneui_text PRIVATE ONEUI_PORTABLE_FONT_LOADER=1)
         endif()
+    endif()
+    if(WIN32 OR APPLE)
         set(_oneui_icu_data "${ONEUI_BUNDLED_SKIA_ROOT}/third_party/externals/icu/common/icudtl.dat")
         oneui_prepare_icu_data("${_oneui_icu_data}" _oneui_icu_data)
         set(_oneui_icu_source "${CMAKE_CURRENT_BINARY_DIR}/generated/icu_data.cpp")
@@ -63,6 +65,7 @@ if(ONEUI_SKIA_MODE STREQUAL "bundled-static")
                 --input "${_oneui_icu_data}"
                 --output "${_oneui_icu_source}"
                 --symbol oneuiEmbeddedIcuData
+                --icu-filter skunicode-text
             DEPENDS "${_oneui_icu_data}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed-compressed-binary.py" VERBATIM)
         target_sources(oneui_text PRIVATE src/text/icu_data_win32.cpp "${_oneui_icu_source}")
         # Data-only arrays need no IPO IR. MSVC /GL otherwise expands each
@@ -71,7 +74,9 @@ if(ONEUI_SKIA_MODE STREQUAL "bundled-static")
             "$<$<CXX_COMPILER_ID:MSVC>:/GL->")
         target_compile_definitions(oneui_text PRIVATE ONEUI_EMBEDDED_ICU=1)
         target_include_directories(oneui_text PRIVATE "${ONEUI_BUNDLED_SKIA_ROOT}/third_party/externals/zlib")
-        target_link_libraries(oneui_text PUBLIC bcrypt)
+        if(WIN32)
+            target_link_libraries(oneui_text PUBLIC bcrypt)
+        endif()
     endif()
 endif()
 if(WIN32)
@@ -97,5 +102,10 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
 else()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(ONEUI_TEXT_FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
+    if(ONEUI_SKIA_MODE STREQUAL "bundled-static")
+        # The pinned Linux Skia archive omits RTTI; match its setting for
+        # translation units subclassing or instantiating TypefaceFontProvider.
+        set_property(SOURCE src/text/font_manager.cpp src/text/text_layout.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-rtti)
+    endif()
     target_link_libraries(oneui_text PUBLIC PkgConfig::ONEUI_TEXT_FONTCONFIG)
 endif()

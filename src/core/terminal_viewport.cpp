@@ -17,13 +17,25 @@ float TerminalView::lineNumberGutterWidth(GridMetrics metrics) const {
         return 0.0f;
     }
     const std::uint64_t last = firstVisibleLineNumber_ + (rows_ == 0 ? 0 : rows_ - 1);
-    const float digits = static_cast<float>(std::to_wstring(last).size());
+    const std::uint64_t total = std::max<std::uint64_t>(last, historyRows_ + rows_);
+    const float digits = static_cast<float>(std::to_wstring(total).size());
     return std::ceil((digits + 1.65f) * std::max(1.0f, metrics.cellWidth));
 }
 
 Rect TerminalView::contentBounds(Rect bounds, GridMetrics metrics) const {
     const float gutter = std::min(bounds.width, lineNumberGutterWidth(metrics));
-    return Rect{bounds.x + gutter, bounds.y, std::max(0.0f, bounds.width - gutter), bounds.height};
+    constexpr float kScrollbackGutterWidth = 10.0f;
+    const float rightGutter =
+        historyRows_ > 0 &&
+        bounds.width > gutter + kScrollbackGutterWidth + std::max(1.0f, metrics.cellWidth)
+            ? kScrollbackGutterWidth
+            : 0.0f;
+    return Rect{
+        bounds.x + gutter,
+        bounds.y,
+        std::max(0.0f, bounds.width - gutter - rightGutter),
+        bounds.height,
+    };
 }
 
 void TerminalView::reportViewport(Rect bounds, GridMetrics metrics) {

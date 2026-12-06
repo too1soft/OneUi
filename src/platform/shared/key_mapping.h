@@ -5,34 +5,66 @@ inline unsigned int asciiVirtualKey(unsigned int code) {
     if (code >= 'a' && code <= 'z')
         return code - 'a' + 'A';
     switch (code) {
+    case '!':
+        return '1';
+    case '@':
+        return '2';
+    case '#':
+        return '3';
+    case '$':
+        return '4';
+    case '%':
+        return '5';
+    case '^':
+        return '6';
+    case '&':
+        return '7';
+    case '*':
+        return '8';
+    case '(':
+        return '9';
+    case ')':
+        return '0';
     case ';':
+    case ':':
         return 186;
     case '=':
+    case '+':
         return 187;
     case ',':
+    case '<':
         return 188;
     case '-':
+    case '_':
         return 189;
     case '.':
+    case '>':
         return 190;
     case '/':
+    case '?':
         return 191;
     case '`':
+    case '~':
         return 192;
     case '[':
+    case '{':
         return 219;
     case '\\':
+    case '|':
         return 220;
     case ']':
+    case '}':
         return 221;
     case '\'':
+    case '"':
         return 222;
     default:
         return code;
     }
 }
 inline bool printableVirtualKey(unsigned int code) {
-    return code == 0 || code == 32 || (code >= 48 && code <= 90) || (code >= 186 && code <= 222);
+    return code == 0 || code == 32 || (code >= 48 && code <= 90) || (code >= 96 && code <= 111) ||
+           (code >= 186 && code <= 222);
 }
 // virtualKey uses the existing Win32-compatible namespace on every backend;
 // scanCode remains native. This keeps terminal/raw-key consumers compatible.

@@ -67,7 +67,12 @@ class GioNotifications final : public NotificationBackend {
   public:
     GioNotifications(const ApplicationOptions &options, Activation activation)
         : id_(options.id), activation_(std::move(activation)) {
-        app_ = g_application_new(id_.c_str(), G_APPLICATION_DEFAULT_FLAGS);
+#if GLIB_CHECK_VERSION(2, 74, 0)
+        const GApplicationFlags appFlags = G_APPLICATION_DEFAULT_FLAGS;
+#else
+        const GApplicationFlags appFlags = G_APPLICATION_FLAGS_NONE;
+#endif
+        app_ = g_application_new(id_.c_str(), appFlags);
         auto *action = g_simple_action_new("oneui-notification", G_VARIANT_TYPE_STRING);
         g_signal_connect(action, "activate", G_CALLBACK(activated), this);
         g_action_map_add_action(G_ACTION_MAP(app_), G_ACTION(action));

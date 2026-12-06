@@ -75,14 +75,20 @@
         };
         const auto committed = flags & GCS_RESULTSTR ? read(GCS_RESULTSTR) : std::wstring{};
         const auto preedit = flags & GCS_COMPSTR ? read(GCS_COMPSTR) : std::wstring{};
-        const LONG caret = ImmGetCompositionStringW(context, GCS_CURSORPOS, nullptr, 0);
+        std::size_t compositionCaret = preedit.size();
+        if (flags & GCS_CURSORPOS) {
+            const LONG rawCaret = ImmGetCompositionStringW(context, GCS_CURSORPOS, nullptr, 0);
+            if (rawCaret >= 0) {
+                compositionCaret = std::min<std::size_t>(static_cast<std::size_t>(rawCaret), preedit.size());
+            }
+        }
         ImmReleaseContext(window, context);
         const auto alive = callbackWindowAlive_;
         const auto content = content_;
         const bool clientPreedit = content->textInputState().drawsPreedit;
         if (flags & GCS_RESULTSTR) content->onTextCommitted(committed);
         if (!alive->load(std::memory_order_acquire)) return 0;
-        if ((flags & GCS_COMPSTR) && imeTargetCurrent()) content->setTextComposition(preedit, static_cast<std::size_t>(std::max<LONG>(0, caret)));
+        if ((flags & GCS_COMPSTR) && imeTargetCurrent()) content->setTextComposition(preedit, compositionCaret);
         if (!alive->load(std::memory_order_acquire)) return 0;
         updateImePosition();
         if (!alive->load(std::memory_order_acquire)) return 0;

@@ -121,8 +121,8 @@ private:
     using EntryIndices = std::unordered_map<const Widget*, std::size_t>;
     std::optional<EntryIndices> entryIndices_;
     const Entry* indexedEntry(const std::shared_ptr<Widget>& widget);
-    void applyLocalTheme(const std::shared_ptr<ThemeScope>&, const std::shared_ptr<StyleSheet>& parent = {});
-    void refreshLocalThemes();
+    void applyLocalTheme(const std::shared_ptr<ThemeScope>&, const std::shared_ptr<StyleSheet>& parent = {}, bool replay = true);
+    void refreshLocalThemes(bool replay = true);
     void configureQuery(const std::shared_ptr<Widget>&,const StyleBox&);
     bool evaluateQuery(const std::shared_ptr<Stack>&);
     void applyLayout(const Entry&,const StyleBox&,const std::shared_ptr<Stack>&,const StyleLayout& = {});
@@ -370,10 +370,29 @@ public:
             if(tag!="stack" && tag!="scroll-view" && tag!="button" && tag!="input" && tag!="card")
                 throw std::invalid_argument("Gradient is not consumed by "+tag+" in "+rule.selector);
         });
-        // Force variable resolution before committing the sheet.
-        for (auto& entry : entries_) { StyleNode n{syntax::componentTag(entry.component), {"one-"+entry.component},0}; next.resolve(n); }
+        // Force variable resolution before committing the sheet. Deduplicate
+        // component types because entries share a small set of component tags.
+        std::vector<std::string_view> checkedComponents;
+        checkedComponents.reserve(16);
+        for (auto& entry : entries_) {
+            const std::string_view component(entry.component);
+            if (std::find(checkedComponents.begin(), checkedComponents.end(), component) != checkedComponents.end())
+                continue;
+            checkedComponents.push_back(component);
+            StyleNode n{syntax::componentTag(entry.component), {"one-"+entry.component},0};
+            next.resolve(n);
+        }
         next.setTransientStyleSheet(sheet_.transientStyleSheet());
         sheet_ = std::move(next);density_=density;queries_.clear();localThemes_.clear();themeParents_.clear();
+        restoreQueryLayouts();
+        pruneEntries();
+        applyAll();
+    }
+    void replaceCustomProperties(const std::vector<std::pair<std::string, std::string>>& updates) {
+        for (const auto& [name, value] : updates) {
+            sheet_.setCustomProperty(name, value);
+        }
+        queries_.clear();localThemes_.clear();themeParents_.clear();
         restoreQueryLayouts();
         pruneEntries();
         applyAll();
@@ -402,7 +421,7 @@ public:
             }
         }
     }
-    void applyAll() { localThemes_.clear();themeParents_.clear();for(auto& entry:entries_)apply(entry,sheet_);refreshLocalThemes();applyBaseLayouts(); }
+    void applyAll() { refreshLocalThemes(false);for(auto& entry:entries_)apply(entry,sheet_);applyBaseLayouts(); }
 };
 
 // Implemented by the desktop host, evaluated only by legacy callers that omit

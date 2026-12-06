@@ -838,7 +838,11 @@ void WaylandConnection::keyboard(uint32_t code, bool pressed, bool repeat) {
     const xkb_keysym_t *symbols = nullptr;
     const auto layout = xkb_state_key_get_layout(keyState, code + 8);
     const int count = xkb_keymap_key_get_syms_by_level(keymap, code + 8, layout, 0, &symbols);
-    auto symbol = count > 0 ? symbols[0] : xkb_state_key_get_one_sym(keyState, code + 8);
+    auto resolvedSymbol = xkb_state_key_get_one_sym(keyState, code + 8);
+    auto baseSymbol = count > 0 ? symbols[0] : resolvedSymbol;
+    const bool isKeypad = (baseSymbol >= XKB_KEY_KP_Space && baseSymbol <= XKB_KEY_KP_9) ||
+                          (resolvedSymbol >= XKB_KEY_KP_Space && resolvedSymbol <= XKB_KEY_KP_9);
+    auto symbol = isKeypad ? resolvedSymbol : baseSymbol;
     unsigned int vk = xkb_keysym_to_upper(symbol);
     if (vk < 128)
         vk = platform::asciiVirtualKey(vk);
@@ -849,7 +853,11 @@ void WaylandConnection::keyboard(uint32_t code, bool pressed, bool repeat) {
         break;
     case XKB_KEY_Tab:
     case XKB_KEY_ISO_Left_Tab:
+    case XKB_KEY_KP_Tab:
         vk = 9;
+        break;
+    case XKB_KEY_KP_Space:
+        vk = 32;
         break;
     case XKB_KEY_BackSpace:
         vk = 8;
@@ -858,34 +866,65 @@ void WaylandConnection::keyboard(uint32_t code, bool pressed, bool repeat) {
         vk = 27;
         break;
     case XKB_KEY_Left:
+    case XKB_KEY_KP_Left:
         vk = 37;
         break;
     case XKB_KEY_Right:
+    case XKB_KEY_KP_Right:
         vk = 39;
         break;
     case XKB_KEY_Up:
+    case XKB_KEY_KP_Up:
         vk = 38;
         break;
     case XKB_KEY_Down:
+    case XKB_KEY_KP_Down:
         vk = 40;
         break;
     case XKB_KEY_Home:
+    case XKB_KEY_KP_Home:
         vk = 36;
         break;
     case XKB_KEY_End:
+    case XKB_KEY_KP_End:
         vk = 35;
         break;
     case XKB_KEY_Page_Up:
+    case XKB_KEY_KP_Page_Up:
         vk = 33;
         break;
     case XKB_KEY_Page_Down:
+    case XKB_KEY_KP_Page_Down:
         vk = 34;
         break;
     case XKB_KEY_Delete:
+    case XKB_KEY_KP_Delete:
         vk = 46;
         break;
     case XKB_KEY_Insert:
+    case XKB_KEY_KP_Insert:
         vk = 45;
+        break;
+    case XKB_KEY_KP_Multiply:
+        vk = 106;
+        break;
+    case XKB_KEY_KP_Add:
+        vk = 107;
+        break;
+    case XKB_KEY_KP_Separator:
+        vk = 108;
+        break;
+    case XKB_KEY_KP_Subtract:
+        vk = 109;
+        break;
+    case XKB_KEY_KP_Decimal:
+        vk = 110;
+        break;
+    case XKB_KEY_KP_Divide:
+        vk = 111;
+        break;
+    case XKB_KEY_KP_Equal:
+        vk = 187;
         break;
     case XKB_KEY_Shift_L:
     case XKB_KEY_Shift_R:
@@ -906,7 +945,9 @@ void WaylandConnection::keyboard(uint32_t code, bool pressed, bool repeat) {
         vk = 92;
         break;
     default:
-        if (symbol >= XKB_KEY_F1 && symbol <= XKB_KEY_F24)
+        if (symbol >= XKB_KEY_KP_0 && symbol <= XKB_KEY_KP_9)
+            vk = 96 + (symbol - XKB_KEY_KP_0);
+        else if (symbol >= XKB_KEY_F1 && symbol <= XKB_KEY_F24)
             vk = 112 + symbol - XKB_KEY_F1;
         break;
     }

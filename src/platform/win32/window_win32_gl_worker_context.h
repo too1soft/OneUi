@@ -228,7 +228,7 @@ public:
             if (traceCalls) trace("worker_picture_replay_begin");
             retained_->getCanvas()->drawPicture(&picture);
             if (traceCalls) trace("worker_picture_replay_end");
-            canvas->clear(SK_ColorBLACK);
+            canvas->clear(frame.transparentBacking ? SK_ColorTRANSPARENT : SK_ColorBLACK);
             if (traceCalls) trace("worker_backing_draw_begin");
             retained_->draw(canvas, 0.0f, 0.0f);
             if (traceCalls) trace("worker_backing_draw_end");

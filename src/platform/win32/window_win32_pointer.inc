@@ -195,6 +195,9 @@
             if (!alive->load(std::memory_order_acquire)) break;
             action();
         }
+        if (alive->load(std::memory_order_acquire) && lastCursorKind_ == CursorKind::Grab) {
+            updateCursor(logicalPointFromLParam(lParam));
+        }
     }
 
     void dispatchMouseWheel(WPARAM wParam, LPARAM lParam) {

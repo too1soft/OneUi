@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <array>
 #include "format/ir.h"
 
 namespace oneui::views {

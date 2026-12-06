@@ -3,7 +3,7 @@ set(legacy_contract_directory "${CMAKE_CURRENT_BINARY_DIR}/legacy-contracts")
 set(legacy_contract_outputs)
 foreach(fixture BaselineInput BaselineCheckbox BaselineTimeSeriesChart BaselineScroll
         BaselineVirtualList BaselineTabs BaselineDockWorkspace BaselineDragHandle
-        BaselinePaneHeader BaselineInteractiveSurface TabsV3)
+        BaselinePaneHeader BaselineInteractiveSurface InteractiveSurfaceV4 TabsV3)
     set(output "${legacy_contract_directory}/${fixture}.oneview")
     add_custom_command(OUTPUT "${output}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${legacy_contract_directory}"
@@ -13,7 +13,7 @@ foreach(fixture BaselineInput BaselineCheckbox BaselineTimeSeriesChart BaselineS
     list(APPEND legacy_contract_outputs "${output}")
 endforeach()
 foreach(fixture BaselineTimeSeriesChartNew BaselineInteractiveSurfaceNew
-        BaselineInteractiveSurfaceClick BaselineScrollNew BaselineTabsNew BaselineNativeHost BaselineVirtualListSlot)
+        BaselineInteractiveSurfaceClick InteractiveSurfaceOnDrag BaselineScrollNew BaselineTabsNew BaselineNativeHost BaselineVirtualListSlot)
     set(output "${legacy_contract_directory}/${fixture}.oneview")
     add_custom_command(OUTPUT "${output}"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${legacy_contract_directory}"
