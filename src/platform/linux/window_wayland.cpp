@@ -969,8 +969,25 @@ void WaylandConnection::keyboard(uint32_t code, bool pressed, bool repeat) {
     // Compositors forward unconsumed keys; IME-handled keys arrive via commit_string.
     char text[128];
     int n = xkb_state_key_get_utf8(keyState, code + 8, text, sizeof(text));
-    if (n > 0 && n < static_cast<int>(sizeof(text)))
+    if (n > 0 && n < static_cast<int>(sizeof(text))) {
         keyFocus->text(unicode::fromUtf8({text, static_cast<std::size_t>(n)}));
+    } else if (symbol >= XKB_KEY_KP_0 && symbol <= XKB_KEY_KP_9) {
+        keyFocus->text(std::wstring(1, static_cast<wchar_t>(L'0' + (symbol - XKB_KEY_KP_0))));
+    } else {
+        wchar_t kp = 0;
+        switch (symbol) {
+        case XKB_KEY_KP_Decimal:
+        case XKB_KEY_KP_Separator: kp = L'.'; break;
+        case XKB_KEY_KP_Add: kp = L'+'; break;
+        case XKB_KEY_KP_Subtract: kp = L'-'; break;
+        case XKB_KEY_KP_Multiply: kp = L'*'; break;
+        case XKB_KEY_KP_Divide: kp = L'/'; break;
+        case XKB_KEY_KP_Equal: kp = L'='; break;
+        default: break;
+        }
+        if (kp)
+            keyFocus->text(std::wstring(1, kp));
+    }
 }
 void WaylandConnection::installTextInput() {
     if (!textManager || !seat)

@@ -253,6 +253,9 @@ class X11Window final : public platform::DesktopWindow {
         return WindowCapabilityClipboard | WindowCapabilityPlacement | WindowCapabilityActivation |
                WindowCapabilityTopmost | WindowCapabilityFileDrop | (ic_ ? WindowCapabilityIme : 0) | serviceCapabilities();
     }
+    static constexpr long kBaseEventMask =
+        ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask | ButtonPressMask |
+        ButtonReleaseMask | PointerMotionMask | FocusChangeMask | LeaveWindowMask | PropertyChangeMask;
     void initialize() override {
         assertUiThread();
         if (id_ || isClosed())
@@ -265,9 +268,7 @@ class X11Window final : public platform::DesktopWindow {
             throw std::runtime_error("OneUI XCreateWindow failed");
         c_.windows[id_] = this;
         gc_ = XCreateGC(d, id_, 0, nullptr);
-        XSelectInput(d, id_,
-                     ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask | ButtonPressMask |
-                         ButtonReleaseMask | PointerMotionMask | FocusChangeMask | LeaveWindowMask | PropertyChangeMask);
+        XSelectInput(d, id_, kBaseEventMask);
         deleteAtom_ = c_.atom("WM_DELETE_WINDOW");
         XSetWMProtocols(d, id_, &deleteAtom_, 1);
         setTitle(options_.title);
@@ -625,6 +626,32 @@ class X11Window final : public platform::DesktopWindow {
         if (!ic_)
             ic_ = XCreateIC(c_.im, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow, id_,
                             XNFocusWindow, id_, nullptr);
+        if (ic_) {
+            unsigned long filterEvents = 0;
+            if (!XGetICValues(ic_, XNFilterEvents, &filterEvents, nullptr) && filterEvents != 0)
+                XSelectInput(c_.display, id_, kBaseEventMask | static_cast<long>(filterEvents));
+        }
+    }
+    static wchar_t keypadFallbackChar(KeySym symbol) {
+        if (symbol >= XK_KP_0 && symbol <= XK_KP_9)
+            return static_cast<wchar_t>(L'0' + (symbol - XK_KP_0));
+        switch (symbol) {
+        case XK_KP_Decimal:
+        case XK_KP_Separator:
+            return L'.';
+        case XK_KP_Add:
+            return L'+';
+        case XK_KP_Subtract:
+            return L'-';
+        case XK_KP_Multiply:
+            return L'*';
+        case XK_KP_Divide:
+            return L'/';
+        case XK_KP_Equal:
+            return L'=';
+        default:
+            return 0;
+        }
     }
     void keyboard(XKeyEvent &event) {
         const auto alive = lifetime_;
@@ -666,6 +693,8 @@ class X11Window final : public platform::DesktopWindow {
                 text(unicode::fromUtf8({large.data(), static_cast<std::size_t>(length)}));
         } else if (length > 0)
             text(unicode::fromUtf8({buffer, static_cast<std::size_t>(length)}));
+        else if (const wchar_t kp = keypadFallbackChar(symbol))
+            text(std::wstring(1, kp));
     }
     void pointer(int x, int y, int action, unsigned int state, unsigned int button, Time time) {
         const auto alive = lifetime_;
