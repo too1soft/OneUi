@@ -132,7 +132,7 @@ python3 -B plugins/uuid/package.py --build <独立UUID构建目录> --prefix <UU
 
 ## UI Status 组件独立发布
 
-Status 0.1.1 要求 UI SDK ABI 47（SDK preview.5 / preview.6）；历史 Status 0.1.0 的 ABI 46 产物保持不可变。使用已校验、解压的**动态 SDK**，而不是源码构建树。以下从本次选定的干净 Git 来源执行，Windows 在匹配 MSVC 开发者环境中运行：
+Status 0.1.1 要求 UI SDK ABI 47（SDK preview.5 至 preview.7）；历史 Status 0.1.0 的 ABI 46 产物保持不可变。使用已校验、解压的**动态 SDK**，而不是源码构建树。以下从本次选定的干净 Git 来源执行，Windows 在匹配 MSVC 开发者环境中运行：
 
 ```powershell
 cmake -S plugins/status -B out/plugins-current/status-release/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DOneUI_DIR=<动态SDK绝对目录>/cmake" "-DCMAKE_INSTALL_PREFIX=<当前仓库绝对目录>/out/plugins-current/status-release/prefix"
@@ -150,10 +150,10 @@ Mac 使用目标 `macos-native-arm64`，配置时增加 `-DCMAKE_OSX_DEPLOYMENT_
 
 ```text
 python -B scripts/test-status-public.py --cli <正式CLI绝对路径> \\
-  --work out/plugins-current/status-public-current
+  --work out/plugins-current/status-public-current --sdk-version 0.1.0-preview.7 --plugin-version 0.1.1
 ```
 
-该验证器核对 CLI 的公开 SHA256，下载 SDK preview.6，安装 Status 0.1.1，编译并运行独立消费者，再离线恢复。记录保存在固定 work 下的 verification.json/log；覆盖其他版本时显式传 `--sdk-version`、`--plugin-version`，并先核对 ABI。
+上述命令核对 CLI 的公开 SHA256，下载 SDK preview.7，安装 Status 0.1.1，编译并运行独立消费者，再离线恢复。记录保存在固定 work 下的 verification.json/log；覆盖其他版本时显式传 `--sdk-version`、`--plugin-version`，并先核对 ABI。
 
 ## 移动端与证据
 

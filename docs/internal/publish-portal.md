@@ -8,7 +8,7 @@
 - 主机和当前认证方式以用户维护的 `E:/project/document/pwd/统一环境清单.md` 为准，OneUI 在其中的**主机 B**。该文件含实际凭据，不要输出全文/表格行，也不要复制进仓库、日志或普通知识文档。
 - 本机忽略配置 `website/deploy/oneui-production.json`，不能提交。新检出参考 [配置模板](../../website/deploy/oneui-production.example.json)；本机现有真实配置在 `E:/project/byname/oneui/website/deploy/oneui-production.json`。复用其绝对路径即可。
 - 2026-11-29 已按清单第 2.3 节核对：生产 SSH 仅接受公钥，使用清单登记的既有运维私钥。本机文件引用为 `C:/Users/Administrator/.ssh/wyc_incident_ops_ed25519`。配置必须使用 `authentication: key` 和绝对 `identityFile`；私钥内容不进入仓库。换机或轮换后重新查统一清单，不恢复旧密码登录、不擅自复用别的产品部署账号。
-- 建立手册时通过 [portal-ops.py](../../scripts/portal-ops.py) 的 `inspect` 核对了 key 认证、known_hosts、Docker 挂载与三个目录。随后正式发布了 SDK preview.6 和官网/CLI preview.8，见[当前发布记录](release-current.md)。旧配置的密码方式会被服务器拒绝，本机忽略配置已修正。
+- 建立手册时通过 [portal-ops.py](../../scripts/portal-ops.py) 的 `inspect` 核对了 key 认证、known_hosts、Docker 挂载与三个目录。当前正式发布为 SDK preview.7 和官网/CLI preview.9，见[当前发布记录](release-current.md)。旧配置的密码方式会被服务器拒绝，本机忽略配置已修正。
 - 历史密码环境的桥接仍保留：MyStudio `https://hkoosstudio.too1.net`，项目引用 `-l9ttZtpJcpAUs6fUrkp`，旧 SSH 密码记录 `DfNnXQYOQ5wyc7UaiRRC`。这些 ID 不是密码，**旧记录不适用于当前公钥端点**。`--vault` 只在已确认支持密码认证的授权环境使用。
 - 私有头部助手默认在 `~/.mystudio/clients/mystudio_hkoosstudio_too1_net/codex/headers.py`。桥接只向上述固定 HTTPS origin 请求凭据，拒绝重定向，把密码放在内存/stdin；不保存密码、不修改客户端权限。文档核对、`--help` 和本地回归无需读取生产密码。
 
@@ -34,7 +34,7 @@ python -X utf8 -B scripts/portal-ops.py --config $config @auth inspect
 要求 PowerShell 7、Node/npm（使用仓库 lockfile）、Go（版本要求见 `website/server/go.mod`）、Python 3.11+/Paramiko。先选择并提交干净来源。`npm run generate` 会读取仓库公开文档，所以不能从有他人未提交文档的共享目录构建正式官网。
 
 ```powershell
-$siteVersion = '填写本次新CLI版本'  # 例如下一次 preview 号；不要覆盖已经上线的 preview.6
+$siteVersion = '填写本次新CLI版本'  # 例如下一次 preview 号；不要覆盖已上线的版本
 $tools = Join-Path $repo "dist/oneui-tools/$siteVersion"
 $work = Join-Path $repo 'out/portal-release-current'
 New-Item -ItemType Directory -Force -Path $tools,$work | Out-Null
@@ -149,15 +149,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Publication failed; inspect receipt and rollba
 
 `--site-only` 保留**整个核心 SDK 目录**；此时 `--sdk`、`--published-at` 仍是必填参数，但不用于准备核心 SDK，因此无需为了发布文档重新构建或下载 SDK。若要同时发布新核心 SDK，去掉该标记；当前 portal 构造器固定核心目标 `windows-modern-x86_64`，不要据此发布其他目标。
 
-核心 SDK 与 CLI 版本不相同时分两步发布。例如 SDK preview.6（Windows x64 + Mac arm64）、CLI preview.8：先在同一正式包目录收齐四个 ZIP 和两个 `artifacts-<target>.json`，验证共同来源及所有消费者，再执行：
+核心 SDK 与 CLI 版本不相同时分两步发布。例如 SDK preview.7（Windows x64 + Mac arm64）、CLI preview.9：先在同一正式包目录收齐四个 ZIP 和两个 `artifacts-<target>.json`，验证共同来源及所有消费者，再执行：
 
 ```powershell
 python -X utf8 -B scripts/portal-ops.py --config $config @auth publish-sdk -- `
-  --packages D:/oneui-sdk/dist --version 0.1.0-preview.6 `
+  --packages D:/oneui-sdk/dist/0.1.0-preview.7 --version 0.1.0-preview.7 `
   --targets windows-modern-x86_64 macos-native-arm64 `
   --report D:/oneui-sdk/release-current/sdk-publication.json
 # 计划与消费者通过后，在 portal-ops 公共参数处加 --apply 执行。
-# 再按上文 --site-only 发布 CLI preview.8、官网与新增插件，保留完整 SDK 目录。
+# 再按上文 --site-only 发布 CLI preview.9 和官网，保留完整 SDK 目录。
 ```
 
 两次事务分别留回执。若第二步失败，先检查它的自动回滚结果；第一步成功发布的 SDK 仍然有效。不要用 CLI 版本去选择不同版本的 SDK ZIP，也不要把 UI ABI 47 的组件包覆盖到历史 ABI 46 的包版本。
