@@ -118,7 +118,7 @@ model Settings {
 
 ### 2. Implement the ViewModel in your language
 
-> **SDK version:** `0.1.0-preview.6` includes shared/static SDKs for Windows modern x86_64 and macOS arm64, with `oneui-viewc`, `.oneschema` contracts, the view C ABI and matching Rust bindings. Core ABI 47 requires updating headers, bindings and libraries together. See the [platform matrix](docs/sdk-platforms.md) for other targets.
+> **SDK version:** `0.1.0-preview.7` includes shared/static SDKs for Windows modern x86_64 and macOS arm64, with `oneui-viewc`, `.oneschema` contracts, the view C ABI and matching Rust bindings. Core ABI 47 requires updating headers, bindings and libraries together. See the [platform matrix](docs/sdk-platforms.md) for other targets.
 
 - **Rust**: `viewc --emit rust` generates a typed trait for you to implement. See [examples/language_neutral_views](examples/language_neutral_views) — a pure-Rust ViewModel with no C++ glue.
 - **C++**: use `State`, `Computed` and `VmCommand` with the same template. See [examples/declarative](examples/declarative).
@@ -216,9 +216,9 @@ Samples use local simulated data only. More in the [lab guide](examples/performa
 
 | Platform | Status |
 |---|---|
-| Windows 10+ x64 | preview.6 / ABI 47, shared and static SDKs |
+| Windows 10+ x64 | preview.7 / ABI 47, shared and static SDKs |
 | Linux x64 (X11 / Wayland) | preview.1 / ABI 43, Ubuntu 24.04 |
-| macOS 13+ arm64 | preview.6 / ABI 47, shared and static SDKs |
+| macOS 13+ arm64 | preview.7 / ABI 47, shared and static SDKs |
 
 OneUI is a **0.1 preview**. Declarative authoring, the any-language view protocol and workspace components are delivered with regression tests; the API is still evolving. 125% / 150% DPI on real systems, multi-monitor and IME candidate windows are still being validated. See the [platform matrix](docs/37-native-desktop-backends.md).
 

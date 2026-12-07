@@ -2,6 +2,8 @@
 
 业务项目直接使用下载中心的 SDK。无需克隆 OneUI、编译 Skia，或在业务项目里调用 OneUI 的源码构建脚本。第一次接入选择预览版中与你的系统、架构和工具链匹配的包。
 
+Windows x64 和 Mac arm64 的当前版本为 `0.1.0-preview.7`。已有项目请先查看[版本变化与升级说明](sdk-release-guide.md)，再更新项目锁。
+
 ## 选择下载包
 
 - **动态 SDK**：包含运行库、匹配头文件、导入库（Windows）、CMake 文件、C/C++ 示例和 Rust 绑定。适合常规接入。
@@ -51,7 +53,7 @@ OneUI::oneui 由所下载的包决定是动态还是静态。静态包使用已�
 
 ```sh
 oneui-site sdk fetch --url https://oneui.too1.net \
-  --version 0.1.0-preview.6 \
+  --version 0.1.0-preview.7 \
   --target windows-modern-x86_64 --linkage shared
 ```
 
@@ -65,8 +67,10 @@ oneui-site sdk fetch --target windows-modern-x86_64 --offline
 
 # 升级时明确指定新版本并使用 --update
 oneui-site sdk fetch --url https://oneui.too1.net \
-  --version YOUR_NEW_VERSION --target windows-modern-x86_64 --update
+  --version 0.1.0-preview.7 --target windows-modern-x86_64 --linkage shared --update
 ```
+
+macOS arm64 使用 `--target macos-native-arm64`。如需静态包，将 `--linkage` 设为 `static`。
 
 本地 HTTP 预览服务需要显式加 `--allow-http`；公开部署应通过 HTTPS 反向代理提供服务。下载请求不接受跨域重定向。SHA256 用于内容一致性，不替代发布者签名。
 
@@ -80,4 +84,4 @@ Rust 使用包内匹配版本的 `bindings/rust`，设置 ONEUI_SDK_DIR。详细
 
 ## 从源码开发 OneUI
 
-本工作台由专门负责 OneUI 的会话维护源码、平台适配和正式构建；其他项目需要构建 OneUI 时须先取得用户明确批准。业务项目统一使用本页的预编译接入。官网缺包时报告给维护者，不自动回退到源码构建。获准的维护工作使用[源码构建指南](12-getting-started.md)。
+开发框架或适配新平台时，请参阅[源码构建指南](https://oneui.too1.net/docs/12-getting-started)。下载命令只获取已发布的预编译包。

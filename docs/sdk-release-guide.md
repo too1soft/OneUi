@@ -4,18 +4,26 @@
 
 ## 当前版本
 
-当前最新公开核心 SDK 为 `0.1.0-preview.4`（ABI 46），提供 Windows modern x86_64 的动态／静态 SDK 与单独 DLL。其他目标可在下载中心选择已有版本。头文件、语言绑定和库须按版本一起更新；各目标的版本、工具链与系统要求见[平台矩阵](sdk-platforms.md)。
+核心 SDK `0.1.0-preview.7`（ABI 47）提供 Windows 10+ x64 和 macOS 13+ arm64 的动态、静态 SDK。Windows 另提供单独的 DLL。其他目标可在下载中心选择已有版本。头文件、语言绑定和库须按版本一起更新；各目标的版本、工具链与系统要求见[平台矩阵](sdk-platforms.md)。
 
 独立 Plugin SDK 使用自己的包版本和 Plugin ABI。`oneui.native-sdk` 为无渲染依赖的服务运行时；[UUID](plugin-uuid.md)等服务插件可以只消费它。UI 组件插件则需要匹配核心 SDK ABI 和 C++ 工具链。
 
 当前发行包通过预览渠道提供。项目应锁定具体版本和目标，按照下载项的系统、架构及签名信息选择产物。
+
+## 从 preview.6 升级
+
+- 需要复制订单号、路径等只读文本时，可为 [Label 开启文本选择](https://oneui.too1.net/docs/14-component-reference#label)。TextArea 默认按词换行，声明式视图绑定 `@submit` 后按 Enter 提交，Shift+Enter 换行。
+- TerminalView 支持双击选择路径。终端引擎在软换行的行尾单元格标记 `OneUiTerminalCellSoftWrap` 后，复制跨行命令时会保留完整命令，显式换行仍然保留。
+- Windows 和 macOS 支持原生窗口背景效果。macOS 可通过系统 WebKit 嵌入网页。Windows 的 [WebView2 宿主](https://oneui.too1.net/docs/webview2) 以独立可选库提供，核心 SDK 不含该 DLL。
+
+ABI 仍为 47，旧运行库可能缺少新增符号。请用[接入指南](sdk-quick-start.md)中的 `--update` 更新锁文件，重新编译应用，并随应用分发同版运行库。直接使用 C++ 控件的项目还应重新编译依赖这些头文件的模块。
 
 ## 发布渠道
 
 | 渠道 | 用途 |
 |---|---|
 | stable / 稳定版 | 完成版本规定的发布门槛，适合经业务验证后采用 |
-| preview / 预览版 | 可下载、可集成验证；仍需关注明确列出的验收缺口 |
+| preview / 预览版 | 供项目试用和集成，升级前请核对目标平台与兼容性 |
 | experimental / 实验版 | 尝试新能力，兼容性和保留周期由版本说明给出 |
 
 渠道用于发现版本，项目锁定具体版本。不会在每次业务构建时自动追踪 latest。

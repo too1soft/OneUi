@@ -59,7 +59,7 @@ SkParagraph；前景色在绘制阶段解析，保留布局缓存和主题颜色
 `TextOptions` 包含 `direction`（Auto/LTR/RTL）、`locale`（默认 `und`）和
 `wrap`（NoWrap/WordWrap）。`Label::setTextOptions`、`TextField::setTextOptions`
 及继承的 TextArea 接受该设置。Label 的旧 wrap/max-lines 入口继续保留；
-TextArea 默认不软换行，调用方显式启用 WordWrap。
+TextArea 默认使用 WordWrap，可显式设置 NoWrap。
 
 ```cpp
 oneui::TextOptions options;

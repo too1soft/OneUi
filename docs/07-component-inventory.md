@@ -60,13 +60,13 @@ Cocoa 已接入源码但未构建；运行时服务和原生验收状态见 [后
 
 | 组件 | 头文件 | 成熟度 | C++ | C ABI | safe Rust | 关键能力/限制 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Label` | `controls/label.h` | 主线 | ✓ | ✓ | ✓ | UTF-8/UTF-16 文本、共享段落布局、字体、对齐、绑定、行内富文本 span |
+| `Label` | `controls/label.h` | 主线 | ✓ | ✓ | ✓ | UTF-8/UTF-16 文本、共享段落布局、字体、对齐、绑定、行内富文本 span、可选中文本并复制 |
 | `ImageView` | `controls/image_view.h` | 可用 | ✓ | ✓ | ✓ | 复制 RGBA 图片；contain/cover/stretch/原始尺寸、双轴对齐、圆角和背景 |
 | `Button` | `controls/button.h` | 主线 | ✓ | ✓ | ✓ | variant、图标、trailing text、状态样式、鼠标/键盘激活 |
 | `IconButton` | `controls/icon_button.h` | 主线 | ✓ | ✓ | ✓ | 图标按钮、tooltip、focus、callback |
 | `InteractiveSurface` | `controls/interactive_surface.h` | 主线 | ✓ | ✓ | ✓ | 自定义内容 surface、click、pointer activated/moved、hover、context menu |
 | `TextField` | `controls/text_field.h` | 主线 | ✓ | ✓ | ✓ | 单行编辑、选择、撤销/重做、粘贴、只读、密码、前后图标、submit |
-| `TextArea` | `controls/text_field.h` | 可用 | C++ multiline | ✓ | ✓ | 多行、可选软换行、共享字素编辑；复杂 IME 待原生验收，富文档编辑不在当前范围 |
+| `TextArea` | `controls/text_field.h` | 可用 | C++ multiline | ✓ | ✓ | 多行、默认按词换行、字素编辑、绑定 `@submit` 后按 Enter 提交 |
 | SearchBox | C ABI 组合入口 | 可用 | 用 TextField 组合 | ✓ | 用 TextField 组合 | 搜索语义便捷构造，不是独立 C++ 类 |
 | `Checkbox` | `controls/checkbox.h` | 主线 | ✓ | ✓ | ✓ | checked 状态、绑定/回调、键盘与默认语义 |
 | `Switch` | `controls/switch.h` | 主线 | ✓ | ✓ | ✓ | 二元状态、绑定/回调 |
@@ -123,7 +123,7 @@ Cocoa 已接入源码但未构建；运行时服务和原生验收状态见 [后
 
 | 组件 | 头文件 | 成熟度 | C++ | C ABI | safe Rust | 关键能力/限制 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `TerminalView` | `controls/terminal_view.h` | 主线 | ✓ | ✓ | ✓ | 网格/cell diff、宽字符、样式、选择、复制粘贴、光标、viewport、鼠标协议、超链接、raw key、行号 |
+| `TerminalView` | `controls/terminal_view.h` | 主线 | ✓ | ✓ | ✓ | 网格/cell diff、宽字符、样式、路径选择、软换行复制、粘贴、光标、viewport、鼠标协议、超链接、raw key、行号 |
 | `LogView` | `controls/log_view.h` | 主线 | ✓ | ✓ | ✓ | 结构化彩色行、append/replace/clear、等宽绘制、内容高度 |
 | `RealtimeFrameView` | `controls/realtime_frame_view.h` | 可用 | ✓ | ✓ | ✓ | 最新帧覆盖、所有权移交完整帧、最多 64 个批量脏矩形、Rust worker 合并、BGRA/RGBA blit、Fit/Fill/Stretch/Actual；NV12 未实现 |
 | `RemoteInputRegion` | `controls/remote_input_region.h` | 可用 | ✓ | ✓ | ✓ | pointer/raw-key、IME/Unicode committed text、可打印键去重、坐标归一化、远端坐标、release-all；远程协议注入与安全策略由产品负责 |

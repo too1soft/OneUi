@@ -188,6 +188,8 @@ client 处理，其余区域仍可拖动窗口。
 启用 `setTextWrapping(true)`，再用 `setMaxLines(...)` 和 `setLineHeight(...)` 约束多行布局。达到
 行数或高度上限时末行显示省略号。富文本 span 只负责呈现，不会自动获得链接点击语义。
 
+从 preview.7 起，可调用 `label->setSelectable(true)` 让用户选择并复制只读文本。默认关闭。C 接口为 `oneui_label_set_selectable(label, 1)`，Rust 使用 `label.set_selectable(true)`。
+
 ### Button
 
 `shortcut="Ctrl+S"`（声明式）：视图内任意位置按下组合键即点击该按钮；按钮或其祖先隐藏、禁用时
@@ -233,12 +235,10 @@ path->setOnSubmitted([](const std::wstring& value) {
 });
 ```
 
-单行 Enter 只提交，不插入换行。TextArea 使用 multiline 模式和行高，默认不软换行；
-使用 `setTextOptions` 显式启用 WordWrap，并设置 Auto/LTR/RTL 与语言标签。
+单行输入框按 Enter 提交。TextArea 默认按词换行，需要横向延伸时可通过 `setTextOptions` 设置 `TextWrapMode::NoWrap`。
+声明式 TextArea 绑定 `@submit` 后按 Enter 提交，Shift+Enter 换行。C++ 使用 `setSubmitOnEnter(true)` 并设置 `setOnSubmitted` 回调。
 新 `textPosition` / `setTextPosition` 使用 UTF-8 字节偏移和亲和方向；旧下标仍按宽字符单元。
-共享 SkParagraph 布局、字素删除、视觉方向移动、密码按字素遮罩已接入，
-Unicode 一致性修复已通过；完整 IME 产品矩阵、MinGW 匹配依赖与 SDK 审计仍待完成，见[文字引擎状态](38-text-and-interaction-engine.md)。
-富文档和语法高亮不在本轮范围内。
+控件共享 SkParagraph 布局，支持按字素删除、按视觉方向移动和按字素遮罩密码。详见[文字引擎](38-text-and-interaction-engine.md)。
 
 ## Checkbox / Switch / RadioGroup / Slider / Select
 
@@ -447,6 +447,8 @@ TerminalView 是渲染/输入视图，不负责 SSH/PTTY 协议。当前支持�
 - hyperlink hit/hover；
 - mouse reporting 与辅助鼠标按钮动作；
 - named monospace font、字号、行高、letter spacing 和 palette。
+
+双击可选中路径。若某行在下一行继续，请给该行最后一个单元格加上 `TerminalCellSoftWrap`（C 为 `OneUiTerminalCellSoftWrap`，Rust 为 `terminal_style::SOFT_WRAP`）。复制选区时会拼接这些行。真正的换行处不要设置该标志。
 
 协议解析、scrollback、reflow 和会话生命周期由产品 terminal engine 管理。详见
 [TerminalView](33-terminal-view.md)。
