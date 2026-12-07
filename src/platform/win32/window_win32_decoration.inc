@@ -9,6 +9,7 @@ public:
     bool setSystemBackdrop(int mode) {
         if (mode == -1) return win32::WindowBackdrop::supported();
         if (mode < 0 || mode > 2) return false;
+        backdropMoveRestorePending_ = false;
         if (backdrop_.mode() == mode) return true;
         if (!backdrop_.configure(hwnd_, mode)) return false;
         startupRaster_.cancel();
@@ -18,6 +19,19 @@ public:
     }
 
 private:
+    void finishInteractiveMoveBackdropRestore() {
+        if (!std::exchange(backdropMoveRestorePending_, false) || interactiveResizeActive_ ||
+            !hwnd_ || !callbackWindowAlive_->load(std::memory_order_acquire)) {
+            return;
+        }
+        if (!backdrop_.setInteractiveMove(hwnd_, false)) {
+            return;
+        }
+        applyRoundedCorners();
+        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        requestDeferredFullPaint();
+    }
     void applyBorderlessShadow() {
         if (!hwnd_ || !options_.borderless || options_.fullscreen) {
             return;

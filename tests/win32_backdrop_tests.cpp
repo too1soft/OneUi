@@ -2,6 +2,7 @@
 #include "oneui/platform/window_backdrop_win32.h"
 #include "platform/win32/window_win32_backdrop.h"
 #include <cstdio>
+#include <string>
 #include <vector>
 
 int main() {
@@ -31,20 +32,68 @@ int main() {
     policy(26100, Kind::System, {Kind::Acrylic, Kind::System});
     policy(26100, Kind::None, {Kind::Acrylic, Kind::System, Kind::Accent});
 
+    check(needsInteractiveMoveStepDown(18362, Kind::Acrylic), "Win10 1903 Acrylic needs step-down");
+    check(needsInteractiveMoveStepDown(19045, Kind::Acrylic), "Win10 22H2 Acrylic needs step-down");
+    check(!needsInteractiveMoveStepDown(17763, Kind::Acrylic), "pre-1903 does not use Acrylic step-down");
+    check(!needsInteractiveMoveStepDown(19045, Kind::Accent), "Win10 Soft mode skips step-down");
+    check(!needsInteractiveMoveStepDown(22000, Kind::Acrylic), "Win11 skips step-down");
+    check(!needsInteractiveMoveStepDown(26100, Kind::Acrylic), "Win11 24H2 skips step-down");
+
+    auto recordInteractive = [&](DWORD build, Kind kind, bool moving, std::vector<std::string> expected, bool expectApplied) {
+        std::vector<std::string> events;
+        const bool applied = applyInteractiveMove(
+            build,
+            kind,
+            moving,
+            [&](Kind k, bool enabled) {
+                std::string label = k == Kind::Acrylic ? "acrylic:" : (k == Kind::Accent ? "accent:" : "other:");
+                label += enabled ? "on" : "off";
+                events.push_back(std::move(label));
+            },
+            [&]() { events.emplace_back("flush"); });
+        check(applied == expectApplied && events == expected, "unexpected interactive move backdrop sequence");
+    };
+    recordInteractive(19045, Kind::Acrylic, true, {"accent:on"}, true);
+    recordInteractive(19045, Kind::Acrylic, false, {"acrylic:off", "flush", "acrylic:on"}, true);
+    recordInteractive(19045, Kind::Accent, false, {}, false);
+    recordInteractive(22621, Kind::Acrylic, true, {}, false);
+    recordInteractive(22621, Kind::Acrylic, false, {}, false);
+
     oneui::WindowOptions options;
     options.visible = false;
     options.borderless = true;
     auto window = oneui::Window::create(options);
     window->initialize();
     auto hwnd = static_cast<HWND>(window->nativeHandle());
+    auto pumpMessages = [hwnd]() {
+        MSG msg{};
+        while (PeekMessageW(&msg, hwnd, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    };
     const auto apply = [hwnd](int mode) { return oneui_win32_set_window_backdrop(hwnd, mode); };
     check(!apply(3), "invalid backdrop mode");
     if (apply(-1)) {
         check(apply(1) && apply(1), "enable frosted backdrop twice");
+        SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+        SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+        pumpMessages();
+        // Re-entering a drag before the deferred restore runs must cancel the stale restore cleanly.
+        SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+        SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+        SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+        pumpMessages();
+        SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+        pumpMessages();
         check(apply(2) && apply(2), "switch to soft blur backdrop");
         check(apply(1), "switch back to frosted backdrop");
         SendMessageW(hwnd, WM_DWMCOMPOSITIONCHANGED, 0, 0);
+        // Disabling blur before a queued move-restore must leave blur disabled safely.
+        SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
+        SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
         check(apply(0) && apply(0), "disable after compositor reset");
+        pumpMessages();
         check(apply(2) && apply(0), "soft blur toggle");
     }
     window->close();

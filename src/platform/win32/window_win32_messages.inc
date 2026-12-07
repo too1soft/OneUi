@@ -216,6 +216,9 @@
         case kOneUiDeferredFullPaint:
             flushDeferredFullPaint();
             return 0;
+        case kOneUiBackdropRestore:
+            finishInteractiveMoveBackdropRestore();
+            return 0;
         case WM_TIMER:
             if (wParam == win32::SoftwareHandoffRefresh::timer) {
                 handoffRefresh_.synchronize(hwnd_, !glWorker_.ready() || glWorker_.softwareHandoffPending());
@@ -273,13 +276,19 @@
             interactiveResizeActive_ = true;
             resizeOverlayFailed_ = false;
             interactiveSizeChanged_ = false;
+            backdropMoveRestorePending_ = false;
             presentedResizeGeneration_ = liveResizeGeneration_;
             lastLiveResizePaintMs_ = 0.0;
             backdrop_.setInteractiveMove(hwnd_, true);
             return 0;
         case WM_EXITSIZEMOVE: {
             interactiveResizeActive_ = false;
-            backdrop_.setInteractiveMove(hwnd_, false);
+            if (backdrop_.needsInteractiveMoveStepDown()) {
+                backdropMoveRestorePending_ = true;
+                if (!PostMessageW(hwnd_, kOneUiBackdropRestore, 0, 0)) {
+                    finishInteractiveMoveBackdropRestore();
+                }
+            }
             const bool resized = std::exchange(interactiveSizeChanged_, false);
             // A full frame already presented for the last size also covers
             // the exit. Leave any pending widget and OS damage in the queue.

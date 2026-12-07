@@ -19,6 +19,28 @@ Kind choose(DWORD build, Try apply) {
     if (build >= 22621 && apply(Kind::System)) return Kind::System;
     return apply(Kind::Accent) ? Kind::Accent : Kind::None;
 }
+
+// Windows 10 (build < 22000) DWM stalls WM_MOVE while Acrylic is active and
+// retains a stale cached backdrop across a direct BlurBehind(3) -> Acrylic(4)
+// transition on WM_EXITSIZEMOVE until the window moves again. Step down during
+// drag, then tear down via Disabled(0) across a DWM frame boundary before
+// recreating Acrylic(4) after the modal move loop exits.
+constexpr bool needsInteractiveMoveStepDown(DWORD build, Kind kind) {
+    return kind == Kind::Acrylic && build >= 18362 && build < 22000;
+}
+
+template<class Apply, class Flush>
+bool applyInteractiveMove(DWORD build, Kind kind, bool moving, Apply apply, Flush flush) {
+    if (!needsInteractiveMoveStepDown(build, kind)) return false;
+    if (moving) {
+        apply(Kind::Accent, true);
+        return true;
+    }
+    apply(Kind::Acrylic, false);
+    flush();
+    apply(Kind::Acrylic, true);
+    return true;
+}
 } // namespace backdrop
 
 class WindowBackdrop {
@@ -78,15 +100,24 @@ public:
     void restore(HWND window) const {
         if (!active()) return;
         extendFrame(window);
+        if (backdrop::needsInteractiveMoveStepDown(versionBuild(), kind_)) {
+            set(window, kind_, false);
+            flushComposition(window);
+        }
         set(window, kind_, true);
     }
 
-    // Windows 10 DWM synchronously stalls WM_MOVE while Acrylic is active;
-    // temporarily step down to smooth BlurBehind during modal drag/resize and
-    // restore Acrylic immediately on release. No-op on Windows 11 or Soft mode.
-    void setInteractiveMove(HWND window, bool moving) const {
-        if (kind_ != Kind::Acrylic || versionBuild() >= 22000) return;
-        set(window, moving ? Kind::Accent : Kind::Acrylic, true);
+    bool needsInteractiveMoveStepDown() const {
+        return backdrop::needsInteractiveMoveStepDown(versionBuild(), kind_);
+    }
+
+    bool setInteractiveMove(HWND window, bool moving) const {
+        return backdrop::applyInteractiveMove(
+            versionBuild(),
+            kind_,
+            moving,
+            [window](Kind kind, bool enabled) { set(window, kind, enabled); },
+            [window]() { flushComposition(window); });
     }
 
 private:
@@ -140,6 +171,14 @@ private:
         const int margin = enabled ? -1 : 0;
         const MARGINS margins{margin, margin, margin, margin};
         return SUCCEEDED(DwmExtendFrameIntoClientArea(window, &margins));
+    }
+
+    static void flushComposition(HWND window) {
+        if (!window || !IsWindowVisible(window) || IsIconic(window)) return;
+        BOOL compositionEnabled = FALSE;
+        if (SUCCEEDED(DwmIsCompositionEnabled(&compositionEnabled)) && compositionEnabled) {
+            DwmFlush();
+        }
     }
 };
 
