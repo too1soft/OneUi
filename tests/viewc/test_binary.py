@@ -8,7 +8,11 @@ class BinaryTests(CompilerCase):
         self.assertEqual(frozen, basic_image(), 'reference changed: review format before changing golden')
         actual = self.compile((FIXTURES / 'Basic.one').read_text().strip(),
                               (FIXTURES / 'Basic.oneschema').read_text(), raw=True)
-        self.assertEqual(actual, frozen)
+        self.assertEqual(actual, basic_image(text_version=6))
+        self.verify_bytes(actual, error=None)
+
+    def test_frozen_text_v5_remains_readable(self):
+        frozen = bytes.fromhex((FIXTURES / 'Basic.oneview.hex').read_text())
         self.verify_bytes(frozen, error=None)
 
     def test_reproducible_across_absolute_paths(self):

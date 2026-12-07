@@ -16,7 +16,9 @@ def text(value):
     return words(len(data)) + data
 
 
-def basic_image():
+def basic_image(text_version=5):
+    if text_version not in (5, 6):
+        raise ValueError("Unsupported reference Text contract")
     no = 0xffffffff
     source = '<template view-model="Basic"><Text :text="title"/></template>'
     node_start = source.index('<Text') + 1
@@ -43,7 +45,9 @@ def basic_image():
         (12, 'wrap', 1, 3), (13, 'max-lines', 2, 3), (14, 'spans', 5, 2),
         (15, 'line-height', 3, 3), (16, 'text-align', 4, 3), (17, 'tooltip', 4, 3),
     ]
-    component = b'OVCOMP1\0' + words(1) + text('Text') + words(5, 17, 0)
+    if text_version == 6:
+        props.append((18, 'selectable', 1, 3))
+    component = b'OVCOMP1\0' + words(1) + text('Text') + words(text_version, len(props), 0)
     for ident, name, tag, flags in props:
         component += words(ident) + text(name) + words(tag, flags) + text('@text.span' if name == 'spans' else '')
     component += text('leaf') + words(0)
