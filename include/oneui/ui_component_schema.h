@@ -67,7 +67,7 @@ enum class ValueType { None, Text, Boolean, Integer, Number, Strings, Columns, R
     X(EmptyState, "stack", "title subtitle", None) \
     X(Scroll, "scroll-view", "content-height content-width wheel-step chrome-visible scroll-offset scrollbar-inset", None) \
     X(Reveal, "reveal", "open preset reduced-motion", None) \
-    X(Text, "label", "text wrap max-lines spans line-height text-align tooltip", None) \
+    X(Text, "label", "text wrap max-lines spans line-height text-align tooltip selectable", None) \
     X(ValidationMessage, "label", "text", None) \
     X(TextArea, "input", "text placeholder line-height read-only", Text) \
     X(Checkbox, "checkbox", "text checked tooltip", Boolean) \
@@ -154,7 +154,7 @@ constexpr ValueType propertyType(Kind kind,std::string_view key) {
     if(kind==Kind::Table && contains("header-height selection-column-width",key))return ValueType::Number;
     if(kind==Kind::FontPicker&&(key=="confirm-selection"||key=="monospace-only"))return ValueType::Boolean;
     if(kind==Kind::FontPicker&&key=="monospace-items")return ValueType::Rows;
-    if(contains("completion-open word-wrap line-numbers indent-guides insert-spaces row-numbers editable disabled visible selected checked open reduced-motion detail-open wrap closable themed second-collapsed collapsed closing ack-accepted motion active viewing-history can-close can-split can-maximize reorderable hideable loading password read-only chrome-visible raise-on-press activate-on-single-click",key))return ValueType::Boolean;
+    if(contains("completion-open word-wrap line-numbers indent-guides insert-spaces row-numbers editable disabled visible selected checked open reduced-motion detail-open wrap closable themed second-collapsed collapsed closing ack-accepted motion active viewing-history can-close can-split can-maximize reorderable hideable loading password read-only chrome-visible raise-on-press activate-on-single-click selectable",key))return ValueType::Boolean;
     if(contains("decorations-revision text-revision tab-size row-count window-start frozen-columns anchor-row anchor-column focus-row focus-column select-kind selectedIndex revision ack-request close-request navigation-serial number max-lines",key))return ValueType::Integer;
     if(contains("decorations completion-items tree-items grid-columns grid-rows nodes groups drag-sources placements tokens spans",key))return ValueType::Rows;
     if(contains("font-size gap divider-hit motion-ms resize-idle-ms min-width min-height threshold dock-min-width dock-min-height float-min-width float-min-height minimum maximum step opacity",key))return ValueType::Number;

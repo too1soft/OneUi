@@ -254,6 +254,10 @@ bool RadioGroup::isFocusable() const {
     return interactive() && !items_.empty();
 }
 
+CursorKind RadioGroup::cursor(Point point) const {
+    return interactive() && hitIndex(point) >= 0 ? CursorKind::Pointer : CursorKind::Default;
+}
+
 AccessibilityInfo RadioGroup::accessibilityInfo() const {
     auto info = Widget::accessibilityInfo();
     if (info.role == AccessibilityRole::None) {

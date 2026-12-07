@@ -177,6 +177,11 @@ bool Tile::isFocusable() const {
     return !disabled();
 }
 
+CursorKind Tile::cursor(Point point) const {
+    return interactive() && static_cast<bool>(onClick_) && contains(point)
+        ? CursorKind::Pointer : CursorKind::Default;
+}
+
 void Tile::setDisabled(bool disabled) {
     Widget::setDisabled(disabled);
     updateAccessibility();

@@ -26,15 +26,30 @@
 
         HINSTANCE instance = GetModuleHandleW(nullptr);
         const wchar_t* className = L"OneUIWindow";
+        HICON appIconBig = static_cast<HICON>(LoadImageW(
+            instance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+            GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED));
+        if (!appIconBig) {
+            appIconBig = LoadIconW(instance, MAKEINTRESOURCEW(1));
+        }
+        HICON appIconSmall = static_cast<HICON>(LoadImageW(
+            instance, MAKEINTRESOURCEW(1), IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+        if (!appIconSmall) {
+            appIconSmall = appIconBig;
+        }
 
-        WNDCLASSW windowClass{};
+        WNDCLASSEXW windowClass{};
+        windowClass.cbSize = sizeof(WNDCLASSEXW);
         windowClass.style = CS_DBLCLKS;
         windowClass.lpfnWndProc = &Win32Window::windowProc;
         windowClass.hInstance = instance;
         windowClass.lpszClassName = className;
         windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        windowClass.hIcon = appIconBig ? appIconBig : LoadIconW(nullptr, IDI_APPLICATION);
+        windowClass.hIconSm = appIconSmall ? appIconSmall : windowClass.hIcon;
         windowClass.hbrBackground = nullptr;
-        RegisterClassW(&windowClass);
+        RegisterClassExW(&windowClass);
 
         DWORD style = windowStyle();
         DWORD exStyle = windowExStyle();
@@ -60,6 +75,12 @@
             this);
 
         if (hwnd_) {
+            if (appIconBig) {
+                SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(appIconBig));
+            }
+            if (appIconSmall) {
+                SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(appIconSmall));
+            }
             dpiScale_ = dpiScaleForWindowHandle(hwnd_);
             fitInitialWindowToWorkArea();
 #ifdef ONEUI_ENABLE_TEST_FRAME_CAPTURE

@@ -435,7 +435,11 @@ class SkiaCanvasImpl final : public Canvas, public RasterImageCanvas, public Pix
         SkPath native = toSkPath(path);
         SkPaint paint;
         paint.setAntiAlias(true);
-        paint.setShader(linearGradientShader(bounds, start, end, angleDegrees));
+        if (start.r == end.r && start.g == end.g && start.b == end.b && start.a == end.a) {
+            paint.setColor(toSkColor(start));
+        } else {
+            paint.setShader(linearGradientShader(bounds, start, end, angleDegrees));
+        }
         canvas_.drawPath(native, paint);
     }
 

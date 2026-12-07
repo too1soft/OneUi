@@ -1,4 +1,5 @@
 #include "oneui_c_api_controls_internal.h"
+#include "oneui/platform/window.h"
 #include "oneui_c_api_error.h"
 #include "oneui/controls/badge.h"
 #include "oneui/controls/icon_badge.h"
@@ -153,6 +154,17 @@ void oneui_label_set_text_wrapping(OneUiWidget* label, int enabled) {
         return;
     }
     nativeLabel->setTextWrapping(enabled != 0);
+}
+
+void oneui_label_set_selectable(OneUiWidget* label, int enabled) {
+    auto* nativeLabel = asWidget<oneui::Label>(label);
+    if (!nativeLabel) {
+        return;
+    }
+    if (enabled != 0) {
+        nativeLabel->setClipboard(std::make_shared<oneui::SystemClipboard>());
+    }
+    nativeLabel->setSelectable(enabled != 0);
 }
 
 void oneui_label_set_max_lines(OneUiWidget* label, int max_lines) {

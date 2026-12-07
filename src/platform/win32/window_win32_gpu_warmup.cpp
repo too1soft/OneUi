@@ -266,6 +266,44 @@ PIXELFORMATDESCRIPTOR openGlWindowPixelFormat() noexcept {
     return format;
 }
 
+int chooseOpenGlWindowPixelFormat(HDC dc, PIXELFORMATDESCRIPTOR& described) noexcept {
+    described = {};
+    if (!dc) return 0;
+    const auto requested = openGlWindowPixelFormat();
+    const int initial = ChoosePixelFormat(dc, &requested);
+    if (initial && DescribePixelFormat(dc, initial, sizeof(described), &described) &&
+        !(described.dwFlags & PFD_GENERIC_FORMAT) && described.cAlphaBits >= 8) {
+        return initial;
+    }
+    // Some Intel/AMD OpenGL ICDs return a 0-alpha format from ChoosePixelFormat,
+    // which forces DWM to composite the window opaquely even when blur is enabled.
+    const int count = DescribePixelFormat(dc, 1, sizeof(PIXELFORMATDESCRIPTOR), nullptr);
+    constexpr DWORD kRequiredFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    int best = 0;
+    PIXELFORMATDESCRIPTOR bestDesc{};
+    for (int i = 1; i <= count; ++i) {
+        PIXELFORMATDESCRIPTOR candidate{};
+        if (!DescribePixelFormat(dc, i, sizeof(candidate), &candidate)) continue;
+        if ((candidate.dwFlags & kRequiredFlags) != kRequiredFlags) continue;
+        if (candidate.dwFlags & PFD_GENERIC_FORMAT) continue;
+        if (candidate.iPixelType != PFD_TYPE_RGBA || candidate.iLayerType != PFD_MAIN_PLANE) continue;
+        if (candidate.cColorBits < 24 || candidate.cAlphaBits < 8) continue;
+        if (!best || (candidate.cDepthBits == 0 && bestDesc.cDepthBits != 0)) {
+            best = i;
+            bestDesc = candidate;
+            if (candidate.cDepthBits == 0 && candidate.cStencilBits == 0) break;
+        }
+    }
+    if (best) {
+        described = bestDesc;
+        return best;
+    }
+    if (initial) {
+        DescribePixelFormat(dc, initial, sizeof(described), &described);
+    }
+    return initial;
+}
+
 NvidiaOpenGlWarmup::~NvidiaOpenGlWarmup() {
     if (worker_.joinable()) worker_.join();
 }

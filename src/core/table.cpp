@@ -328,6 +328,30 @@ void Table::clearStyleOverride() {
 
 bool Table::isFocusable() const { return interactive() && !rows_.empty(); }
 
+const std::wstring* Table::tooltipAt(Point point) const {
+    if (interactive()) {
+        const int rowIndex = hitRowIndex(point);
+        if (rowIndex >= 0 && rowIndex < static_cast<int>(richRows_.size())) {
+            const auto& cells = richRows_[static_cast<std::size_t>(rowIndex)];
+            thread_local std::wstring rowTooltip;
+            rowTooltip.clear();
+            for (const auto& cell : cells) {
+                if (cell.text.empty() || cell.text == L"\u2014" || cell.text == L"-") {
+                    continue;
+                }
+                if (!rowTooltip.empty()) {
+                    rowTooltip.append(L"  \u00B7  ");
+                }
+                rowTooltip.append(cell.text);
+            }
+            if (!rowTooltip.empty()) {
+                return &rowTooltip;
+            }
+        }
+    }
+    return Widget::tooltipAt(point);
+}
+
 bool Table::tickAnimations(double nowMs) {
     const bool ticked = advanceScrollMotion(nowMs);
     if (scrollMotion_.running()) requestAnimationFrame();

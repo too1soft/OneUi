@@ -8,10 +8,9 @@
 public:
     bool setSystemBackdrop(int mode) {
         if (mode == -1) return win32::WindowBackdrop::supported();
-        if (mode != 0 && mode != 1) return false;
-        const bool enabled = mode == 1;
-        if (backdrop_.active() == enabled) return true;
-        if (!backdrop_.configure(hwnd_, enabled)) return false;
+        if (mode < 0 || mode > 2) return false;
+        if (backdrop_.mode() == mode) return true;
+        if (!backdrop_.configure(hwnd_, mode)) return false;
         startupRaster_.cancel();
         glWorker_.invalidateExtent();
         InvalidateRect(hwnd_, nullptr, FALSE);

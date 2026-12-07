@@ -91,7 +91,7 @@
         const float width = std::clamp(
             canvas.measureTextWidth(hoveredTooltip_, fontSize, 500) + horizontalPadding * 2.0f,
             44.0f,
-            360.0f);
+            520.0f);
         float x = tooltipPoint_.x + 12.0f;
         float y = tooltipPoint_.y + 18.0f;
         x = std::clamp(x, viewport->x + 6.0f, viewport->x + viewport->width - width - 6.0f);
@@ -100,13 +100,13 @@
         }
         y = std::max(viewport->y + 6.0f, y);
         const Rect frame{x, y, width, height};
-        canvas.drawBoxShadow(frame, BoxShadow{Color{0, 0, 0, 92}, Point{0.0f, 4.0f}, 12.0f, 0.0f}, 5.0f);
-        canvas.fillRect(frame, Color{37, 39, 49}, 5.0f);
-        canvas.strokeRect(frame, Color{78, 82, 101}, 5.0f, 1.0f);
+        canvas.drawBoxShadow(frame, BoxShadow{Color{0, 0, 0, 120}, Point{0.0f, 6.0f}, 18.0f, 0.0f}, 7.0f);
+        canvas.fillRect(frame, Color{22, 23, 27, 244}, 7.0f);
+        canvas.strokeRect(frame, Color{255, 255, 255, 36}, 7.0f, 1.0f);
         canvas.drawTextStyledEllipsized(
             hoveredTooltip_,
             Rect{x + horizontalPadding, y, width - horizontalPadding * 2.0f, height},
-            Color{235, 237, 245},
+            Color{236, 238, 242},
             fontSize,
             TextAlign::Left,
             500);

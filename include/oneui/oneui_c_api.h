@@ -1075,6 +1075,7 @@ ONEUI_API void oneui_label_set_font_weight(OneUiWidget* label, int font_weight);
 /* align: 0 = left, 1 = center, 2 = right */
 ONEUI_API void oneui_label_set_align(OneUiWidget* label, int align);
 ONEUI_API void oneui_label_set_text_wrapping(OneUiWidget* label, int enabled);
+ONEUI_API void oneui_label_set_selectable(OneUiWidget* label, int enabled);
 ONEUI_API void oneui_label_set_max_lines(OneUiWidget* label, int max_lines);
 ONEUI_API void oneui_label_set_line_height(OneUiWidget* label, float line_height);
 

@@ -84,11 +84,27 @@ public:
         return size * 0.60f;
     }
 
+    struct PathCall {
+        oneui::CanvasPath path;
+        oneui::Rect bounds;
+        oneui::Color color;
+    };
+
+    void fillPathLinearGradient(
+        const oneui::CanvasPath& path,
+        oneui::Rect bounds,
+        oneui::Color start,
+        oneui::Color,
+        float = 90.0f) override {
+        filledPaths.push_back(PathCall{path, bounds, start});
+    }
+
     int fillCount = 0;
     int lineCount = 0;
     std::optional<oneui::Rect> clipOverride;
     std::vector<FillCall> fills;
     std::vector<LineCall> lines;
+    std::vector<PathCall> filledPaths;
     mutable oneui::TextFontFamily lastMeasuredFamily = oneui::TextFontFamily::Default;
     std::vector<TextCall> texts;
 };
@@ -874,13 +890,79 @@ void testDoubleClickWordTripleClickLineAndCopyOnSelect() {
     terminal.onMouseUp(wordClick);
     terminal.onMouseDown(wordClick);
     terminal.onMouseUp(wordClick);
-    expectEqual("terminal double click selects one word", terminal.selectedText() == L"foo" ? 1 : 0, 1);
-    expectEqual("terminal copy-on-select copies completed word", clipboard->text() == L"foo" ? 1 : 0, 1);
+    expectEqual("terminal double click selects space-delimited token including hyphen", terminal.selectedText() == L"foo-bar" ? 1 : 0, 1);
+    expectEqual("terminal copy-on-select copies completed token", clipboard->text() == L"foo-bar" ? 1 : 0, 1);
 
     terminal.onMouseDown(wordClick);
     terminal.onMouseUp(wordClick);
     expectEqual("terminal triple click selects the visible line", terminal.selectedText() == text ? 1 : 0, 1);
     expectEqual("terminal copy-on-select copies completed line", clipboard->text() == text ? 1 : 0, 1);
+
+    // Container image references with `/`, `.`, `:`, and `-` select as one token.
+    oneui::TerminalView dockerTerminal;
+    dockerTerminal.setFrame(oneui::Rect{0.0f, 0.0f, 640.0f, 80.0f});
+    dockerTerminal.setFontSize(20.0f);
+    const std::wstring dockerLine = L"pull ghcr.io/org/app-name:v1.2.3 (ok)";
+    std::vector<oneui::TerminalCell> dockerCells;
+    for (wchar_t ch : dockerLine) {
+        dockerCells.push_back(oneui::TerminalCell{std::wstring(1, ch)});
+    }
+    const auto dockerColumns = static_cast<std::uint16_t>(dockerCells.size());
+    dockerTerminal.setGrid(1, dockerColumns, std::move(dockerCells));
+    dockerTerminal.paint(canvas);
+    const oneui::MouseEvent imageClick{{180.0f, 8.0f}, oneui::MouseButton::Left};
+    dockerTerminal.onMouseDown(imageClick);
+    dockerTerminal.onMouseUp(imageClick);
+    dockerTerminal.onMouseDown(imageClick);
+    dockerTerminal.onMouseUp(imageClick);
+    expectEqual(
+        "terminal double click selects full docker image reference",
+        dockerTerminal.selectedText() == L"ghcr.io/org/app-name:v1.2.3" ? 1 : 0,
+        1);
+}
+
+void testPowerlineSeparatorsPaintSeamlessVectorGeometry() {
+    oneui::TerminalView terminal;
+    terminal.setFrame(oneui::Rect{0.0f, 0.0f, 240.0f, 60.0f});
+    terminal.setFontSize(15.0f);
+    terminal.setCursor(oneui::TerminalCursor{0, 0, false});
+
+    const oneui::Color blue{30, 90, 200, 255};
+    const oneui::Color teal{20, 140, 130, 255};
+    oneui::TerminalCell blockCell{L"A"};
+    blockCell.background = blue;
+    oneui::TerminalCell sepCell{std::wstring(1, static_cast<wchar_t>(0xE0B0))};
+    sepCell.foreground = blue;
+    sepCell.background = teal;
+    oneui::TerminalCell spaceCell{L" "};
+    spaceCell.background = teal;
+
+    terminal.setGrid(1, 3, {blockCell, sepCell, spaceCell});
+    RecordingCanvas canvas;
+    terminal.paint(canvas);
+
+    expectEqual("powerline separator emits procedural filled path", static_cast<int>(canvas.filledPaths.size()), 1);
+    if (!canvas.filledPaths.empty()) {
+        expectEqual(
+            "powerline separator joins left block without vertical seam",
+            canvas.filledPaths.front().color.r == blue.r &&
+                canvas.filledPaths.front().color.g == blue.g &&
+                canvas.filledPaths.front().color.b == blue.b
+                ? 1
+                : 0,
+            1);
+        const bool overlapsLeftEdge =
+            !canvas.filledPaths.front().path.commands.empty() &&
+            canvas.filledPaths.front().path.commands.front().first.x < std::round(9.0f);
+        expectEqual("powerline triangle extends slightly into matching left block", overlapsLeftEdge ? 1 : 0, 1);
+    }
+    const bool drewFontSeparator = std::any_of(
+        canvas.texts.begin(),
+        canvas.texts.end(),
+        [](const RecordingCanvas::TextCall& call) {
+            return call.text.find(static_cast<wchar_t>(0xE0B0)) != std::wstring::npos;
+        });
+    expectEqual("powerline separator bypasses antialiased font glyph", drewFontSeparator ? 1 : 0, 0);
 }
 
 void testAuxiliaryButtonPoliciesRespectRemoteMouseOwnership() {
@@ -1160,6 +1242,7 @@ int main() {
     testSelectionCopyPasteAndTerminalShortcuts();
     testInputClearsSelectionWithoutBreakingModifierShortcuts();
     testDoubleClickWordTripleClickLineAndCopyOnSelect();
+    testPowerlineSeparatorsPaintSeamlessVectorGeometry();
     testAuxiliaryButtonPoliciesRespectRemoteMouseOwnership();
     testProgrammaticSelectionUsesHalfOpenCellRanges();
     testWheelReportsWholeScrollbackRows();

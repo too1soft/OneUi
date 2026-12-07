@@ -292,6 +292,9 @@
                 SetWindowLongPtrW(hwnd_, GWL_STYLE, restoreStyle);
                 SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, restoreExStyle);
                 applyBorderlessShadow();
+                if (backdrop_.active()) {
+                    backdrop_.restore(hwnd_);
+                }
                 sizeIndependentCornerPreference_ = 0;
                 applyRoundedCorners();
                 SetWindowPos(

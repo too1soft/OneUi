@@ -221,6 +221,10 @@ bool Checkbox::isFocusable() const {
     return interactive();
 }
 
+CursorKind Checkbox::cursor(Point point) const {
+    return interactive() && contains(point) ? CursorKind::Pointer : CursorKind::Default;
+}
+
 AccessibilityInfo Checkbox::accessibilityInfo() const {
     auto info = Widget::accessibilityInfo();
     if (info.role == AccessibilityRole::None) {

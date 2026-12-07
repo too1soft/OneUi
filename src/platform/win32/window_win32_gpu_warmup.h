@@ -8,6 +8,7 @@
 namespace oneui::win32 {
 
 PIXELFORMATDESCRIPTOR openGlWindowPixelFormat() noexcept;
+int chooseOpenGlWindowPixelFormat(HDC dc, PIXELFORMATDESCRIPTOR& described) noexcept;
 bool nvidiaWindowDisplayOrigin(HWND window, POINT& origin);
 bool warmNvidiaDriverThreadCensus(HDC dc, double* finishMs = nullptr);
 

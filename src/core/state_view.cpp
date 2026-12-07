@@ -210,6 +210,10 @@ bool StateView::isFocusable() const {
     return !disabled() && !action_.empty();
 }
 
+CursorKind StateView::cursor(Point point) const {
+    return interactive() && actionAt(point) ? CursorKind::Pointer : CursorKind::Default;
+}
+
 bool StateView::onFocusChanged(bool focused) {
     if (!Widget::onFocusChanged(focused)) {
         return false;

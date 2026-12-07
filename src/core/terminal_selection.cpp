@@ -252,10 +252,33 @@ TerminalView::CellWordClass TerminalView::wordClassAt(TextPosition position) con
     if (std::iswspace(character)) {
         return CellWordClass::Whitespace;
     }
-    if (character == L'_' || character >= 0x80 || std::iswalnum(character)) {
+    // Keep terminal tokens such as paths, URLs, flags, and container image
+    // references (`registry.example.com:5000/org/app-name:v1.2.3`) intact on
+    // double-click, splitting only on whitespace and enclosing/shell delimiters.
+    switch (character) {
+    case L'\'':
+    case L'"':
+    case L'`':
+    case L'(':
+    case L')':
+    case L'[':
+    case L']':
+    case L'{':
+    case L'}':
+    case L'<':
+    case L'>':
+    case L',':
+    case L';':
+    case L'|':
+    case L'&':
+    case L'^':
+    case L'*':
+    case L'!':
+    case L'?':
+        return CellWordClass::Punctuation;
+    default:
         return CellWordClass::Word;
     }
-    return CellWordClass::Punctuation;
 }
 
 TerminalView::SelectionRange TerminalView::wordRangeAt(TextPosition position) const {

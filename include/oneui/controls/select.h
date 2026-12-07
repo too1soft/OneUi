@@ -34,6 +34,7 @@ public:
     bool onKeyDown(const KeyEvent& event) override;
     bool onFocusChanged(bool focused) override;
     bool isFocusable() const override;
+    CursorKind cursor(Point point) const override;
     bool hitTest(Point point) const override;
     bool paintsAboveSiblings() const override;
     Rect paintBounds() const override;

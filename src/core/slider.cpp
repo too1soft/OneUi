@@ -285,6 +285,11 @@ bool Slider::isFocusable() const {
     return interactive();
 }
 
+CursorKind Slider::cursor(Point point) const {
+    return interactive() && (pressed_ || contains(point))
+        ? CursorKind::Pointer : CursorKind::Default;
+}
+
 AccessibilityInfo Slider::accessibilityInfo() const {
     auto info = Widget::accessibilityInfo();
     if (info.role == AccessibilityRole::None) {

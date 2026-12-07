@@ -298,6 +298,7 @@ extern "C" {
     pub fn oneui_label_set_font_weight(label: *mut OneUiWidget, font_weight: c_int);
     pub fn oneui_label_set_align(label: *mut OneUiWidget, align: c_int);
     pub fn oneui_label_set_text_wrapping(label: *mut OneUiWidget, enabled: c_int);
+    pub fn oneui_label_set_selectable(label: *mut OneUiWidget, enabled: c_int);
     pub fn oneui_label_set_max_lines(label: *mut OneUiWidget, max_lines: c_int);
     pub fn oneui_label_set_line_height(label: *mut OneUiWidget, line_height: f32);
 

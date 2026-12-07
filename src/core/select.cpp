@@ -442,6 +442,14 @@ bool Select::isFocusable() const {
     return interactive() && !items_.empty();
 }
 
+CursorKind Select::cursor(Point point) const {
+    if (!interactive()) {
+        return CursorKind::Default;
+    }
+    return (contains(point) || hitPopupOptionIndex(point) >= 0)
+        ? CursorKind::Pointer : CursorKind::Default;
+}
+
 bool Select::onFocusChanged(bool focused) {
     Widget::onFocusChanged(focused);
     if (!focused || !interactive()) {

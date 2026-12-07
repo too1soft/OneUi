@@ -69,10 +69,9 @@
         glDC_ = GetDC(hwnd_);
         if (!glDC_) { rendererInfo_.reason = "window-dc-failed"; return; }
 
-        const auto pfd = win32::openGlWindowPixelFormat();
-
-        int pixelFormat = ChoosePixelFormat(glDC_, &pfd);
-        if (!pixelFormat || !SetPixelFormat(glDC_, pixelFormat, &pfd)) {
+        PIXELFORMATDESCRIPTOR described{};
+        int pixelFormat = win32::chooseOpenGlWindowPixelFormat(glDC_, described);
+        if (!pixelFormat || !SetPixelFormat(glDC_, pixelFormat, &described)) {
             rendererInfo_.reason = "pixel-format-failed";
             ReleaseDC(hwnd_, glDC_);
             glDC_ = nullptr;

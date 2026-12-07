@@ -30,6 +30,7 @@ public:
     bool onMouseUp(const MouseEvent& event) override;
     bool onFocusChanged(bool focused) override;
     bool isFocusable() const override;
+    CursorKind cursor(Point point) const override;
     void setDisabled(bool disabled) override;
 
 private:

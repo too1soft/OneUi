@@ -8,13 +8,14 @@ namespace oneui::win32 {
 namespace backdrop {
 enum class Kind { None, System, Accent, Acrylic };
 
-// Use a minimally tinted live acrylic layer on Windows 11. The application
-// supplies its own tint in premultiplied pixels. DWMSBT_TRANSIENTWINDOW adds
-// a bright system tint underneath those pixels, masking changes in opacity.
+// Use a minimally tinted live acrylic layer on Windows 10 1903+ and Windows 11.
+// The application supplies its own tint in premultiplied pixels.
+// DWMSBT_TRANSIENTWINDOW adds a bright system tint underneath those pixels,
+// masking changes in opacity.
 template<class Try>
 Kind choose(DWORD build, Try apply) {
     if (build < 10240) return Kind::None;
-    if (build >= 22000 && apply(Kind::Acrylic)) return Kind::Acrylic;
+    if (build >= 18362 && apply(Kind::Acrylic)) return Kind::Acrylic;
     if (build >= 22621 && apply(Kind::System)) return Kind::System;
     return apply(Kind::Accent) ? Kind::Accent : Kind::None;
 }
@@ -28,27 +29,49 @@ public:
     }
 
     bool configure(HWND window, bool enabled) {
-        if (!enabled && kind_ == Kind::None) return true;
-        if (!enabled) {
+        return configure(window, enabled ? 1 : 0);
+    }
+
+    bool configure(HWND window, int mode) {
+        if (mode < 0 || mode > 2) return false;
+        if (mode == 0 && kind_ == Kind::None) return true;
+        if (mode == 0) {
             if (!set(window, kind_, false)) return false;
             kind_ = Kind::None;
+            mode_ = 0;
             setFrame(window, false);
             return true;
         }
-        const auto selected = backdrop::choose(versionBuild(), [&](Kind kind) {
+        if (mode == mode_ && kind_ != Kind::None) return true;
+        auto tryApply = [&](Kind kind) {
             // Only the DWM system material needs the extended glass frame.
             // Clear it before an accent fallback, including after a failed DWM call.
             return setFrame(window, kind == Kind::System) && set(window, kind, true);
-        });
+        };
+        Kind selected = Kind::None;
+        if (mode == 2) {
+            // Light/soft blur mode: standard DWM BlurBehind (small crisp radius),
+            // falling back to system material only if unavailable.
+            if (versionBuild() >= 10240 && tryApply(Kind::Accent)) {
+                selected = Kind::Accent;
+            } else if (versionBuild() >= 22621 && tryApply(Kind::System)) {
+                selected = Kind::System;
+            }
+        } else {
+            selected = backdrop::choose(versionBuild(), tryApply);
+        }
         if (selected == Kind::None) {
             setFrame(window, false);
             return false;
         }
         kind_ = selected;
+        mode_ = mode;
         return true;
     }
 
     bool active() const { return kind_ != Kind::None; }
+
+    int mode() const { return kind_ != Kind::None ? mode_ : 0; }
 
     void extendFrame(HWND window) const { setFrame(window, kind_ == Kind::System); }
 
@@ -58,8 +81,17 @@ public:
         set(window, kind_, true);
     }
 
+    // Windows 10 DWM synchronously stalls WM_MOVE while Acrylic is active;
+    // temporarily step down to smooth BlurBehind during modal drag/resize and
+    // restore Acrylic immediately on release. No-op on Windows 11 or Soft mode.
+    void setInteractiveMove(HWND window, bool moving) const {
+        if (kind_ != Kind::Acrylic || versionBuild() >= 22000) return;
+        set(window, moving ? Kind::Accent : Kind::Acrylic, true);
+    }
+
 private:
     Kind kind_ = Kind::None;
+    int mode_ = 0;
 
     static DWORD versionBuild() {
         static const DWORD build = []() -> DWORD {

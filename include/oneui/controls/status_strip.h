@@ -41,6 +41,7 @@ public:
     // Enter/Space invoke it. Hidden actions are excluded.
     bool onKeyDown(const KeyEvent& event) override;
     bool isFocusable() const override;
+    CursorKind cursor(Point point) const override;
     bool onFocusChanged(bool focused) override;
 
 private:

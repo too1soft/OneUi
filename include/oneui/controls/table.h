@@ -123,6 +123,7 @@ public:
     bool onMouseWheel(const MouseWheelEvent& event) override;
     bool onKeyDown(const KeyEvent& event) override;
     bool isFocusable() const override;
+    const std::wstring* tooltipAt(Point point) const override;
     bool tickAnimations(double nowMs) override;
     AccessibilityInfo accessibilityInfo() const override;
 

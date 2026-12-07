@@ -263,9 +263,11 @@ Element Mount::makeImpl(std::string type, std::vector<Element> children, std::st
             header->setSlot(slot->name,slot);
         }
         node=b.native(header);
-    } else if (ONEUI_COMPONENT_IS(type, Text) || ONEUI_COMPONENT_IS(type, Status) || ONEUI_COMPONENT_IS(type, ValidationMessage))
+    } else if (ONEUI_COMPONENT_IS(type, Text) || ONEUI_COMPONENT_IS(type, Status) || ONEUI_COMPONENT_IS(type, ValidationMessage)) {
         node = b.paragraph(L"");
-    else if (ONEUI_COMPONENT_IS(type, TextArea)) {
+        if (auto label = std::dynamic_pointer_cast<Label>(node.widget))
+            label->setClipboard(clipboard_);
+    } else if (ONEUI_COMPONENT_IS(type, TextArea)) {
         auto field = std::make_shared<TextArea>();
         field->setClipboard(clipboard_);
         node = b.native(std::move(field));

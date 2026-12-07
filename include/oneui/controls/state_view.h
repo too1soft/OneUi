@@ -36,6 +36,7 @@ public:
     bool onMouseUp(const MouseEvent& event) override;
     bool onKeyDown(const KeyEvent& event) override;
     bool isFocusable() const override;
+    CursorKind cursor(Point point) const override;
     bool onFocusChanged(bool focused) override;
 
 private:

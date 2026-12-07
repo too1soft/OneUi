@@ -124,6 +124,10 @@
         }
         case WM_SETTINGCHANGE:
             setPlatformMotionEnabled(clientAreaAnimationsEnabled());
+            if (backdrop_.active()) {
+                backdrop_.restore(hwnd_);
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_CLOSE:
             internal::traceInteractionPaint({reinterpret_cast<std::uintptr_t>(hwnd_)}, "close_received");
@@ -271,9 +275,11 @@
             interactiveSizeChanged_ = false;
             presentedResizeGeneration_ = liveResizeGeneration_;
             lastLiveResizePaintMs_ = 0.0;
+            backdrop_.setInteractiveMove(hwnd_, true);
             return 0;
         case WM_EXITSIZEMOVE: {
             interactiveResizeActive_ = false;
+            backdrop_.setInteractiveMove(hwnd_, false);
             const bool resized = std::exchange(interactiveSizeChanged_, false);
             // A full frame already presented for the last size also covers
             // the exit. Leave any pending widget and OS damage in the queue.
@@ -354,6 +360,10 @@
         case WM_DISPLAYCHANGE:
             animationFrameMonitor_ = nullptr;
             animationFrameIntervalMs_ = 1000.0 / 60.0;
+            if (backdrop_.active()) {
+                backdrop_.restore(hwnd_);
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             return 0;
         case WM_DWMCOMPOSITIONCHANGED:
             if (backdrop_.active()) {
@@ -367,6 +377,10 @@
 #if ONEUI_DEVELOPER_TOOLS
             if(developerTools_)developerTools_->resetCadence();
 #endif
+            if (wParam && backdrop_.active()) {
+                backdrop_.restore(hwnd_);
+                InvalidateRect(hwnd_, nullptr, FALSE);
+            }
             updateShadowWindow(); // 显隐（含托盘还原/隐藏）时同步投影窗显隐
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_GETMINMAXINFO:

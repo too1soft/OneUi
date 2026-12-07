@@ -214,11 +214,10 @@ std::unique_ptr<PreparedStartupGl> DeferredStartupGl::prepare(POINT origin, HMON
     const double started = tracing ? internal::scrollTraceNowMs() : -1.0;
     StartupGlScratchWindow scratch;
     if (!scratch.open(origin)) return nullptr;
-    const auto pfd = openGlWindowPixelFormat();
-    const int format = ChoosePixelFormat(scratch.dc, &pfd);
     PIXELFORMATDESCRIPTOR descriptor{};
-    if (!format || !DescribePixelFormat(scratch.dc, format, sizeof(descriptor), &descriptor) ||
-        (descriptor.dwFlags & PFD_GENERIC_FORMAT) || !SetPixelFormat(scratch.dc, format, &pfd)) {
+    const int format = chooseOpenGlWindowPixelFormat(scratch.dc, descriptor);
+    if (!format || (descriptor.dwFlags & PFD_GENERIC_FORMAT) ||
+        !SetPixelFormat(scratch.dc, format, &descriptor)) {
         return nullptr;
     }
     scratch.context = wglCreateContext(scratch.dc);

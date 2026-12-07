@@ -2,6 +2,7 @@
 #include "oneui_c_api_error.h"
 #include "oneui/controls/button.h"
 #include "oneui/controls/card.h"
+#include "oneui/controls/checkbox.h"
 #include "oneui/controls/dialog.h"
 #include "oneui/controls/icon_button.h"
 #include "oneui/controls/label.h"
@@ -133,6 +134,7 @@ std::string debugTagFor(const oneui::Widget* widget, const DebugStyleBinding& bi
     if (dynamic_cast<const oneui::TextField*>(widget)) return "input";
     if (dynamic_cast<const oneui::Label*>(widget)) return "label";
     if (dynamic_cast<const oneui::Select*>(widget)) return "select";
+    if (dynamic_cast<const oneui::Checkbox*>(widget)) return "checkbox";
     if (dynamic_cast<const oneui::Switch*>(widget)) return "switch";
     if (dynamic_cast<const oneui::Dialog*>(widget)) return "dialog";
     if (dynamic_cast<const oneui::Popup*>(widget)) return "popup";

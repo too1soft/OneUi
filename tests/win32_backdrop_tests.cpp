@@ -22,7 +22,9 @@ int main() {
         check(selected == accepted && attempts == expected, "unexpected compositor fallback order");
     };
     policy(9600, Kind::None, {});
-    policy(19045, Kind::Accent, {Kind::Accent});
+    policy(17763, Kind::Accent, {Kind::Accent});
+    policy(19045, Kind::Acrylic, {Kind::Acrylic});
+    policy(19045, Kind::Accent, {Kind::Acrylic, Kind::Accent});
     policy(22000, Kind::Acrylic, {Kind::Acrylic});
     policy(22000, Kind::Accent, {Kind::Acrylic, Kind::Accent});
     policy(22621, Kind::Acrylic, {Kind::Acrylic});
@@ -36,12 +38,14 @@ int main() {
     window->initialize();
     auto hwnd = static_cast<HWND>(window->nativeHandle());
     const auto apply = [hwnd](int mode) { return oneui_win32_set_window_backdrop(hwnd, mode); };
-    check(!apply(2), "invalid backdrop mode");
+    check(!apply(3), "invalid backdrop mode");
     if (apply(-1)) {
-        check(apply(1) && apply(1), "enable backdrop twice");
+        check(apply(1) && apply(1), "enable frosted backdrop twice");
+        check(apply(2) && apply(2), "switch to soft blur backdrop");
+        check(apply(1), "switch back to frosted backdrop");
         SendMessageW(hwnd, WM_DWMCOMPOSITIONCHANGED, 0, 0);
         check(apply(0) && apply(0), "disable after compositor reset");
-        check(apply(1) && apply(0), "second toggle");
+        check(apply(2) && apply(0), "soft blur toggle");
     }
     window->close();
     return failures != 0;

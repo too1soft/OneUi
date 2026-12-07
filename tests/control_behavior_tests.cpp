@@ -10,6 +10,7 @@
 #include "oneui/controls/badge.h"
 #include "oneui/controls/card.h"
 #include "oneui/controls/checkbox.h"
+#include "oneui/controls/drag_handle.h"
 #include "oneui/controls/form_field.h"
 #include "oneui/controls/icon_view.h"
 #include "oneui/controls/image_view.h"
@@ -2275,6 +2276,46 @@ void testViewCursorDelegatesToTopmostInteractiveChild() {
 
     textField->setReadOnly(true);
     expectEqual("Read-only text field cursor", static_cast<int>(view.cursor(oneui::Point{20.0f, 20.0f})), static_cast<int>(oneui::CursorKind::Default));
+
+    auto tabs = std::make_shared<oneui::Tabs>();
+    tabs->setItems({L"Overview", L"Processes"});
+    tabs->setFrame(oneui::Rect{10.0f, 52.0f, 220.0f, 30.0f});
+    expectEqual("Tabs item cursor", static_cast<int>(tabs->cursor(oneui::Point{30.0f, 65.0f})), static_cast<int>(oneui::CursorKind::Pointer));
+
+    auto dragHandle = std::make_shared<oneui::DragHandle>();
+    dragHandle->setFrame(oneui::Rect{10.0f, 88.0f, 200.0f, 40.0f});
+    dragHandle->setOnActivated([](const oneui::MouseEvent&) {});
+    expectEqual("Clickable DragHandle cursor", static_cast<int>(dragHandle->cursor(oneui::Point{50.0f, 100.0f})), static_cast<int>(oneui::CursorKind::Pointer));
+
+    auto checkbox = std::make_shared<oneui::Checkbox>(L"Enable");
+    checkbox->setFrame(oneui::Rect{0.0f, 0.0f, 120.0f, 24.0f});
+    expectEqual("Checkbox cursor", static_cast<int>(checkbox->cursor(oneui::Point{20.0f, 12.0f})), static_cast<int>(oneui::CursorKind::Pointer));
+
+    auto select = std::make_shared<oneui::Select>();
+    select->setItems({L"One", L"Two"});
+    select->setFrame(oneui::Rect{0.0f, 0.0f, 140.0f, 32.0f});
+    expectEqual("Select cursor", static_cast<int>(select->cursor(oneui::Point{20.0f, 16.0f})), static_cast<int>(oneui::CursorKind::Pointer));
+
+    auto slider = std::make_shared<oneui::Slider>();
+    slider->setFrame(oneui::Rect{0.0f, 0.0f, 140.0f, 24.0f});
+    expectEqual("Slider cursor", static_cast<int>(slider->cursor(oneui::Point{40.0f, 12.0f})), static_cast<int>(oneui::CursorKind::Pointer));
+
+    auto radio = std::make_shared<oneui::RadioGroup>();
+    radio->setItems({L"A", L"B"});
+    radio->setFrame(oneui::Rect{0.0f, 0.0f, 140.0f, 48.0f});
+    expectEqual("RadioGroup cursor", static_cast<int>(radio->cursor(oneui::Point{20.0f, 12.0f})), static_cast<int>(oneui::CursorKind::Pointer));
+
+    auto table = std::make_shared<oneui::Table>();
+    table->setColumns({{L"Name", 0.0f}, {L"Size", 80.0f}, {L"Time", 100.0f}});
+    table->setColumnLayout(std::vector<float>{0.0f, 80.0f});
+    table->setRows({{L"very_long_production_binary_name_v2.tar.gz", L"16.1 MiB", L"04-15 17:17"}});
+    table->setHeaderHeight(26.0f);
+    table->setRowHeight(28.0f);
+    table->setFrame(oneui::Rect{0.0f, 0.0f, 240.0f, 120.0f});
+    const auto* rowHint = table->tooltipAt(oneui::Point{30.0f, 36.0f});
+    expectTrue("Table row tooltip synthesizes full filename and hidden columns",
+               rowHint && rowHint->find(L"very_long_production_binary_name_v2.tar.gz") != std::wstring::npos &&
+               rowHint->find(L"04-15 17:17") != std::wstring::npos);
 }
 
 void testFormFieldCursorDelegatesToEditableChild() {
@@ -9302,6 +9343,50 @@ void testTableSelectionColumnPointerAndKeyboard() {
 }
 
 #include "virtual_template_list_tests.inc"
+void testSelectableLabelDragSelectAndCopy() {
+    oneui::Label label(L"sudo systemctl status nginx");
+    label.setFrame({0.0f, 0.0f, 320.0f, 30.0f});
+    label.setTextWrapping(true);
+    auto clipboard = std::make_shared<oneui::MemoryClipboard>();
+    label.setClipboard(clipboard);
+    expectEqual("Default label is not focusable", label.isFocusable() ? 1 : 0, 0);
+    expectEqual("Default label uses default cursor", static_cast<int>(label.cursor({20.0f, 10.0f})), static_cast<int>(oneui::CursorKind::Default));
+
+    label.setSelectable(true);
+    expectEqual("Selectable label is focusable", label.isFocusable() ? 1 : 0, 1);
+    expectEqual("Selectable label skips Tab traversal", label.tabStop() ? 1 : 0, 0);
+    expectEqual("Selectable label uses Text cursor", static_cast<int>(label.cursor({20.0f, 10.0f})), static_cast<int>(oneui::CursorKind::Text));
+
+    // Drag across text and copy via Ctrl/Cmd+C.
+    expectTrue("Selectable label consumes left drag start", label.onMouseDown({{2.0f, 10.0f}, oneui::MouseButton::Left}));
+    expectTrue("Selectable label consumes left drag move", label.onMouseMove({{180.0f, 10.0f}, oneui::MouseButton::Left}));
+    expectTrue("Selectable label consumes left drag up", label.onMouseUp({{180.0f, 10.0f}, oneui::MouseButton::Left}));
+    expectTrue("Selectable label has selection after drag", label.hasSelection() && !label.selectedText().empty());
+
+    oneui::KeyEvent copyKey{};
+    copyKey.key = oneui::Key::C;
+    copyKey.pressed = true;
+    copyKey.control = !oneui::platform::primaryUsesMeta;
+    copyKey.win = oneui::platform::primaryUsesMeta;
+    expectTrue("Selectable label handles Ctrl/Cmd+C", label.onKeyDown(copyKey));
+    expectWideEqual("Selectable label copies selected substring", clipboard->text(), label.selectedText());
+
+    // Triple click selects entire text.
+    oneui::MouseEvent tripleClick{};
+    tripleClick.position = {20.0f, 10.0f};
+    tripleClick.button = oneui::MouseButton::Left;
+    tripleClick.clickCount = 3;
+    expectTrue("Selectable label handles triple click", label.onMouseDown(tripleClick));
+    expectWideEqual("Triple click selects full label", label.selectedText(), L"sudo systemctl status nginx");
+
+    // Escape clears selection.
+    oneui::KeyEvent esc{};
+    esc.key = oneui::Key::Escape;
+    esc.pressed = true;
+    expectTrue("Escape clears label selection", label.onKeyDown(esc));
+    expectEqual("Label selection cleared after Escape", label.hasSelection() ? 1 : 0, 0);
+}
+
 int main() {
     testVirtualTemplateViewport();
     testOverlayHostRoutesTooltipsThroughContentAndFloatingSurfaces();
@@ -9587,6 +9672,7 @@ int main() {
     testPopupAdvancesContentAnimationsOnlyWhileOpen();
     testPopupMouseFocusHandoffDelegatesKeyboardAndRestoresChildFocus();
     testLogViewSelectionAndCopy();
+    testSelectableLabelDragSelectAndCopy();
 
     if (failures != 0) {
         std::cerr << failures << " control behavior test(s) failed.\n";

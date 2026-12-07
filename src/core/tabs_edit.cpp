@@ -115,8 +115,13 @@ bool Tabs::tickAnimations(double nowMs) {
 }
 
 CursorKind Tabs::cursor(Point point) const {
-    return editingIndex_ >= 0 && editor_->frame().contains(point)
-        ? CursorKind::Text : Widget::cursor(point);
+    if (editingIndex_ >= 0 && editor_->frame().contains(point)) {
+        return CursorKind::Text;
+    }
+    if (interactive() && (hitCloseIndex(point) >= 0 || hitIndex(point) >= 0)) {
+        return CursorKind::Pointer;
+    }
+    return Widget::cursor(point);
 }
 
 bool Tabs::onKeyDown(const KeyEvent& event) {

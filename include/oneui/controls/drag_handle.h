@@ -12,13 +12,15 @@ public:
     bool isFocusable() const override {return interactive();}
     void setOnDrag(std::function<void(int,Point)> callback){callback_=std::move(callback);}
     Size naturalSize() const override {return children().empty()?Size{36,26}:children()[0]->naturalSize();}
+    void paint(Canvas& canvas) override;
+    CursorKind cursor(Point point) const override;
     bool onMouseDown(const MouseEvent&) override;
     bool onMouseMove(const MouseEvent&) override;
     bool onMouseUp(const MouseEvent&) override;
     bool onKeyDown(const KeyEvent&) override;
 protected:
     void layoutChildren() override {if(!children().empty())children()[0]->setFrame(frame());}
-    bool hasInteractionState() const override {return armed_||View::hasInteractionState();}
+    bool hasInteractionState() const override;
     void resetInteractionState() override;
 private:
     bool armed_=false,dragging_=false;

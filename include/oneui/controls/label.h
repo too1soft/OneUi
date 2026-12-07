@@ -1,10 +1,12 @@
 #pragma once
 
 #include "oneui/canvas.h"
+#include "oneui/clipboard.h"
 #include "oneui/export.h"
 #include "oneui/reactive.h"
 #include "oneui/widget.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -60,7 +62,27 @@ public:
     Insets padding() const { return padding_; }
     void setBoxStyle(Color background, Color border, float borderWidth, float radius);
 
+    /// Enables direct mouse drag selection, double-click word selection, and
+    /// Ctrl/Cmd+C clipboard copy on rendered text without changing layout.
+    void setSelectable(bool enabled);
+    bool selectable() const { return selectable_; }
+    void setClipboard(std::shared_ptr<Clipboard> clipboard);
+    std::wstring selectedText() const;
+    bool hasSelection() const { return selectionAnchor_ != selectionFocus_; }
+    void selectAll();
+    void clearSelection();
+
     void paint(Canvas& canvas) override;
+    bool onMouseDown(const MouseEvent& event) override;
+    bool onMouseMove(const MouseEvent& event) override;
+    bool onMouseUp(const MouseEvent& event) override;
+    bool onKeyDown(const KeyEvent& event) override;
+    bool onFocusChanged(bool focused) override;
+    bool isFocusable() const override;
+    CursorKind cursor(Point point) const override;
+    CommandResult queryBuiltinCommand(const std::string& id) const override;
+    CommandResult executeBuiltinCommand(const std::string& id) override;
+    CommandResult dispatchBuiltinCommandKey(const KeyEvent& event, const std::string& logicalKey) override;
 
 private:
     Insets padding_;
@@ -81,6 +103,11 @@ private:
     float lineHeight_ = 0.0f;
     TextOptions textOptions_;
     std::vector<TextStyleSpan> textSpans_;
+    bool selectable_ = false;
+    bool selecting_ = false;
+    std::size_t selectionAnchor_ = 0;
+    std::size_t selectionFocus_ = 0;
+    std::shared_ptr<Clipboard> clipboard_;
 };
 
 } // namespace oneui

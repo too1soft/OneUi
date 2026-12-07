@@ -56,10 +56,8 @@ public:
                 internal::scrollTraceNowMs() - started, success ? 1.0 : 0.0, 0});
         };
         const auto formatStarted = now();
-        const auto descriptor = openGlWindowPixelFormat();
-        format_ = ChoosePixelFormat(dc_, &descriptor);
-        const bool formatSet = format_ && DescribePixelFormat(dc_, format_, sizeof(descriptor_), &descriptor_) &&
-            SetPixelFormat(dc_, format_, &descriptor);
+        format_ = chooseOpenGlWindowPixelFormat(dc_, descriptor_);
+        const bool formatSet = format_ && SetPixelFormat(dc_, format_, &descriptor_);
         trace("wgl_worker_pixel_format", formatStarted, formatSet);
         if (!formatSet) return false;
         const auto contextStarted = now();
@@ -233,6 +231,9 @@ public:
             retained_->draw(canvas, 0.0f, 0.0f);
             if (traceCalls) trace("worker_backing_draw_end");
         } else {
+            if (frame.transparentBacking) {
+                canvas->clear(SK_ColorTRANSPARENT);
+            }
             if (traceCalls) trace("worker_picture_replay_begin");
             canvas->drawPicture(&picture);
             if (traceCalls) trace("worker_picture_replay_end");

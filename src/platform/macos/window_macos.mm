@@ -14,6 +14,7 @@
 #include "platform/shared/window_fit.h"
 #import <Cocoa/Cocoa.h>
 #include <algorithm>
+#include <atomic>
 #include <stdexcept>
 
 namespace oneui::macos {
@@ -264,6 +265,7 @@ class CocoaWindow final : public platform::DesktopWindow {
                 for (auto *item : snapshot) {
                     if (std::find(windows.begin(), windows.end(), item) == windows.end())
                         continue;
+                    item->wakePending_.store(false, std::memory_order_release);
                     item->dispatchWork();
                     if (std::find(windows.begin(), windows.end(), item) == windows.end())
                         continue;
@@ -271,8 +273,12 @@ class CocoaWindow final : public platform::DesktopWindow {
                     if (std::find(windows.begin(), windows.end(), item) == windows.end())
                         continue;
                     if (item->needsPaint() && item->shown_) {
-                        [item->view_ setNeedsDisplay:YES];
-                        [item->view_ displayIfNeeded];
+                        if (item->hasGpu()) {
+                            item->draw();
+                        } else {
+                            [item->view_ setNeedsDisplay:YES];
+                            [item->view_ displayIfNeeded];
+                        }
                     }
                 }
                 if (windows.empty())
@@ -333,13 +339,18 @@ class CocoaWindow final : public platform::DesktopWindow {
         const auto snapshot = windows;
         for (auto* item : snapshot) {
             if (std::find(windows.begin(), windows.end(), item) == windows.end()) continue;
+            item->wakePending_.store(false, std::memory_order_release);
             item->dispatchWork();
             if (std::find(windows.begin(), windows.end(), item) == windows.end()) continue;
             [item->view_ syncTextInput];
             if (std::find(windows.begin(), windows.end(), item) == windows.end()) continue;
             if (item->needsPaint() && item->shown_) {
-                [item->view_ setNeedsDisplay:YES];
-                [item->view_ displayIfNeeded];
+                if (item->hasGpu()) {
+                    item->draw();
+                } else {
+                    [item->view_ setNeedsDisplay:YES];
+                    [item->view_ displayIfNeeded];
+                }
             }
         }
         [NSApp updateWindows];
@@ -350,9 +361,9 @@ class CocoaWindow final : public platform::DesktopWindow {
     }
     NativeWindowHandle nativeHandle() const override { return (__bridge void *)native_; }
     bool setSystemBackdrop(int mode) {
-        if (!native_ || !view_ || isClosed() || mode < -1 || mode > 1) return false;
+        if (!native_ || !view_ || isClosed() || mode < -1 || mode > 2) return false;
         if (mode == -1) return true;
-        const bool enabled = mode == 1;
+        const bool enabled = mode != 0;
         if (backdrop_.active() == enabled) return true;
         backdrop_.configure(native_, view_, enabled);
         setGpuOpaque(!enabled);
@@ -580,7 +591,10 @@ class CocoaWindow final : public platform::DesktopWindow {
         updateDraggedTypes(view_, enabled);
     }
     void wake() override {
-        @autoreleasepool {
+        if (wakePending_.exchange(true, std::memory_order_acq_rel)) {
+            return;
+        }
+        auto post = ^{
             if (!NSApp)
                 return;
             NSEvent *event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
@@ -592,7 +606,16 @@ class CocoaWindow final : public platform::DesktopWindow {
                                                  subtype:0
                                                    data1:0
                                                    data2:0];
-            [NSApp postEvent:event atStart:NO];
+            [NSApp postEvent:event atStart:YES];
+            CFRunLoopWakeUp(CFRunLoopGetMain());
+        };
+        if ([NSThread isMainThread]) {
+            @autoreleasepool {
+                post();
+            }
+        } else {
+            dispatch_async(dispatch_get_main_queue(), post);
+            CFRunLoopWakeUp(CFRunLoopGetMain());
         }
     }
 
@@ -694,6 +717,7 @@ class CocoaWindow final : public platform::DesktopWindow {
     Size minimum_{};
     float captionHeight_ = 0;
     bool drawing_ = false;
+    std::atomic<bool> wakePending_{false};
     OneUiNativeView *view_ = nil;
     OneUiNativeDelegate *delegate_ = nil;
 };

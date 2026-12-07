@@ -195,6 +195,7 @@ P("Text", 14, "spans", 5, 2, "@text.span")
 P("Text", 15, "line-height", 3, 3, "")
 P("Text", 16, "text-align", 4, 3, "")
 P("Text", 17, "tooltip", 4, 3, "")
+P("Text", 18, "selectable", 1, 3, "")
 
 C("TimeSeriesChart", "leaf", 0)
 P("TimeSeriesChart", 1, "basis", 3, 1, "")

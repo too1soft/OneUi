@@ -1028,6 +1028,9 @@ impl Label {
     pub fn set_text_wrapping(&self, enabled: bool) {
         unsafe { sys::oneui_label_set_text_wrapping(self.widget.as_raw(), enabled as i32) };
     }
+    pub fn set_selectable(&self, enabled: bool) {
+        unsafe { sys::oneui_label_set_selectable(self.widget.as_raw(), enabled as i32) };
+    }
 
     pub fn set_max_lines(&self, max_lines: i32) {
         unsafe { sys::oneui_label_set_max_lines(self.widget.as_raw(), max_lines) };

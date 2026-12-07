@@ -346,6 +346,9 @@ void Mount::set(Element &e, const std::string &key, bool value) {
             throw std::invalid_argument("wrap requires Row or Column");
         e.as<Stack>()->setWrap(value);
         styles_->invalidateBaseLayouts();
+    } else if (key == "selectable") {
+        if (auto label = e.as<Label>()) { label->setSelectable(value); return; }
+        throw std::invalid_argument("selectable requires Text");
     } else if (key == "clip-content") {
         if (e.component != "Row" && e.component != "Column")
             throw std::invalid_argument("clip-content requires Row or Column");

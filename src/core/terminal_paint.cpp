@@ -407,6 +407,193 @@ void TerminalView::paint(Canvas& canvas) {
         }
     };
 
+    const auto tryPaintPowerlineGlyph = [&](std::uint16_t row,
+                                            std::uint16_t column,
+                                            std::uint16_t span,
+                                            std::uint32_t codepoint,
+                                            const PaintStyle& style) -> bool {
+        if (!style.textVisible || codepoint < 0xE0B0u || codepoint > 0xE0BFu) {
+            return false;
+        }
+        const float left = std::round(terminalBounds.x + metrics.cellWidth * static_cast<float>(column));
+        const float right = std::round(terminalBounds.x + metrics.cellWidth * static_cast<float>(column + span));
+        const float top = std::round(bounds.y + metrics.cellHeight * static_cast<float>(row));
+        const float bottom = std::round(bounds.y + metrics.cellHeight * static_cast<float>(row + 1));
+        const float width = right - left;
+        const float height = bottom - top;
+        if (width <= 0.0f || height <= 0.0f) {
+            return true;
+        }
+
+        // Extend the flat joining edge slightly into an adjacent cell whose
+        // background matches this glyph's foreground so Retina/subpixel AA
+        // never exposes a 1px vertical hairline seam between Powerline blocks.
+        float leftJoin = 0.0f;
+        if (column > 0) {
+            if (const TerminalCell* prev = cellAt(row, static_cast<std::uint16_t>(column - 1))) {
+                const std::uint16_t prevCol =
+                    hasStyle(*prev, TerminalCellWideContinuation) && column > 1
+                        ? static_cast<std::uint16_t>(column - 2)
+                        : static_cast<std::uint16_t>(column - 1);
+                if (const TerminalCell* prevCell = cellAt(row, prevCol)) {
+                    if (sameColor(styleFor(*prevCell, row, prevCol).background, style.foreground)) {
+                        leftJoin = 0.75f;
+                    }
+                }
+            }
+        }
+        float rightJoin = 0.0f;
+        if (column + span < columns_) {
+            if (const TerminalCell* next = cellAt(row, static_cast<std::uint16_t>(column + span))) {
+                if (sameColor(styleFor(*next, row, static_cast<std::uint16_t>(column + span)).background, style.foreground)) {
+                    rightJoin = 0.75f;
+                }
+            }
+        }
+
+        const float midY = (top + bottom) * 0.5f;
+        const float strokeWidth = std::max(1.0f, fontSize_ / 14.0f);
+        const Rect cellRect{left - leftJoin, top, width + leftJoin + rightJoin, height};
+        // Standard cubic Bezier approximation for a semicircle arc: kappa ~= 0.55228475.
+        constexpr float kArc = 0.55228475f;
+        const float rx = width;
+        const float ry = height * 0.5f;
+        CanvasPath path;
+        bool filled = true;
+
+        switch (codepoint) {
+        case 0xE0B0u: // Solid right-pointing triangle
+            path.moveTo(Point{left - leftJoin, top});
+            path.lineTo(Point{right, midY});
+            path.lineTo(Point{left - leftJoin, bottom});
+            path.close();
+            break;
+        case 0xE0B1u: // Thin right-pointing chevron
+            filled = false;
+            path.moveTo(Point{left, top});
+            path.lineTo(Point{right, midY});
+            path.lineTo(Point{left, bottom});
+            break;
+        case 0xE0B2u: // Solid left-pointing triangle
+            path.moveTo(Point{right + rightJoin, top});
+            path.lineTo(Point{left, midY});
+            path.lineTo(Point{right + rightJoin, bottom});
+            path.close();
+            break;
+        case 0xE0B3u: // Thin left-pointing chevron
+            filled = false;
+            path.moveTo(Point{right, top});
+            path.lineTo(Point{left, midY});
+            path.lineTo(Point{right, bottom});
+            break;
+        case 0xE0B4u: // Solid right-side semicircle cap
+            path.moveTo(Point{left - leftJoin, top});
+            if (leftJoin > 0.0f) {
+                path.lineTo(Point{left, top});
+            }
+            path.cubicTo(
+                Point{left + rx * kArc, top},
+                Point{right, midY - ry * kArc},
+                Point{right, midY});
+            path.cubicTo(
+                Point{right, midY + ry * kArc},
+                Point{left + rx * kArc, bottom},
+                Point{left, bottom});
+            if (leftJoin > 0.0f) {
+                path.lineTo(Point{left - leftJoin, bottom});
+            }
+            path.close();
+            break;
+        case 0xE0B5u: // Thin right-side semicircle
+            filled = false;
+            path.moveTo(Point{left, top});
+            path.cubicTo(
+                Point{left + rx * kArc, top},
+                Point{right, midY - ry * kArc},
+                Point{right, midY});
+            path.cubicTo(
+                Point{right, midY + ry * kArc},
+                Point{left + rx * kArc, bottom},
+                Point{left, bottom});
+            break;
+        case 0xE0B6u: // Solid left-side semicircle cap
+            path.moveTo(Point{right + rightJoin, top});
+            if (rightJoin > 0.0f) {
+                path.lineTo(Point{right, top});
+            }
+            path.cubicTo(
+                Point{right - rx * kArc, top},
+                Point{left, midY - ry * kArc},
+                Point{left, midY});
+            path.cubicTo(
+                Point{left, midY + ry * kArc},
+                Point{right - rx * kArc, bottom},
+                Point{right, bottom});
+            if (rightJoin > 0.0f) {
+                path.lineTo(Point{right + rightJoin, bottom});
+            }
+            path.close();
+            break;
+        case 0xE0B7u: // Thin left-side semicircle
+            filled = false;
+            path.moveTo(Point{right, top});
+            path.cubicTo(
+                Point{right - rx * kArc, top},
+                Point{left, midY - ry * kArc},
+                Point{left, midY});
+            path.cubicTo(
+                Point{left, midY + ry * kArc},
+                Point{right - rx * kArc, bottom},
+                Point{right, bottom});
+            break;
+        case 0xE0B8u: // Solid lower-left triangle
+            path.moveTo(Point{left - leftJoin, top});
+            path.lineTo(Point{right, bottom});
+            path.lineTo(Point{left - leftJoin, bottom});
+            path.close();
+            break;
+        case 0xE0B9u: // Thin backslash
+        case 0xE0BFu:
+            filled = false;
+            path.moveTo(Point{left, top});
+            path.lineTo(Point{right, bottom});
+            break;
+        case 0xE0BAu: // Solid lower-right triangle
+            path.moveTo(Point{right + rightJoin, top});
+            path.lineTo(Point{right + rightJoin, bottom});
+            path.lineTo(Point{left, bottom});
+            path.close();
+            break;
+        case 0xE0BBu: // Thin slash
+        case 0xE0BDu:
+            filled = false;
+            path.moveTo(Point{right, top});
+            path.lineTo(Point{left, bottom});
+            break;
+        case 0xE0BCu: // Solid upper-left triangle
+            path.moveTo(Point{left - leftJoin, top});
+            path.lineTo(Point{right, top});
+            path.lineTo(Point{left - leftJoin, bottom});
+            path.close();
+            break;
+        case 0xE0BEu: // Solid upper-right triangle
+            path.moveTo(Point{left, top});
+            path.lineTo(Point{right + rightJoin, top});
+            path.lineTo(Point{right + rightJoin, bottom});
+            path.close();
+            break;
+        default:
+            return false;
+        }
+
+        if (filled) {
+            canvas.fillPathLinearGradient(path, cellRect, style.foreground, style.foreground, 90.0f);
+        } else {
+            canvas.strokePath(path, style.foreground, strokeWidth, true);
+        }
+        return true;
+    };
+
     std::wstring textRun;
     textRun.reserve(lastColumn - firstColumn);
     for (std::uint16_t row = firstRow; row < lastRow; ++row) {
@@ -431,8 +618,9 @@ void TerminalView::paint(Canvas& canvas) {
             if (!ascii) {
                 const std::uint16_t span = wide ? 2 : 1;
                 std::uint16_t drawSpan = span;
+                std::uint32_t codepoint = 0;
                 if (!wide && !cell->text.empty()) {
-                    const auto codepoint = [&]() -> std::uint32_t {
+                    codepoint = [&]() -> std::uint32_t {
                         const auto first = static_cast<std::uint32_t>(cell->text[0]);
 #if WCHAR_MAX <= 0xFFFF
                         if (first >= 0xD800u && first <= 0xDBFFu && cell->text.size() >= 2) {
@@ -444,11 +632,19 @@ void TerminalView::paint(Canvas& canvas) {
 #endif
                         return first;
                     }();
+                    if (cell->text.size() == 1 && tryPaintPowerlineGlyph(row, column, span, codepoint, style)) {
+                        // Still paint cursor/decorations via paintTextRun without font text.
+                        paintTextRun(row, column, span, std::wstring{}, style);
+                        column = static_cast<std::uint16_t>(std::min<std::uint32_t>(columns_, column + span));
+                        continue;
+                    }
+                    const bool isPowerlineDivider = codepoint >= 0xE0B0u && codepoint <= 0xE0D7u;
                     const bool isNerdIcon =
-                        (codepoint >= 0xE000u && codepoint <= 0xF8FFu) ||
-                        (codepoint >= 0xF0000u && codepoint <= 0x10FFFDu) ||
-                        (codepoint >= 0x23FBu && codepoint <= 0x23FEu) ||
-                        codepoint == 0x2B58u;
+                        !isPowerlineDivider &&
+                        ((codepoint >= 0xE000u && codepoint <= 0xF8FFu) ||
+                         (codepoint >= 0xF0000u && codepoint <= 0x10FFFDu) ||
+                         (codepoint >= 0x23FBu && codepoint <= 0x23FEu) ||
+                         codepoint == 0x2B58u);
                     if (isNerdIcon && column + 1 < columns_) {
                         const TerminalCell* next = cellAt(row, static_cast<std::uint16_t>(column + 1));
                         const bool nextEmpty = next &&

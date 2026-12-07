@@ -197,6 +197,11 @@ bool StatusStrip::isFocusable() const {
     return !disabled() && (!primaryAction_.empty() || !secondaryAction_.empty());
 }
 
+CursorKind StatusStrip::cursor(Point point) const {
+    return interactive() && actionAt(point) != Action::None
+        ? CursorKind::Pointer : CursorKind::Default;
+}
+
 StatusStrip::Action StatusStrip::keyboardAction() const {
     if (keyboardAction_ == Action::Secondary && !secondaryAction_.empty()) {
         return Action::Secondary;
