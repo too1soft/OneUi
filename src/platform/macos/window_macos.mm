@@ -363,14 +363,21 @@ class CocoaWindow final : public platform::DesktopWindow {
     bool setSystemBackdrop(int mode) {
         if (!native_ || !view_ || isClosed() || mode < -1 || mode > 2) return false;
         if (mode == -1) return true;
-        const bool enabled = mode != 0;
-        if (backdrop_.active() == enabled) return true;
-        backdrop_.configure(native_, view_, enabled);
-        setGpuOpaque(!enabled);
+        if (backdrop_.mode() == mode) return true;
+        backdrop_.configure(native_, view_, mode);
+        setGpuOpaque(mode == 0);
         [native_ invalidateShadow];
         requestRedraw();
         return true;
     }
+    bool setSystemAppearance(int dark) {
+        if (!native_ || isClosed() || dark < -1 || dark > 1) return false;
+        backdrop_.setAppearance(native_, dark);
+        [native_ invalidateShadow];
+        requestRedraw();
+        return true;
+    }
+    bool isOpaqueClient() const { return !backdrop_.active(); }
     void setTitle(std::wstring title) override {
         assertUiThread();
         options_.title = std::move(title);
@@ -794,6 +801,9 @@ class CocoaWindow final : public platform::DesktopWindow {
 - (BOOL)isFlipped {
     return YES;
 }
+- (BOOL)isOpaque {
+    return _owner ? (_owner->isOpaqueClient() ? YES : NO) : YES;
+}
 // The transparent title bar overlaps this view; dragging is decided by the
 // app caption (dragRegion), not by AppKit's title-bar click handling.
 - (BOOL)mouseDownCanMoveWindow {
@@ -1104,4 +1114,14 @@ int oneui_cocoa_set_window_backdrop(void* handle, int mode) {
     if (![delegate isKindOfClass:[OneUiNativeDelegate class]]) return 0;
     auto* owner = ((OneUiNativeDelegate*)delegate).owner;
     return owner && owner->setSystemBackdrop(mode) ? 1 : 0;
+}
+
+int oneui_cocoa_set_window_appearance(void* handle, int dark) {
+    if (![NSThread isMainThread] || !handle) return 0;
+    NSWindow* window = (__bridge NSWindow*)handle;
+    if (![window isKindOfClass:[OneUiNativeWindow class]]) return 0;
+    id<NSWindowDelegate> delegate = window.delegate;
+    if (![delegate isKindOfClass:[OneUiNativeDelegate class]]) return 0;
+    auto* owner = ((OneUiNativeDelegate*)delegate).owner;
+    return owner && owner->setSystemAppearance(dark) ? 1 : 0;
 }

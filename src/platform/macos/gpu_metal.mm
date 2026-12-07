@@ -80,7 +80,13 @@ public:
         drawable_ = nil;
         return true;
     }
-    void setOpaque(bool opaque) override { layer_.opaque = opaque ? YES : NO; }
+    void setOpaque(bool opaque) override {
+        layer_.opaque = opaque ? YES : NO;
+        if (view_ && view_.layer) {
+            view_.layer.opaque = opaque ? YES : NO;
+            view_.layer.backgroundColor = opaque ? nil : CGColorGetConstantColor(kCGColorClear);
+        }
+    }
     RenderBackend backend() const override { return RenderBackend::Metal; }
     std::string device() const override { return device_.name.UTF8String ?: "Metal"; }
     bool vsync() const override { return layer_.displaySyncEnabled; }
