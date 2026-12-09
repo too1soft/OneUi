@@ -258,7 +258,7 @@ PIXELFORMATDESCRIPTOR openGlWindowPixelFormat() noexcept {
     PIXELFORMATDESCRIPTOR format{};
     format.nSize = sizeof(format);
     format.nVersion = 1;
-    format.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    format.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER | PFD_SUPPORT_COMPOSITION;
     format.iPixelType = PFD_TYPE_RGBA;
     format.cColorBits = 32;
     format.cAlphaBits = 8; // DWM consumes premultiplied alpha for transparent window backdrops.
@@ -272,11 +272,15 @@ int chooseOpenGlWindowPixelFormat(HDC dc, PIXELFORMATDESCRIPTOR& described) noex
     const auto requested = openGlWindowPixelFormat();
     const int initial = ChoosePixelFormat(dc, &requested);
     if (initial && DescribePixelFormat(dc, initial, sizeof(described), &described) &&
-        !(described.dwFlags & PFD_GENERIC_FORMAT) && described.cAlphaBits >= 8) {
+        !(described.dwFlags & PFD_GENERIC_FORMAT) &&
+        (described.dwFlags & PFD_SUPPORT_COMPOSITION) &&
+        described.cAlphaBits >= 8) {
         return initial;
     }
-    // Some Intel/AMD OpenGL ICDs return a 0-alpha format from ChoosePixelFormat,
-    // which forces DWM to composite the window opaquely even when blur is enabled.
+    // Some Intel/AMD OpenGL ICDs return a 0-alpha or non-composition format from
+    // ChoosePixelFormat, which forces DWM to composite the window opaquely even
+    // when Win11/Win10 backdrop blur is enabled. Prefer PFD_SUPPORT_COMPOSITION
+    // + 8-bit alpha, falling back to 8-bit alpha without the flag if unavailable.
     const int count = DescribePixelFormat(dc, 1, sizeof(PIXELFORMATDESCRIPTOR), nullptr);
     constexpr DWORD kRequiredFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
     int best = 0;
@@ -288,10 +292,15 @@ int chooseOpenGlWindowPixelFormat(HDC dc, PIXELFORMATDESCRIPTOR& described) noex
         if (candidate.dwFlags & PFD_GENERIC_FORMAT) continue;
         if (candidate.iPixelType != PFD_TYPE_RGBA || candidate.iLayerType != PFD_MAIN_PLANE) continue;
         if (candidate.cColorBits < 24 || candidate.cAlphaBits < 8) continue;
-        if (!best || (candidate.cDepthBits == 0 && bestDesc.cDepthBits != 0)) {
+        const bool candComp = (candidate.dwFlags & PFD_SUPPORT_COMPOSITION) != 0;
+        const bool bestComp = best && (bestDesc.dwFlags & PFD_SUPPORT_COMPOSITION) != 0;
+        const bool better = !best
+            || (candComp && !bestComp)
+            || (candComp == bestComp && candidate.cDepthBits == 0 && bestDesc.cDepthBits != 0);
+        if (better) {
             best = i;
             bestDesc = candidate;
-            if (candidate.cDepthBits == 0 && candidate.cStencilBits == 0) break;
+            if (candComp && candidate.cDepthBits == 0 && candidate.cStencilBits == 0) break;
         }
     }
     if (best) {

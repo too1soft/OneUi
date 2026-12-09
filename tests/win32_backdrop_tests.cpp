@@ -22,22 +22,40 @@ int main() {
         });
         check(selected == accepted && attempts == expected, "unexpected compositor fallback order");
     };
+    auto softPolicy = [&](DWORD build, Kind accepted, std::vector<Kind> expected) {
+        std::vector<Kind> attempts;
+        const auto selected = chooseSoft(build, [&](Kind kind) {
+            attempts.push_back(kind);
+            return kind == accepted;
+        });
+        check(selected == accepted && attempts == expected, "unexpected soft compositor fallback order");
+    };
     policy(9600, Kind::None, {});
     policy(17763, Kind::Accent, {Kind::Accent});
     policy(19045, Kind::Acrylic, {Kind::Acrylic});
     policy(19045, Kind::Accent, {Kind::Acrylic, Kind::Accent});
     policy(22000, Kind::Acrylic, {Kind::Acrylic});
     policy(22000, Kind::Accent, {Kind::Acrylic, Kind::Accent});
-    policy(22621, Kind::Acrylic, {Kind::Acrylic});
-    policy(26100, Kind::System, {Kind::Acrylic, Kind::System});
-    policy(26100, Kind::None, {Kind::Acrylic, Kind::System, Kind::Accent});
+    policy(22621, Kind::SystemAcrylic, {Kind::SystemAcrylic});
+    policy(26100, Kind::SystemAcrylic, {Kind::SystemAcrylic});
+    policy(26100, Kind::Acrylic, {Kind::SystemAcrylic, Kind::Acrylic});
+    policy(26100, Kind::None, {Kind::SystemAcrylic, Kind::Acrylic, Kind::Accent});
+
+    softPolicy(9600, Kind::None, {});
+    softPolicy(19045, Kind::Accent, {Kind::Accent});
+    softPolicy(22000, Kind::Accent, {Kind::Accent});
+    softPolicy(22621, Kind::SystemMica, {Kind::SystemMica});
+    softPolicy(26100, Kind::SystemMica, {Kind::SystemMica});
+    softPolicy(26100, Kind::SystemAcrylic, {Kind::SystemMica, Kind::SystemAcrylic});
+    softPolicy(26100, Kind::None, {Kind::SystemMica, Kind::SystemAcrylic, Kind::Accent});
 
     check(needsInteractiveMoveStepDown(18362, Kind::Acrylic), "Win10 1903 Acrylic needs step-down");
     check(needsInteractiveMoveStepDown(19045, Kind::Acrylic), "Win10 22H2 Acrylic needs step-down");
     check(!needsInteractiveMoveStepDown(17763, Kind::Acrylic), "pre-1903 does not use Acrylic step-down");
     check(!needsInteractiveMoveStepDown(19045, Kind::Accent), "Win10 Soft mode skips step-down");
     check(!needsInteractiveMoveStepDown(22000, Kind::Acrylic), "Win11 skips step-down");
-    check(!needsInteractiveMoveStepDown(26100, Kind::Acrylic), "Win11 24H2 skips step-down");
+    check(!needsInteractiveMoveStepDown(26100, Kind::SystemAcrylic), "Win11 24H2 system acrylic skips step-down");
+    check(!needsInteractiveMoveStepDown(26100, Kind::SystemMica), "Win11 24H2 system mica skips step-down");
 
     auto recordInteractive = [&](DWORD build, Kind kind, bool moving, std::vector<std::string> expected, bool expectApplied) {
         std::vector<std::string> events;
@@ -75,6 +93,7 @@ int main() {
     const auto apply = [hwnd](int mode) { return oneui_win32_set_window_backdrop(hwnd, mode); };
     check(!apply(3), "invalid backdrop mode");
     if (apply(-1)) {
+        check(oneui_win32_set_window_appearance(hwnd, 1) != 0, "sync dark appearance on Win32");
         check(apply(1) && apply(1), "enable frosted backdrop twice");
         SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
@@ -86,6 +105,7 @@ int main() {
         pumpMessages();
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
         pumpMessages();
+        check(oneui_win32_set_window_appearance(hwnd, 0) != 0, "sync light appearance on Win32");
         check(apply(2) && apply(2), "switch to soft blur backdrop");
         check(apply(1), "switch back to frosted backdrop");
         SendMessageW(hwnd, WM_DWMCOMPOSITIONCHANGED, 0, 0);

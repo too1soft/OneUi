@@ -371,4 +371,13 @@ int oneui_win32_set_window_backdrop(void* handle, int mode) {
     return owner && owner->setSystemBackdrop(mode) ? 1 : 0;
 }
 
+int oneui_win32_set_window_appearance(void* handle, int dark) {
+    auto window = static_cast<HWND>(handle);
+    if (!window || GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId()) return 0;
+    wchar_t name[16]{};
+    if (!GetClassNameW(window, name, 16) || std::wcscmp(name, L"OneUIWindow") != 0) return 0;
+    auto* owner = reinterpret_cast<oneui::Win32Window*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    return owner && owner->setSystemAppearance(dark) ? 1 : 0;
+}
+
 #include "oneui/localization.h"

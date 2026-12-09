@@ -12,10 +12,23 @@ public:
         backdropMoveRestorePending_ = false;
         if (backdrop_.mode() == mode) return true;
         if (!backdrop_.configure(hwnd_, mode)) return false;
+        if (hwnd_) {
+            SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
         startupRaster_.cancel();
         glWorker_.invalidateExtent();
         InvalidateRect(hwnd_, nullptr, FALSE);
         return true;
+    }
+
+    bool setSystemAppearance(int dark) {
+        if (!hwnd_) return false;
+        const bool ok = backdrop_.setDarkMode(hwnd_, dark != 0);
+        if (backdrop_.active()) {
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+        return ok;
     }
 
 private:
