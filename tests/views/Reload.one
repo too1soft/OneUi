@@ -5,6 +5,7 @@
     <Button view-id="button" text="Run" @click="click"/>
     <Text view-id="conditional" v-if="visible" text="conditional"/>
     <Text view-id="rows" v-for="item in rows" :key="item.id" :text="item.text"/>
+    <TextArea view-id="composer" @submit="click"/>
     <NativeHost view-id="host" host="terminal"/>
   </Column>
 </template>

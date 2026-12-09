@@ -254,8 +254,11 @@ void Runtime::wire(const std::shared_ptr<Instance> &instance) {
             });
         else if (name == "submit") {
             auto field = element.as<TextField>();
+            // A contract declares every supported event. Only an authored
+            // @submit turns Enter into submission in a multiline editor.
             if (ONEUI_COMPONENT_IS(element.component, TextArea))
-                field->setSubmitOnEnter(true);
+                field->setSubmitOnEnter(std::any_of(instance->events.begin(), instance->events.end(),
+                    [&](const auto& record) { return record[1] == event.id; }));
             field->setOnSubmitted([fire](const std::wstring &) { fire({}); });
         }
         else if (name == "closed" && ONEUI_COMPONENT_IS(element.component, Popup))

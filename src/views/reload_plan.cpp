@@ -127,6 +127,12 @@ void ReloadPlan::prepare() {
         const auto oldPointer = pointerEventMask(*previous), newPointer = pointerEventMask(*candidate);
         if (oldPointer != newPointer)
             properties.push_back(preparePointerEventSlots(previous, oldPointer, newPointer));
+        if (candidate->element.component == "TextArea") {
+            const bool submit = candidate->element.as<TextField>()->submitOnEnter();
+            auto field = previous->element.as<TextField>();
+            if (field->submitOnEnter() != submit)
+                properties.push_back([field, submit] { field->setSubmitOnEnter(submit); });
+        }
         const bool oldViewportEvent = hasViewportSizeEvent(*previous);
         const bool newViewportEvent = hasViewportSizeEvent(*candidate);
         if (oldViewportEvent != newViewportEvent) {

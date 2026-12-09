@@ -45,6 +45,22 @@ int main(int argc,char **argv) {
         expect(c.vm.invokes==invoked,"removed event no longer invokes old command");
         c.runtime->reload(c.image);button->onKeyDown(enter);
         expect(c.vm.invokes==invoked+1,"restored event invokes through retained widget");
+        auto composer=c.runtime->root->children[5]->element.as<oneui::TextField>();
+        const auto composerNode=c.runtime->root->children[5]->node;
+        auto plain=c.image;
+        auto& handlers=plain.records[oneview::EVNT];
+        handlers.erase(std::remove_if(handlers.begin(),handlers.end(),
+            [&](const auto& event){return event[0]==composerNode;}),handlers.end());
+        invoked=c.vm.invokes;
+        composer->onKeyDown(enter);
+        expect(c.vm.invokes==invoked+1 && composer->text().empty(),"bound Enter submits once");
+        c.runtime->reload(plain);
+        expect(c.runtime->root->children[5]->element.widget==composer,"reload retains multiline editor");
+        composer->onKeyDown(enter);
+        expect(c.vm.invokes==invoked+1 && composer->text()==L"\n","unbound Enter inserts a newline");
+        c.runtime->reload(c.image);
+        composer->onKeyDown(enter);
+        expect(c.vm.invokes==invoked+2 && composer->text()==L"\n","restored Enter submits without editing");
         auto bad=c.image;bad.schema.models.at("Root").properties.at("title").name="incompatible";
         try {c.runtime->reload(bad);expect(false,"schema reload accepted");}
         catch(const Failure &e) {expect(e.result==ONEUI_VIEW_SCHEMA_MISMATCH,"schema reload diagnostic");}
