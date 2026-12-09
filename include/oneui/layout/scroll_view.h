@@ -10,6 +10,12 @@
 
 namespace oneui {
 
+enum class ScrollbarMode {
+    Always,
+    OverlayAutoHide,
+    Hidden
+};
+
 class ONEUI_API ScrollView final : public View {
 public:
     ScrollView();
@@ -21,8 +27,14 @@ public:
     void setContentHeight(float height);
     void setWheelStep(float step);
     void setChromeVisible(bool visible);
+    void setScrollbarMode(ScrollbarMode mode);
+    ScrollbarMode scrollbarMode() const;
     void setScrollbarStyle(Color color, float thickness);
     void setScrollbarInset(float inset);
+    void setTouchScrollActive(bool active);
+    void startFling(float velocityPxPerSec);
+    void stopFling();
+    bool isFlinging() const;
     void setStyleBox(StyleBox style);
     void clearStyleBox();
     void setHorizontalScrollOffset(float offset);
@@ -63,6 +75,9 @@ private:
     Rect viewportRect() const;
     void resetScrollMotion(float offset);
     bool advanceScrollMotion(double nowMs);
+    bool advanceFling(double nowMs);
+    bool advanceScrollbarFade(double nowMs);
+    void notifyScrollbarActivity();
 
     std::shared_ptr<Widget> content_;
     float contentWidth_ = 0.0f;
@@ -70,6 +85,14 @@ private:
     float horizontalScrollOffset_ = 0.0f;
     float scrollOffset_ = 0.0f;
     SmoothScrollMotion scrollMotion_;
+    float flingVelocity_ = 0.0f;
+    double flingLastMs_ = 0.0;
+    bool flingRunning_ = false;
+    bool touchScrollActive_ = false;
+    ScrollbarMode scrollbarMode_ = ScrollbarMode::Always;
+    float scrollbarAlpha_ = 0.0f;
+    double scrollbarFadeStartMs_ = 0.0;
+    bool scrollbarFadeActive_ = false;
     double scrollTraceLastWheelMs_ = 0.0;
     double scrollTraceLastTickMs_ = 0.0;
     float wheelStep_ = 42.0f;

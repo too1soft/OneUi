@@ -5,6 +5,7 @@
 #include "oneui/layout/stack.h"
 #include "oneui/layout/virtual_template_list.h"
 #include "internal/scroll_trace.h"
+#include "internal/ui_clock.h"
 #include "internal/wheel_motion.h"
 
 #include <algorithm>
@@ -66,6 +67,29 @@ void ScrollView::setChromeVisible(bool visible) {
     invalidate();
 }
 
+void ScrollView::setScrollbarMode(ScrollbarMode mode) {
+    if (scrollbarMode_ == mode) {
+        return;
+    }
+    scrollbarMode_ = mode;
+    if (mode == ScrollbarMode::OverlayAutoHide) {
+        scrollbarAlpha_ = 0.0f;
+        scrollbarFadeActive_ = false;
+    } else if (mode == ScrollbarMode::Always) {
+        scrollbarAlpha_ = 1.0f;
+        scrollbarFadeActive_ = false;
+    } else {
+        scrollbarAlpha_ = 0.0f;
+        scrollbarFadeActive_ = false;
+    }
+    layoutChildren();
+    invalidate();
+}
+
+ScrollbarMode ScrollView::scrollbarMode() const {
+    return scrollbarMode_;
+}
+
 void ScrollView::setScrollbarStyle(Color color, float thickness) {
     scrollbarColor_ = color;
     scrollbarThickness_ = std::max(1.0f, thickness);
@@ -74,6 +98,69 @@ void ScrollView::setScrollbarStyle(Color color, float thickness) {
 void ScrollView::setScrollbarInset(float inset) {
     scrollbarInset_ = std::max(0.0f, inset);
     invalidate();
+}
+
+void ScrollView::setTouchScrollActive(bool active) {
+    if (touchScrollActive_ == active) {
+        return;
+    }
+    touchScrollActive_ = active;
+    if (scrollbarMode_ == ScrollbarMode::OverlayAutoHide && hasVerticalOverflow()) {
+        if (active) {
+            notifyScrollbarActivity();
+        } else {
+            scrollbarFadeStartMs_ = internal::uiTimeMs() + 480.0;
+            scrollbarFadeActive_ = true;
+            requestAnimationFrame();
+        }
+    }
+}
+
+void ScrollView::startFling(float velocityPxPerSec) {
+    if (!hasVerticalOverflow() || !std::isfinite(velocityPxPerSec) || std::fabs(velocityPxPerSec) < 28.0f) {
+        stopFling();
+        return;
+    }
+    resetScrollMotion(scrollOffset_);
+    flingVelocity_ = std::clamp(velocityPxPerSec, -4800.0f, 4800.0f);
+    flingLastMs_ = internal::uiTimeMs();
+    flingRunning_ = true;
+    notifyScrollbarActivity();
+    requestAnimationFrame();
+}
+
+void ScrollView::stopFling() {
+    if (!flingRunning_) {
+        return;
+    }
+    flingRunning_ = false;
+    flingVelocity_ = 0.0f;
+    if (scrollbarMode_ == ScrollbarMode::OverlayAutoHide && !touchScrollActive_ && scrollbarAlpha_ > 0.001f) {
+        scrollbarFadeStartMs_ = internal::uiTimeMs() + 480.0;
+        scrollbarFadeActive_ = true;
+        requestAnimationFrame();
+    }
+}
+
+bool ScrollView::isFlinging() const {
+    return flingRunning_;
+}
+
+void ScrollView::notifyScrollbarActivity() {
+    if (scrollbarMode_ != ScrollbarMode::OverlayAutoHide) {
+        return;
+    }
+    if (!hasVerticalOverflow() && !hasHorizontalOverflow()) {
+        return;
+    }
+    const bool wasHidden = scrollbarAlpha_ < 0.99f;
+    scrollbarAlpha_ = 1.0f;
+    scrollbarFadeStartMs_ = internal::uiTimeMs() + 480.0;
+    scrollbarFadeActive_ = true;
+    if (wasHidden) {
+        invalidate();
+    }
+    requestAnimationFrame();
 }
 
 void ScrollView::setStyleBox(StyleBox style) {
@@ -102,10 +189,15 @@ void ScrollView::setHorizontalScrollOffset(float offset) {
 void ScrollView::setScrollOffset(float offset) {
     const float next = clampOffset(offset);
     resetScrollMotion(next);
+    if (flingRunning_) {
+        flingRunning_ = false;
+        flingVelocity_ = 0.0f;
+    }
     if (std::fabs(next - scrollOffset_) <= 0.001f) {
         return;
     }
     scrollOffset_ = next;
+    notifyScrollbarActivity();
     layoutChildren();
     invalidate();
 }
@@ -151,14 +243,24 @@ void ScrollView::paint(Canvas& canvas) {
     }
     canvas.restore();
 
-    if (hasVerticalOverflow()) {
-        const Rect thumb = verticalThumbRect();
-        canvas.fillRect(thumb, scrollbarColor_, thumb.width / 2.0f);
-    }
-
-    if (hasHorizontalOverflow()) {
-        const Rect thumb = horizontalThumbRect();
-        canvas.fillRect(thumb, scrollbarColor_, thumb.height / 2.0f);
+    const bool showBars = scrollbarMode_ == ScrollbarMode::Always ||
+                          (scrollbarMode_ == ScrollbarMode::OverlayAutoHide && scrollbarAlpha_ > 0.005f);
+    if (showBars) {
+        Color barColor = scrollbarColor_;
+        if (scrollbarMode_ == ScrollbarMode::OverlayAutoHide) {
+            barColor.a = static_cast<unsigned char>(std::clamp(
+                std::round(static_cast<float>(scrollbarColor_.a) * scrollbarAlpha_), 0.0f, 255.0f));
+        }
+        if (barColor.a > 0) {
+            if (hasVerticalOverflow()) {
+                const Rect thumb = verticalThumbRect();
+                canvas.fillRect(thumb, barColor, thumb.width / 2.0f);
+            }
+            if (hasHorizontalOverflow()) {
+                const Rect thumb = horizontalThumbRect();
+                canvas.fillRect(thumb, barColor, thumb.height / 2.0f);
+            }
+        }
     }
 }
 
@@ -172,6 +274,8 @@ bool ScrollView::tickAnimations(double nowMs) {
     const float previousOffset = scrollOffset_;
     const double tickStartMs = internal::scrollTraceNowMs();
     const bool ticked = advanceScrollMotion(nowMs);
+    const bool flung = advanceFling(nowMs);
+    const bool fading = advanceScrollbarFade(nowMs);
     if (internal::scrollTraceEnabled() && ticked) {
         internal::writeScrollTrace(internal::ScrollTraceEvent{
             "scroll_view", "animation_tick", reinterpret_cast<std::uintptr_t>(this),
@@ -181,10 +285,10 @@ bool ScrollView::tickAnimations(double nowMs) {
             scrollOffset_ - previousOffset,
             content_ ? content_->frame().y : 0.0});
     }
-    if (scrollMotion_.running()) {
+    if (scrollMotion_.running() || flingRunning_ || scrollbarFadeActive_) {
         requestAnimationFrame();
     }
-    return childrenRunning || ticked;
+    return childrenRunning || ticked || flung || fading;
 }
 
 
@@ -199,11 +303,16 @@ void ScrollView::layoutChildren() {
     if (std::fabs(clampedOffset - scrollOffset_) > 0.001f) {
         scrollOffset_ = clampedOffset;
         resetScrollMotion(clampedOffset);
+        if (flingRunning_) {
+            flingRunning_ = false;
+            flingVelocity_ = 0.0f;
+        }
     }
     horizontalScrollOffset_ = clampHorizontalOffset(horizontalScrollOffset_);
 
     const Rect viewport = viewportRect();
-    const float scrollbarReserve = hasVerticalOverflow() ? scrollbarThickness_ + scrollbarInset_ * 2.0f : 0.0f;
+    const bool reserveGutter = scrollbarMode_ == ScrollbarMode::Always && hasVerticalOverflow();
+    const float scrollbarReserve = reserveGutter ? scrollbarThickness_ + scrollbarInset_ * 2.0f : 0.0f;
     const float fallbackWidth = std::max(0.0f, viewport.width - scrollbarReserve);
     const bool hasContentWidth = contentWidth_ > 0.0f || (content_ && content_->preferredSize().width > 0.0f);
     const float contentWidth = hasContentWidth ? std::max(fallbackWidth, resolvedContentWidth()) : fallbackWidth;
@@ -212,7 +321,11 @@ void ScrollView::layoutChildren() {
     if (auto* rows = dynamic_cast<VirtualTemplateList*>(content_.get()); rows && rows->tableViewport_) {
         rows->layoutInTable(bounds, viewport);
     } else {
-        content_->setFrame(bounds);
+        const Rect current = content_->frame();
+        if (std::fabs(current.x - bounds.x) > 0.001f || std::fabs(current.y - bounds.y) > 0.001f ||
+            std::fabs(current.width - bounds.width) > 0.001f || std::fabs(current.height - bounds.height) > 0.001f) {
+            content_->setFrame(bounds);
+        }
     }
 }
 
@@ -223,7 +336,7 @@ void ScrollView::resetInteractionState() {
 }
 
 Rect ScrollView::verticalScrollbarHitRect() const {
-    if (!hasVerticalOverflow()) {
+    if (scrollbarMode_ != ScrollbarMode::Always || !hasVerticalOverflow()) {
         return Rect{};
     }
     // The content already leaves this gutter free (see layoutChildren), so
@@ -288,7 +401,7 @@ float ScrollView::resolvedContentHeight() const {
         const bool explicitWidth = contentWidth_ > 0 || content_->preferredSize().width > 0;
         const float width = explicitWidth ? resolvedContentWidth() : viewport.width;
         auto measured = stack->measure({std::max(0.0f, width), INFINITY});
-        if (!explicitWidth && measured.height > viewport.height + 0.001f) {
+        if (!explicitWidth && scrollbarMode_ == ScrollbarMode::Always && measured.height > viewport.height + 0.001f) {
             const float gutter = scrollbarThickness_ + scrollbarInset_ * 2.0f;
             measured = stack->measure({std::max(0.0f, width - gutter), INFINITY});
         }
@@ -330,8 +443,77 @@ bool ScrollView::advanceScrollMotion(double nowMs) {
     scrollMotion_.tick(nowMs);
     scrollOffset_ = clampOffset(internal::wheelPresentationOffset(scrollMotion_, previous, textDpiScale()));
     if (std::fabs(scrollOffset_ - previous) > 0.001f) {
+        notifyScrollbarActivity();
         layoutChildren();
         invalidate();
+    }
+    return true;
+}
+
+bool ScrollView::advanceFling(double nowMs) {
+    if (!flingRunning_) {
+        return false;
+    }
+    if (!hasVerticalOverflow()) {
+        stopFling();
+        return false;
+    }
+    const double dtSec = std::clamp((nowMs - flingLastMs_) / 1000.0, 0.0, 0.05);
+    flingLastMs_ = nowMs;
+    if (dtSec <= 0.0) {
+        return true;
+    }
+    constexpr double kDeceleration = 3.2; // Natural mobile inertia decay (s^-1)
+    const double decay = std::exp(-kDeceleration * dtSec);
+    const float delta = static_cast<float>(flingVelocity_ * (1.0 - decay) / kDeceleration);
+    flingVelocity_ = static_cast<float>(flingVelocity_ * decay);
+
+    const float previous = scrollOffset_;
+    const float maxOffset = maxScrollOffset();
+    const float next = std::clamp(scrollOffset_ + delta, 0.0f, maxOffset);
+    scrollOffset_ = next;
+    const bool hitEdge = (next <= 0.001f && flingVelocity_ < 0.0f) ||
+                         (next >= maxOffset - 0.001f && flingVelocity_ > 0.0f);
+    if (std::fabs(scrollOffset_ - previous) > 0.001f) {
+        notifyScrollbarActivity();
+        layoutChildren();
+        invalidate();
+    }
+    if (hitEdge || std::fabs(flingVelocity_) < 28.0f) {
+        flingRunning_ = false;
+        flingVelocity_ = 0.0f;
+        if (scrollbarMode_ == ScrollbarMode::OverlayAutoHide && !touchScrollActive_ && scrollbarAlpha_ > 0.001f) {
+            scrollbarFadeStartMs_ = nowMs + 480.0;
+            scrollbarFadeActive_ = true;
+        }
+    }
+    return true;
+}
+
+bool ScrollView::advanceScrollbarFade(double nowMs) {
+    if (scrollbarMode_ != ScrollbarMode::OverlayAutoHide || !scrollbarFadeActive_) {
+        return false;
+    }
+    if (touchScrollActive_ || flingRunning_ || scrollMotion_.running()) {
+        scrollbarAlpha_ = 1.0f;
+        scrollbarFadeStartMs_ = nowMs + 480.0;
+        return true;
+    }
+    if (nowMs < scrollbarFadeStartMs_) {
+        return true;
+    }
+    constexpr double kFadeDurationMs = 240.0;
+    const double progress = std::clamp((nowMs - scrollbarFadeStartMs_) / kFadeDurationMs, 0.0, 1.0);
+    const float nextAlpha = static_cast<float>(1.0 - progress);
+    if (std::fabs(nextAlpha - scrollbarAlpha_) > 0.004f) {
+        scrollbarAlpha_ = nextAlpha;
+        invalidate();
+    }
+    if (progress >= 1.0) {
+        scrollbarAlpha_ = 0.0f;
+        scrollbarFadeActive_ = false;
+        invalidate();
+        return false;
     }
     return true;
 }

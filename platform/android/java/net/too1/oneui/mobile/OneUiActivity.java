@@ -358,6 +358,10 @@ public abstract class OneUiActivity extends Activity implements SurfaceHolder.Ca
         if (event.getPointerCount() > 16 || action == MotionEvent.ACTION_CANCEL) NativeApplication.cancel(host);
         else if (action == MotionEvent.ACTION_MOVE) {
             for (int i = 0; i < event.getPointerCount(); ++i) pointer(event, i, 1);
+            // Avoid heavy IME/window-bar/service JNI synchronization on every
+            // 120-240Hz drag sample; doFrame() and DOWN/UP/CANCEL still sync.
+            requestFrame();
+            return true;
         } else if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) pointer(event, event.getActionIndex(), 0);
         else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) pointer(event, event.getActionIndex(), 2);
         else return false;
