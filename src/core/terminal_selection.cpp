@@ -288,38 +288,35 @@ TerminalView::SelectionRange TerminalView::wordRangeAt(TextPosition position) co
     }
 
     const CellWordClass targetClass = wordClassAt(position);
-    std::uint16_t left = position.column;
-    while (left > 0) {
-        TextPosition candidate = normalizedCellPosition(
-            TextPosition{position.row, static_cast<std::uint16_t>(left - 1)});
-        if (candidate.column >= left || wordClassAt(candidate) != targetClass) {
-            break;
+    TextPosition start = position;
+    TextPosition end = position;
+    const bool followWraps = targetClass == CellWordClass::Word;
+    while (true) {
+        auto previous = start;
+        if (previous.column == 0) {
+            if (!followWraps || previous.row <= 0 || !selectedRowWraps(previous.row - 1)) break;
+            --previous.row;
+            previous.column = columns_;
         }
-        left = candidate.column;
+        --previous.column;
+        previous = normalizedCellPosition(previous);
+        if (!(previous < start) || wordClassAt(previous) != targetClass) break;
+        start = previous;
     }
-
-    const TerminalCell* selectedCell = cellAt(position.row, position.column);
-    std::uint16_t right = static_cast<std::uint16_t>(std::min<std::uint32_t>(
-        columns_,
-        position.column + (selectedCell && hasStyle(*selectedCell, TerminalCellWide) ? 2u : 1u)));
-    while (right < columns_) {
-        TextPosition candidate = normalizedCellPosition(TextPosition{position.row, right});
-        if (candidate.column < right) {
-            ++right;
-            continue;
+    while (true) {
+        const auto* cell = cellAt(static_cast<std::uint16_t>(end.row), end.column);
+        const auto width = cell && hasStyle(*cell, TerminalCellWide) ? 2u : 1u;
+        end.column = static_cast<std::uint16_t>(std::min<std::uint32_t>(columns_, end.column + width));
+        auto next = end;
+        if (next.column == columns_) {
+            if (!followWraps || next.row + 1 >= rows_ || !selectedRowWraps(next.row)) break;
+            ++next.row;
+            next.column = 0;
         }
-        if (wordClassAt(candidate) != targetClass) {
-            break;
-        }
-        const TerminalCell* cell = cellAt(candidate.row, candidate.column);
-        right = static_cast<std::uint16_t>(std::min<std::uint32_t>(
-            columns_,
-            right + (cell && hasStyle(*cell, TerminalCellWide) ? 2u : 1u)));
+        if (wordClassAt(next) != targetClass) break;
+        end = next;
     }
-    return SelectionRange{
-        TextPosition{position.row, left},
-        TextPosition{position.row, right},
-    };
+    return SelectionRange{start, end};
 }
 
 void TerminalView::selectWordAt(TextPosition position) {

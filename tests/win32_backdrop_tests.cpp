@@ -44,10 +44,11 @@ int main() {
     softPolicy(9600, Kind::None, {});
     softPolicy(19045, Kind::Accent, {Kind::Accent});
     softPolicy(22000, Kind::Accent, {Kind::Accent});
-    softPolicy(22621, Kind::SystemMica, {Kind::SystemMica});
-    softPolicy(26100, Kind::SystemMica, {Kind::SystemMica});
-    softPolicy(26100, Kind::SystemAcrylic, {Kind::SystemMica, Kind::SystemAcrylic});
-    softPolicy(26100, Kind::None, {Kind::SystemMica, Kind::SystemAcrylic, Kind::Accent});
+    softPolicy(22621, Kind::Accent, {Kind::Accent});
+    softPolicy(26100, Kind::Accent, {Kind::Accent});
+    softPolicy(26100, Kind::SystemAcrylic, {Kind::Accent, Kind::SystemAcrylic});
+    softPolicy(26100, Kind::SystemMica, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
+    softPolicy(26100, Kind::None, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
 
     check(needsInteractiveMoveStepDown(18362, Kind::Acrylic), "Win10 1903 Acrylic needs step-down");
     check(needsInteractiveMoveStepDown(19045, Kind::Acrylic), "Win10 22H2 Acrylic needs step-down");

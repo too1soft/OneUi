@@ -26,12 +26,15 @@ Kind choose(DWORD build, Try apply) {
     return apply(Kind::Accent) ? Kind::Accent : Kind::None;
 }
 
+// Soft blur must show the windows behind the client. Mica samples wallpaper
+// and masks the app's opacity slider, so use it only as the last fallback.
 template<class Try>
 Kind chooseSoft(DWORD build, Try apply) {
     if (build < 10240) return Kind::None;
-    if (build >= 22621 && apply(Kind::SystemMica)) return Kind::SystemMica;
+    if (apply(Kind::Accent)) return Kind::Accent;
     if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
-    return apply(Kind::Accent) ? Kind::Accent : Kind::None;
+    if (build >= 22621 && apply(Kind::SystemMica)) return Kind::SystemMica;
+    return Kind::None;
 }
 
 // Windows 10 (build < 22000) DWM stalls WM_MOVE while Acrylic is active and

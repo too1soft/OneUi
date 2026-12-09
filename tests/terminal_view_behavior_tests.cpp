@@ -868,6 +868,29 @@ void testInputClearsSelectionWithoutBreakingModifierShortcuts() {
     expectEqual("terminal committed input clears selection", terminal.hasSelection() ? 1 : 0, 0);
 }
 
+void testWrappedWordSelection() {
+    for (const float y : {8.0f, 33.0f, 57.0f}) {
+        oneui::TerminalView terminal;
+        terminal.setFrame(oneui::Rect{0.0f, 0.0f, 240.0f, 120.0f});
+        terminal.setFontSize(20.0f);
+        std::vector<oneui::TerminalCell> cells;
+        for (wchar_t ch : std::wstring(L"foo_bar_nameSTOP")) {
+            cells.push_back(oneui::TerminalCell{std::wstring(1, ch)});
+        }
+        cells[3].style |= oneui::TerminalCellSoftWrap;
+        cells[7].style |= oneui::TerminalCellSoftWrap;
+        terminal.setGrid(4, 4, std::move(cells));
+        RecordingCanvas canvas;
+        terminal.paint(canvas);
+        const oneui::MouseEvent click{{8.0f, y}, oneui::MouseButton::Left};
+        terminal.onMouseDown(click);
+        terminal.onMouseUp(click);
+        terminal.onMouseDown(click);
+        terminal.onMouseUp(click);
+        expectEqual("word follows soft wraps only", terminal.selectedText() == L"foo_bar_name" ? 1 : 0, 1);
+    }
+}
+
 void testDoubleClickWordTripleClickLineAndCopyOnSelect() {
     oneui::TerminalView terminal;
     terminal.setFrame(oneui::Rect{0.0f, 0.0f, 240.0f, 80.0f});
@@ -1241,6 +1264,7 @@ int main() {
     testClipboardFailureKeepsTerminalSelectionAndDoesNotSendInput();
     testSelectionCopyPasteAndTerminalShortcuts();
     testInputClearsSelectionWithoutBreakingModifierShortcuts();
+    testWrappedWordSelection();
     testDoubleClickWordTripleClickLineAndCopyOnSelect();
     testPowerlineSeparatorsPaintSeamlessVectorGeometry();
     testAuxiliaryButtonPoliciesRespectRemoteMouseOwnership();
