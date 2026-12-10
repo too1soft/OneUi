@@ -1,6 +1,7 @@
 #include "oneui/platform/window.h"
 #include "oneui/platform/window_backdrop_win32.h"
 #include "platform/win32/window_win32_backdrop.h"
+#include "platform/win32/window_win32_host_frost.h"
 #include "platform/win32/window_win32_gpu_warmup.h"
 #include <cstdio>
 #include <string>
@@ -15,6 +16,12 @@ int main() {
             ++failures;
         }
     };
+    namespace frost = oneui::win32::frost;
+    check(frost::sigmaForDpi(96) == 28.5f && frost::sigmaForDpi(144) == 42.75f &&
+          frost::sigmaForDpi(192) == 57 && frost::sigmaForDpi(500) == 114, "physical blur spread follows display DPI");
+    check(frost::eligible(true, false, false, true) && !frost::eligible(false, false, false, true) &&
+          !frost::eligible(true, true, false, true) && !frost::eligible(true, false, true, true) &&
+          !frost::eligible(true, false, false, false), "host effects respect system settings and remote sessions");
     auto policy = [&](DWORD build, Kind accepted, std::vector<Kind> expected) {
         std::vector<Kind> attempts;
         const auto selected = choose(build, [&](Kind kind) {
@@ -124,6 +131,8 @@ int main() {
         pumpMessages();
         check(oneui_win32_set_window_appearance(hwnd, 0) != 0, "sync light appearance on Win32");
         check(apply(2) && apply(2), "switch to soft blur backdrop");
+        check(!GetPropW(hwnd, L"OneUI.Frost.Stage") && !GetPropW(hwnd, L"OneUI.Frost.Dpi"),
+              "soft releases the independent Gaussian surface");
         check(reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Mode")) == 2, "soft diagnostics");
         check(apply(1), "switch back to frosted backdrop");
         check(reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Mode")) == 1, "frosted diagnostics");
@@ -131,6 +140,7 @@ int main() {
         const auto flags = reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Status"));
         const auto build = reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Build"));
         check(build >= 10240 && (flags & 0x40), "material restored after DWM reset");
+        if (build < 22000) check(!GetPropW(hwnd, L"OneUI.Frost.Stage"), "Win10 must never activate WinRT frost");
         if (build >= 22000) {
             const bool system = isSystemKind(static_cast<Kind>(flags & 15));
             check((flags & 0x30) == (system ? 0x10 : 0x20), "glass and live client alpha must not overlap");
@@ -140,6 +150,8 @@ int main() {
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
         check(apply(0) && apply(0), "disable after compositor reset");
         pumpMessages();
+        check(!GetPropW(hwnd, L"OneUI.Frost.Stage") && !GetPropW(hwnd, L"OneUI.Frost.Error") &&
+              !GetPropW(hwnd, L"OneUI.Frost.Dpi"), "disabled releases frost and clears diagnostics");
         check(!GetPropW(hwnd, L"OneUI.Backdrop.Status") && !GetPropW(hwnd, L"OneUI.Backdrop.Mode"),
               "disable clears diagnostics");
         check(apply(2) && apply(0), "soft blur toggle");

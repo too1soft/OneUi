@@ -16,6 +16,7 @@
 #include "window_win32_gpu_backing.h"
 #include "window_win32_backdrop.h"
 #include "window_win32_frost.h"
+#include "window_win32_host_frost.h"
 #include "oneui/platform/window_backdrop_win32.h"
 #include "accessibility_proxy_win32.h"
 #include "internal/frame_profile.h"
@@ -282,6 +283,7 @@ public:
     bool windowStatePaintPending_ = false;
     bool deferredFullPaintPending_ = false;
     win32::WindowBackdrop backdrop_;
+    win32::HostFrost hostFrost_;
     bool backdropMoveRestorePending_ = false;
     bool interactiveResizeActive_ = false;
     bool clientSizeChangedAtPaint_ = false;

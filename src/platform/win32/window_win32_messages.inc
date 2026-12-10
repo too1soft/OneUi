@@ -126,6 +126,7 @@
             setPlatformMotionEnabled(clientAreaAnimationsEnabled());
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) hostFrost_.configure(hwnd_, true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
@@ -362,6 +363,7 @@
             const LRESULT r = DefWindowProcW(hwnd_, message, wParam, lParam);
             captureNormalPlacement();
             updateShadowWindow();
+            hostFrost_.reposition(hwnd_);
             traceResizeDispatch("resize_pos_done", message);
             if (interactiveResizeActive_) scheduleResizeFeedback();
             return r;
@@ -371,12 +373,14 @@
             animationFrameIntervalMs_ = 1000.0 / 60.0;
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) hostFrost_.configure(hwnd_, true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return 0;
         case WM_DWMCOMPOSITIONCHANGED:
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) hostFrost_.configure(hwnd_, true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             sizeIndependentCornerPreference_ = 0;
@@ -386,6 +390,7 @@
 #if ONEUI_DEVELOPER_TOOLS
             if(developerTools_)developerTools_->resetCadence();
 #endif
+            if (!wParam) hostFrost_.hide();
             if (wParam && backdrop_.active()) {
                 backdrop_.restore(hwnd_);
                 InvalidateRect(hwnd_, nullptr, FALSE);
@@ -452,6 +457,7 @@
                 lastKnownMaximized_ = borderlessMaximized_;
             }
             if (wParam != SIZE_MINIMIZED) syncTitleBarWindowState();
+            if (wParam == SIZE_MINIMIZED) hostFrost_.hide();
             if (wParam == SIZE_MINIMIZED && shadowHwnd_) {
                 ShowWindow(shadowHwnd_, SW_HIDE); // 最小化立刻收起投影
             }
@@ -578,6 +584,7 @@
         case WM_IME_SETCONTEXT:
             return dispatchImeSetContext(wParam, lParam);
         case WM_DESTROY:
+            hostFrost_.configure(hwnd_, false);
             callbackWindowAlive_->store(false, std::memory_order_release);
             deferredStartupGl_.cancel();
             retireAccessibilityProvider();

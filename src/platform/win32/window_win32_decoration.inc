@@ -12,6 +12,7 @@ public:
         backdropMoveRestorePending_ = false;
         if (backdrop_.mode() == mode) return true;
         if (!backdrop_.configure(hwnd_, mode)) return false;
+        hostFrost_.configure(hwnd_, backdrop_.frostedLayer());
         if (hwnd_) {
             SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
