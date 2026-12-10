@@ -54,10 +54,14 @@ void VirtualList::setRichItems(std::vector<VirtualListItem> items) {
         && previousIndices.empty()
         && selection_.activeIndex() < 0;
     items_ = std::move(items);
+    rebuildRowMetrics();
     itemDragIds_.clear();
     selection_.setItemCount(static_cast<int>(items_.size()));
     if (wasUninitialized && !items_.empty()) {
-        selection_.selectOnly(0);
+        const int firstSelectable = nextSelectableIndex(0, 1);
+        if (firstSelectable >= 0) {
+            selection_.selectOnly(firstSelectable);
+        }
     }
     hoveredIndex_ = -1;
     pressedIndex_ = -1;
@@ -90,10 +94,15 @@ bool VirtualList::updateRichItem(std::size_t index, VirtualListItem item) {
         && current.trailing == item.trailing
         && sameColor(current.indicatorColor, item.indicatorColor)
         && sameColor(current.trailingColor, item.trailingColor)
-        && current.indicatorVisible == item.indicatorVisible) {
+        && current.indicatorVisible == item.indicatorVisible
+        && current.sectionHeader == item.sectionHeader) {
         return true;
     }
+    const bool sectionChanged = current.sectionHeader != item.sectionHeader;
     items_[index] = std::move(item);
+    if (sectionChanged) {
+        rebuildRowMetrics();
+    }
     invalidate();
     return true;
 }
@@ -151,6 +160,7 @@ void VirtualList::setRowHeight(float height) {
         return;
     }
     rowHeight_ = next;
+    rebuildRowMetrics();
     scrollOffset_ = std::clamp(scrollOffset_, 0.0f, maxScrollOffset());
     resetScrollMotion(scrollOffset_);
     invalidate();
@@ -198,7 +208,7 @@ float VirtualList::scrollOffset() const {
 }
 
 float VirtualList::maxScrollOffset() const {
-    return std::max(0.0f, static_cast<float>(items_.size()) * rowHeight_ - frame().height);
+    return std::max(0.0f, totalContentHeight() - frame().height);
 }
 
 void VirtualList::setStyleOverride(ListStyleOverride style) {
@@ -317,41 +327,67 @@ void VirtualList::paint(Canvas& canvas) {
         return;
     }
 
-    const int first = std::max(0, static_cast<int>(std::floor(scrollOffset_ / rowHeight_)) - 1);
-    const int last = std::min(
-        static_cast<int>(items_.size()),
-        static_cast<int>(std::ceil((scrollOffset_ + rect.height) / rowHeight_)) + 1);
+    int first = 0;
+    int last = static_cast<int>(items_.size());
+    if (!rowTops_.empty()) {
+        const auto firstIt = std::upper_bound(rowTops_.begin(), rowTops_.end(), scrollOffset_);
+        first = std::max(0, static_cast<int>(firstIt - rowTops_.begin()) - 2);
+        const auto lastIt = std::upper_bound(rowTops_.begin(), rowTops_.end(), scrollOffset_ + rect.height);
+        last = std::min(static_cast<int>(items_.size()), static_cast<int>(lastIt - rowTops_.begin()) + 1);
+    } else {
+        first = std::max(0, static_cast<int>(std::floor(scrollOffset_ / rowHeight_)) - 1);
+        last = std::min(
+            static_cast<int>(items_.size()),
+            static_cast<int>(std::ceil((scrollOffset_ + rect.height) / rowHeight_)) + 1);
+    }
+
+    const bool hasScrollbar = maxScrollOffset() > 0.001f;
+    const float scrollbarGutter = hasScrollbar ? (containerStyle.scrollbarWidth + 8.0f) : 0.0f;
 
     canvas.save();
     canvas.clipRect(rect);
     const ListStyle normalItemStyle = resolvedItemStyle(-1);
     for (int index = first; index < last; ++index) {
         const Rect row = itemRect(index);
+        const Rect contentRow{row.x, row.y, std::max(0.0f, row.width - scrollbarGutter), row.height};
         canvas.save();
         canvas.clipRect(row);
+        const auto& item = items_[static_cast<std::size_t>(index)];
+        if (item.sectionHeader) {
+            const float labelHeight = 16.0f;
+            const float labelY = contentRow.y + std::max(0.0f, contentRow.height - labelHeight - 4.0f);
+            canvas.drawTextStyledEllipsized(
+                item.title,
+                Rect{contentRow.x + normalItemStyle.textInset, labelY, std::max(0.0f, contentRow.width - normalItemStyle.textInset * 2.0f), labelHeight},
+                normalItemStyle.detailColor,
+                std::min(normalItemStyle.detailFontSize, 11.5f),
+                TextAlign::Left,
+                600);
+            canvas.restore();
+            continue;
+        }
         const bool hasRowState = selection_.contains(index) || index == hoveredIndex_ || index == pressedIndex_;
         std::optional<ListStyle> stateItemStyle;
         if (hasRowState) {
             stateItemStyle = resolvedItemStyle(index);
         }
         const ListStyle& itemStyle = stateItemStyle ? *stateItemStyle : normalItemStyle;
-        if (index > 0) {
+        if (index > 0 && itemStyle.separator.a > 0 && !isSectionHeader(index - 1)) {
             canvas.drawLine(
-                Point{rect.x + itemStyle.textInset, row.y},
-                Point{rect.x + rect.width - itemStyle.textInset, row.y},
+                Point{contentRow.x + itemStyle.textInset, contentRow.y},
+                Point{contentRow.x + contentRow.width - itemStyle.textInset, contentRow.y},
                 itemStyle.separator,
                 1.0f);
         }
         if (itemStyle.rowBackground.a > 0) {
-            canvas.fillRect(row.inset(itemStyle.rowInset), itemStyle.rowBackground, itemStyle.rowRadius);
+            canvas.fillRect(contentRow.inset(itemStyle.rowInset), itemStyle.rowBackground, itemStyle.rowRadius);
         }
 
-        const auto& item = items_[static_cast<std::size_t>(index)];
         const bool rich = item.indicatorVisible || !item.badge.empty() || !item.trailing.empty();
         if (item.detail.empty() && !rich) {
             canvas.drawTextStyledEllipsized(
                 item.title,
-                Rect{row.x + itemStyle.textInset, row.y, row.width - itemStyle.textInset * 2.0f, row.height},
+                Rect{contentRow.x + itemStyle.textInset, contentRow.y, std::max(0.0f, contentRow.width - itemStyle.textInset * 2.0f), contentRow.height},
                 itemStyle.titleColor,
                 itemStyle.titleFontSize,
                 TextAlign::Left,
@@ -359,22 +395,22 @@ void VirtualList::paint(Canvas& canvas) {
         } else if (!rich) {
             canvas.drawTextStyledEllipsized(
                 item.title,
-                Rect{row.x + itemStyle.textInset, row.y + itemStyle.titleOffsetY, row.width - itemStyle.textInset * 2.0f, 18.0f},
+                Rect{contentRow.x + itemStyle.textInset, contentRow.y + itemStyle.titleOffsetY, std::max(0.0f, contentRow.width - itemStyle.textInset * 2.0f), 18.0f},
                 itemStyle.titleColor,
                 itemStyle.titleFontSize,
                 TextAlign::Left,
                 itemStyle.titleFontWeight);
             canvas.drawTextStyledEllipsized(
                 item.detail,
-                Rect{row.x + itemStyle.textInset, row.y + itemStyle.detailOffsetY, row.width - itemStyle.textInset * 2.0f, 16.0f},
+                Rect{contentRow.x + itemStyle.textInset, contentRow.y + itemStyle.detailOffsetY, std::max(0.0f, contentRow.width - itemStyle.textInset * 2.0f), 16.0f},
                 itemStyle.detailColor,
                 itemStyle.detailFontSize,
                 TextAlign::Left,
                 itemStyle.detailFontWeight);
         } else {
             const float indicatorSpace = item.indicatorVisible ? richMetrics_.indicatorSpace : 0.0f;
-            const float contentX = row.x + itemStyle.textInset + indicatorSpace;
-            const float right = row.x + row.width - itemStyle.textInset;
+            const float contentX = contentRow.x + itemStyle.textInset + indicatorSpace;
+            const float right = contentRow.x + contentRow.width - itemStyle.textInset;
             const float contentWidth = std::max(0.0f, right - contentX);
             const float trailingWidth = item.trailing.empty()
                 ? 0.0f
@@ -389,8 +425,8 @@ void VirtualList::paint(Canvas& canvas) {
                     ? Color{148, 163, 184, 255}
                     : item.indicatorColor;
                 canvas.fillEllipse(Rect{
-                    row.x + itemStyle.textInset + (richMetrics_.indicatorSpace - richMetrics_.indicatorDiameter) / 2.0f,
-                    row.y + itemStyle.titleOffsetY + (20.0f - richMetrics_.indicatorDiameter) / 2.0f,
+                    contentRow.x + itemStyle.textInset + (richMetrics_.indicatorSpace - richMetrics_.indicatorDiameter) / 2.0f,
+                    contentRow.y + itemStyle.titleOffsetY + (20.0f - richMetrics_.indicatorDiameter) / 2.0f,
                     richMetrics_.indicatorDiameter,
                     richMetrics_.indicatorDiameter}, dot);
             }
@@ -410,7 +446,7 @@ void VirtualList::paint(Canvas& canvas) {
                 std::min(titleMeasured + 2.0f, availableTitle - (badgeWidth > 0.0f ? badgeWidth + std::min(richMetrics_.titleBadgeGap, availableTitle - badgeWidth) : 0.0f)));
             canvas.drawTextStyledEllipsized(
                 item.title,
-                Rect{contentX, row.y + itemStyle.titleOffsetY, titleWidth, 20.0f},
+                Rect{contentX, contentRow.y + itemStyle.titleOffsetY, titleWidth, 20.0f},
                 itemStyle.titleColor,
                 itemStyle.titleFontSize,
                 TextAlign::Left,
@@ -419,7 +455,7 @@ void VirtualList::paint(Canvas& canvas) {
             if (badgeWidth > 0.0f) {
                 const Rect badge{
                     contentX + titleWidth + std::min(richMetrics_.titleBadgeGap, std::max(0.0f, availableTitle - badgeWidth - titleWidth)),
-                    row.y + itemStyle.titleOffsetY + (20.0f - richMetrics_.badgeHeight) / 2.0f,
+                    contentRow.y + itemStyle.titleOffsetY + (20.0f - richMetrics_.badgeHeight) / 2.0f,
                     badgeWidth,
                     richMetrics_.badgeHeight};
                 const Color badgeBackground = selection_.contains(index)
@@ -441,7 +477,7 @@ void VirtualList::paint(Canvas& canvas) {
                     : item.trailingColor;
                 canvas.drawTextStyledEllipsized(
                     item.trailing,
-                    Rect{right - trailingWidth, row.y + itemStyle.titleOffsetY, trailingWidth, 20.0f},
+                    Rect{right - trailingWidth, contentRow.y + itemStyle.titleOffsetY, trailingWidth, 20.0f},
                     trailing,
                     itemStyle.detailFontSize,
                     TextAlign::Right,
@@ -450,7 +486,7 @@ void VirtualList::paint(Canvas& canvas) {
 
             canvas.drawTextStyledEllipsized(
                 item.detail,
-                Rect{contentX, row.y + itemStyle.detailOffsetY, availableTitle, 18.0f},
+                Rect{contentX, contentRow.y + itemStyle.detailOffsetY, availableTitle, 18.0f},
                 itemStyle.detailColor,
                 itemStyle.detailFontSize,
                 TextAlign::Left,
@@ -460,19 +496,19 @@ void VirtualList::paint(Canvas& canvas) {
     }
     if (reordering_ && reorderInsertionIndex_ >= 0) {
         const float rawY = rect.y
-            + static_cast<float>(reorderInsertionIndex_) * rowHeight_
+            + rowTop(reorderInsertionIndex_)
             - scrollOffset_;
         const float indicatorY = std::clamp(rawY, rect.y + 1.0f, rect.y + rect.height - 1.0f);
         const float indicatorInset = std::max(4.0f, normalItemStyle.textInset);
         canvas.drawLine(
             Point{rect.x + indicatorInset, indicatorY},
-            Point{rect.x + rect.width - indicatorInset, indicatorY},
+            Point{rect.x + std::max(indicatorInset, rect.width - scrollbarGutter - indicatorInset), indicatorY},
             containerStyle.focusRing.color,
             std::max(2.0f, containerStyle.focusRing.width));
     }
     canvas.restore();
 
-    if (maxScrollOffset() > 0.001f) {
+    if (hasScrollbar) {
         const Rect thumb = verticalThumbRect(containerStyle.scrollbarWidth);
         canvas.fillRect(thumb, containerStyle.scrollbarColor, thumb.width / 2.0f);
     }
@@ -718,21 +754,21 @@ bool VirtualList::onKeyDown(const KeyEvent& event) {
     const int selected = active >= 0 ? active : -1;
     int target = -1;
     if (event.key == Key::Down) {
-        target = std::min(static_cast<int>(items_.size()) - 1, selected + 1);
+        target = nextSelectableIndex(std::min(static_cast<int>(items_.size()) - 1, selected + 1), 1);
     } else if (event.key == Key::Up) {
-        target = selected < 0 ? 0 : std::max(0, selected - 1);
+        target = selected < 0 ? nextSelectableIndex(0, 1) : nextSelectableIndex(std::max(0, selected - 1), -1);
     } else if (event.key == Key::Home) {
-        target = 0;
+        target = nextSelectableIndex(0, 1);
     } else if (event.key == Key::End) {
-        target = static_cast<int>(items_.size()) - 1;
+        target = nextSelectableIndex(static_cast<int>(items_.size()) - 1, -1);
     } else if (event.key == Key::PageDown || event.key == Key::PageUp) {
         const int visibleRows = std::max(
             1,
             static_cast<int>(std::floor(frame().height / rowHeight_)));
         const int origin = selected < 0 ? 0 : selected;
         target = event.key == Key::PageDown
-            ? std::min(static_cast<int>(items_.size()) - 1, origin + visibleRows)
-            : std::max(0, origin - visibleRows);
+            ? nextSelectableIndex(std::min(static_cast<int>(items_.size()) - 1, origin + visibleRows), 1)
+            : nextSelectableIndex(std::max(0, origin - visibleRows), -1);
     }
     if (target >= 0) {
         const auto previousIndices = selection_.selectedIndices();
@@ -808,24 +844,106 @@ int VirtualList::effectiveSelectedIndex() const {
     return selection_.activeIndex();
 }
 
+void VirtualList::rebuildRowMetrics() {
+    bool hasSections = false;
+    for (const auto& item : items_) {
+        if (item.sectionHeader) {
+            hasSections = true;
+            break;
+        }
+    }
+    if (!hasSections) {
+        rowTops_.clear();
+        return;
+    }
+    rowTops_.resize(items_.size() + 1);
+    rowTops_[0] = 0.0f;
+    for (std::size_t i = 0; i < items_.size(); ++i) {
+        const float h = items_[i].sectionHeader
+            ? std::min(rowHeight_, i == 0 ? 28.0f : 34.0f)
+            : rowHeight_;
+        rowTops_[i + 1] = rowTops_[i] + h;
+    }
+}
+
+float VirtualList::rowTop(int index) const {
+    if (index <= 0) {
+        return 0.0f;
+    }
+    if (!rowTops_.empty()) {
+        const std::size_t clamped = std::min(static_cast<std::size_t>(index), rowTops_.size() - 1);
+        return rowTops_[clamped];
+    }
+    return static_cast<float>(index) * rowHeight_;
+}
+
+float VirtualList::rowHeightAt(int index) const {
+    if (!rowTops_.empty() && index >= 0 && static_cast<std::size_t>(index + 1) < rowTops_.size()) {
+        return rowTops_[static_cast<std::size_t>(index + 1)] - rowTops_[static_cast<std::size_t>(index)];
+    }
+    return rowHeight_;
+}
+
+float VirtualList::totalContentHeight() const {
+    return rowTops_.empty() ? static_cast<float>(items_.size()) * rowHeight_ : rowTops_.back();
+}
+
+bool VirtualList::isSectionHeader(int index) const {
+    return index >= 0 && static_cast<std::size_t>(index) < items_.size()
+        && items_[static_cast<std::size_t>(index)].sectionHeader;
+}
+
+int VirtualList::nextSelectableIndex(int start, int step) const {
+    if (items_.empty()) {
+        return -1;
+    }
+    const int count = static_cast<int>(items_.size());
+    const int clamped = std::clamp(start, 0, count - 1);
+    const int dir = step < 0 ? -1 : 1;
+    for (int i = clamped; i >= 0 && i < count; i += dir) {
+        if (!isSectionHeader(i)) {
+            return i;
+        }
+    }
+    for (int i = clamped - dir; i >= 0 && i < count; i -= dir) {
+        if (!isSectionHeader(i)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 int VirtualList::hitItemIndex(Point point) const {
     if (items_.empty() || !contains(point)) {
         return -1;
     }
-    const int index = static_cast<int>((point.y - frame().y + scrollOffset_) / rowHeight_);
-    return index >= 0 && index < static_cast<int>(items_.size()) ? index : -1;
+    const float contentY = point.y - frame().y + scrollOffset_;
+    if (contentY < 0.0f || contentY >= totalContentHeight()) {
+        return -1;
+    }
+    int index = -1;
+    if (!rowTops_.empty()) {
+        const auto it = std::upper_bound(rowTops_.begin(), rowTops_.end(), contentY);
+        index = static_cast<int>(it - rowTops_.begin()) - 1;
+    } else {
+        index = static_cast<int>(contentY / rowHeight_);
+    }
+    if (index < 0 || index >= static_cast<int>(items_.size()) || isSectionHeader(index)) {
+        return -1;
+    }
+    return index;
 }
 
 Rect VirtualList::itemRect(int index) const {
     const Rect rect = frame();
-    return Rect{rect.x, rect.y + static_cast<float>(index) * rowHeight_ - scrollOffset_, rect.width, rowHeight_};
+    return Rect{rect.x, rect.y + rowTop(index) - scrollOffset_, rect.width, rowHeightAt(index)};
 }
 
 Rect VirtualList::verticalThumbRect(float width) const {
     const Rect rect = frame();
     const float thumbWidth = std::max(1.0f, width);
-    const float contentHeight = static_cast<float>(items_.size()) * rowHeight_;
-    const float thumbHeight = std::max(24.0f, rect.height * rect.height / contentHeight);
+    const float contentHeight = totalContentHeight();
+    const float thumbHeight = std::max(24.0f, rect.height * rect.height / std::max(1.0f, contentHeight));
     const float travel = std::max(0.0f, rect.height - thumbHeight - 10.0f);
     const float progress = maxScrollOffset() <= 0.001f ? 0.0f : scrollOffset_ / maxScrollOffset();
     return Rect{rect.x + rect.width - thumbWidth - 4.0f, rect.y + 5.0f + progress * travel, thumbWidth, thumbHeight};
@@ -868,8 +986,11 @@ void VirtualList::ensureSelectionVisible() {
     if (selected < 0 || frame().height <= 0.001f) {
         return;
     }
-    const float top = static_cast<float>(selected) * rowHeight_;
-    const float bottom = top + rowHeight_;
+    float top = rowTop(selected);
+    if (selected > 0 && isSectionHeader(selected - 1)) {
+        top = rowTop(selected - 1);
+    }
+    const float bottom = rowTop(selected) + rowHeightAt(selected);
     if (top < scrollOffset_) {
         scrollOffset_ = top;
     } else if (bottom > scrollOffset_ + frame().height) {
