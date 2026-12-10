@@ -301,6 +301,8 @@ ONEUI_API OneUiViewResult oneui_view_dock_item_metrics(OneUiView *view,
  * UI thread only; does not flush, lay out or expose a widget handle. */
 ONEUI_API OneUiViewResult oneui_view_element_visible(OneUiView *view,
     OneUiUtf8String name, int *out_visible);
+ONEUI_API OneUiViewResult oneui_view_scroll_element(OneUiView *view,
+    OneUiUtf8String name, OneUiUtf8String key, int to_end);
 /** Focus a uniquely named element of the mount's active view on its UI thread.
  * No widget handle escapes. Rejects ambiguous/missing names and closed mounts.
  * Call outside VM callbacks; out_focused reports native focus eligibility. */

@@ -164,6 +164,35 @@ OneUiViewResult oneui_view_element_visible(OneUiView *view, OneUiUtf8String name
     });
 }
 
+OneUiViewResult oneui_view_scroll_element(OneUiView *view, OneUiUtf8String name,
+                                         OneUiUtf8String key, int to_end) {
+    return call(__func__, [&] {
+        const auto value = runtime(view);
+        value->alive();
+        check(callbackPhase == Phase::Idle, ONEUI_VIEW_REENTRANT, "Scroll during VM callback");
+        auto found = namedViewElement(value, name);
+        if (auto list = std::dynamic_pointer_cast<oneui::VirtualTemplateList>(found)) {
+            if (to_end != 0) {
+                list->scrollToEnd();
+            } else {
+                const auto rowKey = text(key);
+                check(!rowKey.empty(), ONEUI_VIEW_INVALID_ARGUMENT, "Row key required");
+                check(list->scrollToKey(rowKey), ONEUI_VIEW_NOT_FOUND, "Row key not found");
+            }
+            return;
+        }
+        if (auto scroll = std::dynamic_pointer_cast<oneui::ScrollView>(found)) {
+            if (to_end != 0) {
+                scroll->setScrollOffset(scroll->maxScrollOffset());
+            } else {
+                scroll->setScrollOffset(0.0f);
+            }
+            return;
+        }
+        check(false, ONEUI_VIEW_TYPE, "Element is not scrollable");
+    });
+}
+
 OneUiViewResult oneui_view_mount_focus_element(OneUiViewMount *handle, OneUiUtf8String name,
                                               int focus_visible, int *out_focused) {
     if (out_focused) *out_focused = 0;

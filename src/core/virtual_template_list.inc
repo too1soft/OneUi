@@ -30,9 +30,10 @@ float VirtualTemplateList::maxScrollOffset() const {
     return std::max(0.0f, tops_.back() - std::max(0.0f, frame().height));
 }
 VirtualTemplateList::Anchor VirtualTemplateList::anchor() const {
-    if (keys_.empty()) return {{}, 0, following_};
+    if (keys_.empty()) return {{}, 0, following_ && !dragging_ && !pinRequestedKey_};
     const auto i = indexAt(offset_);
-    return {keys_[i], offset_ - tops_[i], following_ && offset_ >= std::max(0.0f, tops_.back() - height_) - 1};
+    return {keys_[i], offset_ - tops_[i],
+            !dragging_ && !pinRequestedKey_ && following_ && offset_ >= std::max(0.0f, tops_.back() - height_) - 1};
 }
 void VirtualTemplateList::restore(const Anchor& a) {
     if (a.end) offset_ = maxScrollOffset();
@@ -86,6 +87,27 @@ void VirtualTemplateList::setScrollOffset(float offset) {
     offset_ = std::clamp(offset, 0.0f, maxScrollOffset());
     refresh();
 }
+bool VirtualTemplateList::scrollToKey(const std::string& key) {
+    const auto match = std::find(keys_.begin(), keys_.end(), key);
+    if (match == keys_.end()) return false;
+    const size_t index = static_cast<size_t>(match - keys_.begin());
+    positions();
+    pinRequestedKey_ = true;
+    struct ResetPin { bool& flag; ~ResetPin() { flag = false; } } reset{pinRequestedKey_};
+    offset_ = std::clamp(tops_[index], 0.0f, maxScrollOffset());
+    refresh();
+    // Re-clamp once newly mounted rows around the target are measured.
+    offset_ = std::clamp(tops_[index], 0.0f, maxScrollOffset());
+    refresh();
+    return true;
+}
+void VirtualTemplateList::scrollToEnd() {
+    positions();
+    offset_ = maxScrollOffset();
+    refresh();
+    offset_ = maxScrollOffset();
+    refresh();
+}
 void VirtualTemplateList::refresh() { layoutChildren(); invalidate(); }
 void VirtualTemplateList::invalidateKey(const std::string& key) {
     auto row = mounted_.find(key);
@@ -121,7 +143,7 @@ void VirtualTemplateList::layoutChildren() {
     // Re-measure retained rows first. Streaming only changes the last row's
     // measure revision; stable rows keep the same widget and focus chain.
     auto measure = [&](const std::string& key, Row& row) {
-        const auto size = row.widget->measure({std::max(0.0f, width_ - 10), std::numeric_limits<float>::infinity()});
+        const auto size = row.widget->measure({std::max(0.0f, width_ - 12), std::numeric_limits<float>::infinity()});
         row.height = std::isfinite(size.height) ? std::max({16.0f, size.height, row.widget->preferredSize().height}) : estimate_;
         heights_[key] = row.height;
     };
@@ -151,7 +173,7 @@ void VirtualTemplateList::layoutChildren() {
         last = std::min(keys_.size() - 1, last + overscan_);
         for (size_t i = first; i <= last; ++i) keep.insert(keys_[i]);
     }
-    publishRows(std::move(keep), {viewport.x, viewport.y, std::max(0.0f, width_ - 10), viewport.height}, offset_);
+    publishRows(std::move(keep), {viewport.x, viewport.y, std::max(0.0f, width_ - 12), viewport.height}, offset_);
     if (internal::scrollTraceEnabled() && !this->children().empty()) {
         const Rect first = this->children().front()->frame();
         internal::writeScrollTrace(internal::ScrollTraceEvent{
@@ -195,11 +217,34 @@ void VirtualTemplateList::publishRows(std::set<std::string> keep, Rect content, 
     }
     for (const auto& key : removed) { mounted_.erase(key); if (retire_) retire_(key); }
 }
+Rect VirtualTemplateList::scrollbarHitRect() const {
+    const auto f = frame();
+    if (tableViewport_ || maxScrollOffset() <= 0.0f || f.height <= 0.0f) return {};
+    constexpr float hitWidth = 12.0f;
+    return {f.x + f.width - hitWidth, f.y, hitWidth, f.height};
+}
 Rect VirtualTemplateList::thumb() const {
-    auto f = frame();
-    if (maxScrollOffset() <= 0 || f.height <= 0) return {};
-    const float h = std::min(f.height, std::max(20.0f, f.height * f.height / tops_.back()));
-    return {f.x + f.width - 6, f.y + (f.height - h) * offset_ / maxScrollOffset(), 4, h};
+    const auto f = frame();
+    if (maxScrollOffset() <= 0.0f || f.height <= 0.0f) return {};
+    constexpr float inset = 4.0f;
+    const float trackHeight = std::max(0.0f, f.height - inset * 2.0f);
+    if (trackHeight <= 0.0f) return {};
+    const float h = std::min(trackHeight, std::max(28.0f, trackHeight * f.height / tops_.back()));
+    const float w = (dragging_ || scrollbarHovered_) ? 8.0f : 6.0f;
+    const float x = f.x + f.width - w - 2.0f;
+    const float y = f.y + inset + (trackHeight - h) * offset_ / maxScrollOffset();
+    return {x, y, w, h};
+}
+void VirtualTemplateList::dragThumbToY(float y) {
+    const auto f = frame();
+    const auto t = thumb();
+    constexpr float inset = 4.0f;
+    const float travel = std::max(0.0f, (f.height - inset * 2.0f) - t.height);
+    const float maxOffset = maxScrollOffset();
+    if (travel <= 0.001f || maxOffset <= 0.001f) return;
+    const float desiredTop = y - dragGrabOffset_;
+    const float ratio = std::clamp((desiredTop - (f.y + inset)) / travel, 0.0f, 1.0f);
+    setScrollOffset(ratio * maxOffset);
 }
 void VirtualTemplateList::paint(Canvas& canvas) {
     if (tableViewport_) {
@@ -211,8 +256,18 @@ void VirtualTemplateList::paint(Canvas& canvas) {
     canvas.clipRect(frame());
     View::paint(canvas);
     canvas.restore();
-    auto t = thumb();
-    if (t.height > 0) canvas.fillRect(t, theme().textMuted, 2);
+    const auto t = thumb();
+    if (t.height > 0.0f) {
+        if (dragging_ || scrollbarHovered_) {
+            const auto f = frame();
+            Color track = theme().textMuted;
+            track.a = 36;
+            canvas.fillRect({f.x + f.width - 10.0f, f.y + 4.0f, 8.0f, std::max(0.0f, f.height - 8.0f)}, track, 4.0f);
+        }
+        Color color = dragging_ ? theme().primary : (scrollbarHovered_ ? theme().text : theme().textMuted);
+        if (!dragging_ && !scrollbarHovered_) color.a = 175;
+        canvas.fillRect(t, color, t.width * 0.5f);
+    }
 }
 bool VirtualTemplateList::onMouseWheel(const MouseWheelEvent& event) {
     if (tableViewport_) return View::onMouseWheel(event);
@@ -225,25 +280,71 @@ bool VirtualTemplateList::onMouseWheel(const MouseWheelEvent& event) {
 bool VirtualTemplateList::onMouseDown(const MouseEvent& event) {
     if (tableViewport_) return View::onMouseDown(event);
     if (!interactive() || !hitTest(event.position)) return false;
-    if (event.button == MouseButton::Left && thumb().contains(event.position)) {
-        dragging_ = true; dragY_ = event.position.y; dragOffset_ = offset_; return true;
+    if (event.button == MouseButton::Left && scrollbarHitRect().contains(event.position)) {
+        const auto t = thumb();
+        dragging_ = true;
+        scrollbarHovered_ = true;
+        dragY_ = event.position.y;
+        dragOffset_ = offset_;
+        if (event.position.y >= t.y && event.position.y <= t.y + t.height) {
+            dragGrabOffset_ = event.position.y - t.y;
+            invalidate();
+        } else {
+            // Clicking the track jumps the thumb center directly to the cursor and begins dragging.
+            dragGrabOffset_ = t.height * 0.5f;
+            dragThumbToY(event.position.y);
+        }
+        return true;
     }
     return View::onMouseDown(event);
 }
 bool VirtualTemplateList::onMouseMove(const MouseEvent& event) {
     if (tableViewport_) return View::onMouseMove(event);
-    if (!interactive()) { dragging_ = false; return false; }
+    if (!interactive()) {
+        if (dragging_ || scrollbarHovered_) {
+            dragging_ = false;
+            scrollbarHovered_ = false;
+            invalidate();
+        }
+        return false;
+    }
     if (dragging_) {
-        const float travel = frame().height - thumb().height;
-        if (travel > 0) setScrollOffset(dragOffset_ + (event.position.y - dragY_) * maxScrollOffset() / travel);
+        dragThumbToY(event.position.y);
+        return true;
+    }
+    const bool overScrollbar = scrollbarHitRect().contains(event.position);
+    if (overScrollbar != scrollbarHovered_) {
+        scrollbarHovered_ = overScrollbar;
+        invalidate();
+    }
+    if (overScrollbar) {
         return true;
     }
     return View::onMouseMove(event);
 }
 bool VirtualTemplateList::onMouseUp(const MouseEvent& event) {
     if (tableViewport_) return View::onMouseUp(event);
-    if (dragging_) { dragging_ = false; return true; }
+    if (dragging_) {
+        dragging_ = false;
+        scrollbarHovered_ = scrollbarHitRect().contains(event.position);
+        invalidate();
+        return true;
+    }
     return View::onMouseUp(event);
+}
+CursorKind VirtualTemplateList::cursor(Point point) const {
+    if (!tableViewport_ && (dragging_ || scrollbarHitRect().contains(point))) {
+        return CursorKind::Default;
+    }
+    return View::cursor(point);
+}
+void VirtualTemplateList::resetInteractionState() {
+    View::resetInteractionState();
+    if (dragging_ || scrollbarHovered_) {
+        dragging_ = false;
+        scrollbarHovered_ = false;
+        invalidate();
+    }
 }
 bool VirtualTemplateList::onKeyDown(const KeyEvent& event) {
     if (tableViewport_) return onTableKeyDown(event);

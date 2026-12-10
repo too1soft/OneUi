@@ -59,6 +59,20 @@ void testVirtualTemplateViewport() {
     check(list->scrollOffset() <= list->maxScrollOffset() && list->mountedCount() <= 20, "resize clamps and bounds rows");
     const auto wheel = list->scrollOffset();
     check(list->onMouseWheel({{20, 20}, -1}) && list->scrollOffset() > wheel, "native wheel scrolls virtual rows");
+    // Verify scrollbar thumb drag and track click work even with follow-end enabled.
+    list->setFollowEnd(true);
+    list->scrollToEnd();
+    const float atEnd = list->scrollOffset();
+    check(atEnd > 1000.0f, "scrollToEnd reaches bottom");
+    // Click near top of the right-edge 12px scrollbar gutter (track click + drag up).
+    check(list->onMouseDown({{174.0f, 16.0f}, MouseButton::Left}), "scrollbar track click is handled");
+    check(list->scrollOffset() < atEnd * 0.25f, "track click near top jumps toward top");
+    const float afterTrackClick = list->scrollOffset();
+    check(list->onMouseMove({{174.0f, 120.0f}, MouseButton::Left}), "scrollbar drag move is handled");
+    check(list->scrollOffset() > afterTrackClick, "dragging scrollbar thumb downward increases scroll offset");
+    check(list->onMouseUp({{174.0f, 120.0f}, MouseButton::Left}), "scrollbar drag release is handled");
+    check(list->scrollToKey("200"), "scrollToKey locates target key");
+    check(list->rowFrame("200").height > 0.0f, "scrollToKey mounts target row");
     bool rejected = false;
     try { list->setKeys({"duplicate", "duplicate"}); } catch (const std::invalid_argument&) { rejected = true; }
     check(rejected && list->mountedCount() > 0, "duplicate keys reject without replacing list");
