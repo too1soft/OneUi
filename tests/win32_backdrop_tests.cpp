@@ -50,7 +50,7 @@ int main() {
     for (DWORD build : {22000u, 22621u, 26100u}) {
         check(needsClientAlpha(build, Kind::Acrylic), "frosted requires client alpha");
         check(needsClientAlpha(build, Kind::Accent), "soft requires client alpha");
-        check(needsClientAlpha(build, Kind::SystemAcrylic), "system fallback requires client alpha");
+        check(!needsClientAlpha(build, Kind::SystemAcrylic), "system glass owns client composition");
         check(!needsClientAlpha(build, Kind::None), "disabled restores normal frame");
     }
 
@@ -126,7 +126,10 @@ int main() {
         const auto flags = reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Status"));
         const auto build = reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Build"));
         check(build >= 10240 && (flags & 0x40), "material restored after DWM reset");
-        if (build >= 22000) check((flags & 0x30) == 0x30, "both client alpha steps accepted");
+        if (build >= 22000) {
+            const bool system = isSystemKind(static_cast<Kind>(flags & 15));
+            check((flags & 0x30) == (system ? 0x10 : 0x20), "glass and live client alpha must not overlap");
+        }
         // Disabling blur before a queued move-restore must leave blur disabled safely.
         SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);

@@ -15,7 +15,7 @@ constexpr bool isSystemKind(Kind kind) {
 // System Acrylic may resolve to an opaque tint even when the DWM call
 // succeeds. Prefer live Acrylic over the system-selected transient material.
 constexpr bool needsClientAlpha(DWORD build, Kind kind) {
-    return build >= 22000 && kind != Kind::None;
+    return build >= 22000 && kind != Kind::None && !isSystemKind(kind);
 }
 
 template<class Try>
@@ -109,7 +109,7 @@ public:
     int mode() const { return kind_ != Kind::None ? mode_ : 0; }
 
     void extendFrame(HWND window) const {
-        setFrame(window, backdrop::needsClientAlpha(versionBuild(), kind_));
+        setFrame(window, backdrop::isSystemKind(kind_));
     }
 
     void restore(HWND window) const {
@@ -174,17 +174,26 @@ private:
         const bool alpha = backdrop::needsClientAlpha(build, kind);
         if (backdrop::isSystemKind(kind)) {
             clearAccentPolicy(window);
+            setClientAlpha(window, false);
             applyDarkMode(window);
         } else if (build >= 22621) {
             clearSystemBackdrop(window);
         }
-        const bool frame = setFrame(window, alpha);
+        // Full glass and a live accent compete for the same redirected surface.
+        // DWM can accept both yet supply only a flat tint. A live accent needs
+        // per-pixel client alpha, not a second full-window glass material.
+        const bool glass = backdrop::isSystemKind(kind);
+        if (kind == Kind::Acrylic && kind_ == Kind::Accent) {
+            clearAccentPolicy(window);
+            flushComposition(window);
+        }
+        const bool frame = setFrame(window, glass);
         const bool optedIn = alpha && setClientAlpha(window, true);
-        const bool applied = (frame || optedIn) && set(window, kind, true);
+        const bool applied = frame && set(window, kind, true);
         // Non-owning flags for support diagnostics. These indicate accepted
         // calls, never a guarantee that Windows displayed a material.
         const UINT_PTR status = static_cast<UINT_PTR>(kind) |
-            (alpha && frame ? 0x10 : 0) | (optedIn ? 0x20 : 0) | (applied ? 0x40 : 0);
+            (glass && frame ? 0x10 : 0) | (optedIn ? 0x20 : 0) | (applied ? 0x40 : 0);
         SetPropW(window, L"OneUI.Backdrop.Status", reinterpret_cast<HANDLE>(status));
         SetPropW(window, L"OneUI.Backdrop.Build", reinterpret_cast<HANDLE>(static_cast<UINT_PTR>(build)));
         return applied;
