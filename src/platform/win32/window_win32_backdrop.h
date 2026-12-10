@@ -143,7 +143,9 @@ public:
 
     bool active() const { return kind_ != Kind::None; }
 
-    bool frostedLayer() const { return backdrop::useFrostLayer(versionBuild(), mode()); }
+    bool frostedLayer() const {
+        return kind_ == Kind::ClientAlpha && backdrop::useFrostLayer(versionBuild(), mode());
+    }
     bool dark() const { return darkMode_ == 1; }
 
     int mode() const { return kind_ != Kind::None ? mode_ : 0; }
