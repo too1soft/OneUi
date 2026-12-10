@@ -90,24 +90,26 @@ inline void paintLiquidGlassSheen(SkCanvas& canvas, float width, float height, b
 
 // Crisp specular refractive rim drawn around the window perimeter after UI
 // composition, giving the window a true physical Liquid Glass edge highlight.
-inline void paintLiquidGlassRim(SkCanvas& canvas, float width, float height, float scale, bool dark, bool maximized) {
+// `cornerRadiusPx` must match the window's actual physical corner radius (0 when
+// square, borderless-maximized, or fullscreen).
+inline void paintLiquidGlassRim(SkCanvas& canvas, float width, float height, float scale, bool dark, float cornerRadiusPx) {
     if (width <= 4.0f || height <= 4.0f) return;
-    const float strokeW = std::max(1.0f, 1.25f * scale);
+    const float strokeW = std::max(1.0f, 1.0f * scale);
     const float half = strokeW * 0.5f;
-    const float radius = maximized ? 0.0f : 8.0f * scale;
+    const float radius = std::max(0.0f, cornerRadiusPx - half);
     const SkRect bounds = SkRect::MakeLTRB(half, half, width - half, height - half);
     const SkPoint pts[2] = {SkPoint::Make(0.0f, 0.0f), SkPoint::Make(width, height)};
     const std::array<SkColor4f, 4> colors = dark
         ? std::array<SkColor4f, 4>{
-            SkColor4f::FromColor(SkColorSetARGB(118, 255, 255, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(46, 220, 238, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(28, 180, 210, 245)),
-            SkColor4f::FromColor(SkColorSetARGB(64, 245, 250, 255))}
+            SkColor4f::FromColor(SkColorSetARGB(92, 255, 255, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(34, 220, 238, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(20, 180, 210, 245)),
+            SkColor4f::FromColor(SkColorSetARGB(50, 245, 250, 255))}
         : std::array<SkColor4f, 4>{
-            SkColor4f::FromColor(SkColorSetARGB(210, 255, 255, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(130, 255, 255, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(76, 220, 232, 248)),
-            SkColor4f::FromColor(SkColorSetARGB(155, 255, 255, 255))};
+            SkColor4f::FromColor(SkColorSetARGB(185, 255, 255, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(115, 255, 255, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(68, 220, 232, 248)),
+            SkColor4f::FromColor(SkColorSetARGB(135, 255, 255, 255))};
     const SkScalar pos[4] = {0.0f, 0.35f, 0.72f, 1.0f};
     SkPaint rim;
     rim.setAntiAlias(true);
