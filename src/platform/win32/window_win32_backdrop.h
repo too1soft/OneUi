@@ -140,6 +140,17 @@ public:
         set(window, kind_, true);
     }
 
+    void rebindFrostSource(HWND window) const {
+        // Changing the HWND underneath a live accent can leave a cached, flat
+        // surface. Re-applying the same accent does not invalidate that cache.
+        // Only cross this frame boundary when the backing surface changes.
+        if (kind_ != Kind::Accent || versionBuild() < 22000) return;
+        set(window, kind_, false);
+        setClientAlpha(window, false);
+        flushComposition(window);
+        if (!applyMaterial(window, kind_)) restore(window);
+    }
+
     void syncPresenter(HWND window, bool hardware) {
         if (hardware == hardware_) return;
         hardware_ = hardware;

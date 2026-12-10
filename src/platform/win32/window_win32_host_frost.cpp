@@ -174,6 +174,10 @@ void HostFrost::reposition(HWND host) noexcept {
     updating_ = false;
 }
 
+bool HostFrost::visible() const noexcept {
+    return surface_ && IsWindowVisible(surface_->window);
+}
+
 void HostFrost::hide() noexcept {
     if (surface_) ShowWindow(surface_->window, SW_HIDE);
 }
@@ -186,5 +190,6 @@ HostFrost::~HostFrost() = default;
 void HostFrost::configure(HWND, bool) noexcept {}
 void HostFrost::reposition(HWND) noexcept {}
 void HostFrost::hide() noexcept {}
+bool HostFrost::visible() const noexcept { return false; }
 } // namespace oneui::win32
 #endif

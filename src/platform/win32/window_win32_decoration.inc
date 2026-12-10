@@ -12,7 +12,7 @@ public:
         backdropMoveRestorePending_ = false;
         if (backdrop_.mode() == mode) return true;
         if (!backdrop_.configure(hwnd_, mode)) return false;
-        hostFrost_.configure(hwnd_, backdrop_.frostedLayer());
+        syncHostFrost(true);
         if (hwnd_) {
             SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -33,6 +33,16 @@ public:
     }
 
 private:
+    void syncHostFrost(bool rebuild) {
+        const bool before = hostFrost_.visible();
+        if (rebuild) hostFrost_.configure(hwnd_, backdrop_.frostedLayer());
+        else hostFrost_.reposition(hwnd_);
+        const bool after = hostFrost_.visible();
+        if ((after && (!before || rebuild)) || (before && !after && !backdrop_.frostedLayer())) {
+            backdrop_.rebindFrostSource(hwnd_);
+        }
+    }
+
     void finishInteractiveMoveBackdropRestore() {
         if (!std::exchange(backdropMoveRestorePending_, false) || interactiveResizeActive_ ||
             !hwnd_ || !callbackWindowAlive_->load(std::memory_order_acquire)) {

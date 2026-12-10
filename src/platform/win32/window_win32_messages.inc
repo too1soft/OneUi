@@ -126,7 +126,7 @@
             setPlatformMotionEnabled(clientAreaAnimationsEnabled());
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
-                if (backdrop_.frostedLayer()) hostFrost_.configure(hwnd_, true);
+                if (backdrop_.frostedLayer()) syncHostFrost(true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
@@ -363,7 +363,7 @@
             const LRESULT r = DefWindowProcW(hwnd_, message, wParam, lParam);
             captureNormalPlacement();
             updateShadowWindow();
-            hostFrost_.reposition(hwnd_);
+            if (backdrop_.frostedLayer()) syncHostFrost(false);
             traceResizeDispatch("resize_pos_done", message);
             if (interactiveResizeActive_) scheduleResizeFeedback();
             return r;
@@ -373,14 +373,14 @@
             animationFrameIntervalMs_ = 1000.0 / 60.0;
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
-                if (backdrop_.frostedLayer()) hostFrost_.configure(hwnd_, true);
+                if (backdrop_.frostedLayer()) syncHostFrost(true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return 0;
         case WM_DWMCOMPOSITIONCHANGED:
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
-                if (backdrop_.frostedLayer()) hostFrost_.configure(hwnd_, true);
+                if (backdrop_.frostedLayer()) syncHostFrost(true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             sizeIndependentCornerPreference_ = 0;

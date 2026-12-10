@@ -26,6 +26,7 @@ public:
     void configure(HWND host, bool requested) noexcept;
     void reposition(HWND host) noexcept;
     void hide() noexcept;
+    bool visible() const noexcept;
 private:
     struct Surface;
     std::unique_ptr<Surface> surface_;
