@@ -1239,10 +1239,74 @@ void testVisualBellFadesOut() {
     expectEqual("bell fades out", terminal.bellFlashing() ? 1 : 0, 0);
 }
 
+void testDragSelectionScrollAcceleratesWithDistanceAndKeepsLines() {
+    oneui::TerminalView terminal;
+    terminal.setFrame(oneui::Rect{0.0f, 100.0f, 200.0f, 120.0f});
+    terminal.setFontSize(14.0f);
+    terminal.setLineHeight(1.30f);
+
+    const std::uint16_t rows = 6;
+    const std::uint16_t cols = 8;
+    const std::uint64_t totalLines = 40;
+    std::uint64_t scrollbackOffset = 30;
+    const std::uint64_t historyRows = totalLines - rows;
+
+    auto syncView = [&]() {
+        const std::uint64_t top = historyRows - scrollbackOffset;
+        std::vector<oneui::TerminalCell> cells(rows * cols);
+        for (std::uint16_t r = 0; r < rows; ++r) {
+            const std::wstring text = L"L" + std::to_wstring(top + r);
+            for (std::size_t c = 0; c < text.size() && c < cols; ++c) {
+                cells[r * cols + c].text = std::wstring(1, text[c]);
+            }
+        }
+        terminal.setScrollback(historyRows, scrollbackOffset);
+        terminal.setGrid(rows, cols, cells);
+    };
+    syncView();
+    RecordingCanvas canvas;
+    terminal.paint(canvas);
+
+    std::vector<int> deltas;
+    terminal.setOnScroll([&](int delta) {
+        deltas.push_back(delta);
+        const auto next = std::clamp<std::int64_t>(
+            static_cast<std::int64_t>(scrollbackOffset) + delta,
+            0,
+            static_cast<std::int64_t>(historyRows));
+        scrollbackOffset = static_cast<std::uint64_t>(next);
+        syncView();
+    });
+
+    terminal.onMouseDown(oneui::MouseEvent{{1.0f, 102.0f}, oneui::MouseButton::Left});
+    // Near bottom edge (5px overshoot): scrolls gently at 1 row per ~50ms tick.
+    terminal.onMouseMove(oneui::MouseEvent{{1.0f, 225.0f}, oneui::MouseButton::Left});
+    terminal.tickAnimations(1000.0);
+    terminal.tickAnimations(1025.0);
+    expectEqual("near edge respects slow interval", static_cast<int>(deltas.size()), 1);
+    expectEqual("near edge scrolls 1 row downward", deltas.back(), -1);
+    terminal.tickAnimations(1055.0);
+    expectEqual("near edge advances after 50ms", static_cast<int>(deltas.size()), 2);
+    expectEqual("near edge second step still 1 row", deltas.back(), -1);
+
+    // Far past bottom edge (~145px overshoot): accelerates cadence (<25ms) and multi-row step (< rows).
+    terminal.onMouseMove(oneui::MouseEvent{{10.0f, 365.0f}, oneui::MouseButton::Left});
+    terminal.tickAnimations(1075.0);
+    expectEqual("far edge triggers faster cadence", static_cast<int>(deltas.size()), 3);
+    expectEqual("far edge accelerates beyond 1 row per tick", deltas.back() < -1 ? 1 : 0, 1);
+    expectEqual("far edge caps step below viewport rows", deltas.back() > -static_cast<int>(rows) ? 1 : 0, 1);
+
+    terminal.onMouseUp(oneui::MouseEvent{{10.0f, 365.0f}, oneui::MouseButton::Left});
+    const auto copied = terminal.selectedText();
+    expectEqual("selection preserved start line across accelerated drag", copied.find(L"L4\r\n") != std::wstring::npos ? 1 : 0, 1);
+    expectEqual("selection kept intervening skipped line", copied.find(L"L11\r\n") != std::wstring::npos ? 1 : 0, 1);
+}
+
 } // namespace
 
 int main() {
     testVisualBellFadesOut();
+    testDragSelectionScrollAcceleratesWithDistanceAndKeepsLines();
     testGridCopiesCellsAndCursor();
     testGridUpdatesOnlyRequestedCells();
     testPaintHonorsWideCellsStylesAndCursor();

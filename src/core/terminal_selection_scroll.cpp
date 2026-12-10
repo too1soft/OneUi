@@ -107,11 +107,30 @@ bool TerminalView::tickSelectionScroll(double nowMs) {
     const int direction = selectionPointer_.y < bounds.y ? 1
         : selectionPointer_.y >= bounds.y + bounds.height ? -1 : 0;
     if (!direction || (direction > 0 ? scrollbackOffset_ >= historyRows_ : scrollbackOffset_ == 0)) return false;
-    if (selectionScrollPending_ || (selectionScrollLastMs_ > 0.0 && nowMs - selectionScrollLastMs_ < 50.0)) return true;
+    const float overshoot = direction > 0
+        ? (bounds.y - selectionPointer_.y)
+        : (selectionPointer_.y - (bounds.y + bounds.height));
+    const float cellHeight = std::max(
+        8.0f,
+        lastMetrics_.cellHeight > 0.0f ? lastMetrics_.cellHeight : fontSize_ * lineHeight_);
+    const float cellsOut = std::max(0.0f, overshoot / cellHeight);
+    const double intervalMs = std::clamp(50.0 - static_cast<double>(cellsOut) * 6.0, 16.0, 50.0);
+    if (selectionScrollPending_ || (selectionScrollLastMs_ > 0.0 && nowMs - selectionScrollLastMs_ < intervalMs)) return true;
     selectionScrollLastMs_ = nowMs;
-    // One row per acknowledged frame preserves all text even with a slow PTY.
+    const int maxOverlap = std::max(1, static_cast<int>(rows_) - 1);
+    const std::uint64_t remaining = direction > 0
+        ? (historyRows_ - scrollbackOffset_)
+        : scrollbackOffset_;
+    const int accel = cellsOut < 1.5f
+        ? 1
+        : 1 + static_cast<int>(std::floor(cellsOut * 0.75f + cellsOut * cellsOut * 0.12f));
+    const int step = static_cast<int>(std::min<std::uint64_t>(
+        static_cast<std::uint64_t>(std::min(accel, maxOverlap)),
+        remaining));
+    // One overlapping batch per acknowledged frame accelerates with drag distance
+    // while rememberSelectionViewport() still captures every intervening line.
     selectionScrollPending_ = true;
-    onScroll_(direction);
+    onScroll_(direction * step);
     return true;
 }
 
