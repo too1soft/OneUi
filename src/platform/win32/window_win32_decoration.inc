@@ -35,7 +35,7 @@ public:
 private:
     void syncHostFrost(bool rebuild) {
         const bool before = hostFrost_.visible();
-        if (rebuild) hostFrost_.configure(hwnd_, backdrop_.frostedLayer());
+        if (rebuild) hostFrost_.configure(hwnd_, backdrop_.frostedLayer() ? backdrop_.mode() : 0);
         else hostFrost_.reposition(hwnd_);
         const bool after = hostFrost_.visible();
         if (backdrop_.frostedLayer() && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !after) {

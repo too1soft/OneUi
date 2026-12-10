@@ -19,6 +19,8 @@ int main() {
     namespace frost = oneui::win32::frost;
     check(frost::sigmaForDpi(96) == 28.5f && frost::sigmaForDpi(144) == 42.75f &&
           frost::sigmaForDpi(192) == 57 && frost::sigmaForDpi(500) == 114, "physical blur spread follows display DPI");
+    check(frost::liquidGlassSigmaForDpi(96) == 16.0f && frost::liquidGlassSigmaForDpi(192) == 32.0f,
+          "liquid glass optical blur spread follows display DPI");
     check(frost::eligible(true, false, false, true) && !frost::eligible(false, false, false, true) &&
           !frost::eligible(true, true, false, true) && !frost::eligible(true, false, true, true) &&
           !frost::eligible(true, false, false, false), "host effects respect system settings and remote sessions");
@@ -58,10 +60,12 @@ int main() {
     check(!useFrostLayer(19045, 1), "Win10 uses native acrylic without a second tint");
     check(!needsClientAlpha(19045, Kind::Acrylic), "Win10 keeps legacy client frame");
     for (DWORD build : {22000u, 22621u, 26100u}) {
-        check(useFrostLayer(build, 1) && !useFrostLayer(build, 2) && !useFrostLayer(build, 0),
-              "only Win11 frosted should paint grain");
+        check(useFrostLayer(build, 1) && useFrostLayer(build, 2) && !useFrostLayer(build, 0),
+              "Win11 frosted and liquid glass both use HostFrost composition");
         check(choose(build, [](Kind) { return true; }) == Kind::ClientAlpha,
               "Win11 frosted must keep clean per-pixel client alpha for HostFrost");
+        check(chooseSoft(build, [](Kind) { return true; }) == Kind::ClientAlpha,
+              "Win11 liquid glass must keep clean per-pixel client alpha for HostFrost");
         check(needsClientAlpha(build, Kind::ClientAlpha), "ClientAlpha opts WGL surface into per-pixel alpha");
         check(needsClientAlpha(build, Kind::Accent), "Accent requires client alpha");
         check(!needsClientAlpha(build, Kind::SystemAcrylic), "system glass owns client composition");
@@ -69,13 +73,16 @@ int main() {
     }
 
     softPolicy(9600, Kind::None, {});
-    softPolicy(19045, Kind::Accent, {Kind::Accent});
-    softPolicy(22000, Kind::Accent, {Kind::Accent});
-    softPolicy(22621, Kind::SystemAcrylic, {Kind::SystemAcrylic});
-    softPolicy(26100, Kind::SystemAcrylic, {Kind::SystemAcrylic});
-    softPolicy(26100, Kind::Accent, {Kind::SystemAcrylic, Kind::Accent});
-    softPolicy(26100, Kind::SystemMica, {Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
-    softPolicy(26100, Kind::None, {Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
+    softPolicy(19045, Kind::Acrylic, {Kind::Acrylic});
+    softPolicy(19045, Kind::Accent, {Kind::Acrylic, Kind::Accent});
+    softPolicy(22000, Kind::ClientAlpha, {Kind::ClientAlpha});
+    softPolicy(22000, Kind::Accent, {Kind::ClientAlpha, Kind::Accent});
+    softPolicy(22621, Kind::ClientAlpha, {Kind::ClientAlpha});
+    softPolicy(22621, Kind::SystemAcrylic, {Kind::ClientAlpha, Kind::SystemAcrylic});
+    softPolicy(26100, Kind::ClientAlpha, {Kind::ClientAlpha});
+    softPolicy(26100, Kind::Accent, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent});
+    softPolicy(26100, Kind::SystemMica, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
+    softPolicy(26100, Kind::None, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
 
     check(needsInteractiveMoveStepDown(18362, Kind::Acrylic), "Win10 1903 Acrylic needs step-down");
     check(needsInteractiveMoveStepDown(19045, Kind::Acrylic), "Win10 22H2 Acrylic needs step-down");
@@ -134,10 +141,8 @@ int main() {
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
         pumpMessages();
         check(oneui_win32_set_window_appearance(hwnd, 0) != 0, "sync light appearance on Win32");
-        check(apply(2) && apply(2), "switch to soft blur backdrop");
-        check(!GetPropW(hwnd, L"OneUI.Frost.Stage") && !GetPropW(hwnd, L"OneUI.Frost.Dpi"),
-              "soft releases the independent Gaussian surface");
-        check(reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Mode")) == 2, "soft diagnostics");
+        check(apply(2) && apply(2), "switch to liquid glass backdrop");
+        check(reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Mode")) == 2, "liquid glass diagnostics");
         check(apply(1), "switch back to frosted backdrop");
         check(reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Mode")) == 1, "frosted diagnostics");
         SendMessageW(hwnd, WM_DWMCOMPOSITIONCHANGED, 0, 0);

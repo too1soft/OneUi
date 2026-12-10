@@ -275,7 +275,12 @@
             skCanvas->clipRect(SkRect::MakeLTRB(static_cast<float>(dirtyX), static_cast<float>(dirtyY),
                 static_cast<float>(dirtyRight), static_cast<float>(dirtyBottom)));
             skCanvas->clear(SK_ColorTRANSPARENT);
-            if (backdrop_.frostedLayer()) win32::backdrop::paintFrost(*skCanvas, backdrop_.dark());
+            if (backdrop_.mode() == 2) {
+                win32::backdrop::paintLiquidGlassSheen(
+                    *skCanvas, static_cast<float>(width), static_cast<float>(height), backdrop_.dark());
+            } else if (backdrop_.frostedLayer()) {
+                win32::backdrop::paintFrost(*skCanvas, backdrop_.dark());
+            }
             skCanvas->restore();
         } else if (fullPaint) {
             const auto background = colors::Surface;
@@ -347,6 +352,17 @@
         if(diagnostics && diagnostics->options.overlay)paintDeveloperOverlay(canvas,*diagnostics,logicalWidth,logicalHeight);
 #endif
         skCanvas->restore();
+        if (backdrop_.active() && backdrop_.mode() == 2) {
+            skCanvas->save();
+            if (!fullPaint) {
+                skCanvas->clipRect(SkRect::MakeLTRB(static_cast<float>(dirtyX), static_cast<float>(dirtyY),
+                    static_cast<float>(dirtyRight), static_cast<float>(dirtyBottom)));
+            }
+            win32::backdrop::paintLiquidGlassRim(
+                *skCanvas, static_cast<float>(width), static_cast<float>(height),
+                scale, backdrop_.dark(), IsZoomed(hwnd_) != FALSE);
+            skCanvas->restore();
+        }
         sk_sp<SkPicture> startupPicture;
         if (recorder) {
             canvasOwner.reset();

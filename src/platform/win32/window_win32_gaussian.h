@@ -70,9 +70,65 @@ private:
     composition::CompositionEffectSourceParameter input_{L"Behind"};
 };
 
+struct Saturation : winrt::implements<Saturation, effects::IGraphicsEffect,
+        effects::IGraphicsEffectSource, abi::IGraphicsEffectD2D1Interop> {
+    Saturation(effects::IGraphicsEffectSource source, float saturation)
+        : source_(std::move(source)), saturation_(saturation) {}
+    winrt::hstring Name() const { return name_; }
+    void Name(const winrt::hstring& value) { name_ = value; }
+
+    HRESULT STDMETHODCALLTYPE GetEffectId(GUID* id) noexcept override {
+        *id = CLSID_D2D1Saturation;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSourceCount(UINT* count) noexcept override {
+        *count = 1;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSource(UINT index, abi::IGraphicsEffectSource** source) noexcept override {
+        *source = nullptr;
+        if (index != 0) return E_INVALIDARG;
+        return winrt::get_unknown(source_)->QueryInterface(IID_PPV_ARGS(source));
+    }
+    HRESULT STDMETHODCALLTYPE GetPropertyCount(UINT* count) noexcept override {
+        *count = 1;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetProperty(UINT index, ABI::Windows::Foundation::IPropertyValue** value) noexcept override {
+        *value = nullptr;
+        if (index != D2D1_SATURATION_PROP_SATURATION) return E_INVALIDARG;
+        try {
+            auto property = winrt::Windows::Foundation::PropertyValue::CreateSingle(saturation_);
+            return winrt::get_unknown(property)->QueryInterface(IID_PPV_ARGS(value));
+        } catch (...) { return winrt::to_hresult(); }
+    }
+    HRESULT STDMETHODCALLTYPE GetNamedPropertyMapping(LPCWSTR name, UINT* index,
+            abi::GRAPHICS_EFFECT_PROPERTY_MAPPING* mapping) noexcept override {
+        if (!name || _wcsicmp(name, L"Saturation") != 0) return E_INVALIDARG;
+        *index = D2D1_SATURATION_PROP_SATURATION;
+        *mapping = abi::GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT;
+        return S_OK;
+    }
+private:
+    effects::IGraphicsEffectSource source_;
+    float saturation_;
+    winrt::hstring name_{L"LiquidGlassSaturation"};
+};
+
 inline composition::CompositionEffectBrush gaussianBrush(const composition::Compositor& compositor,
         const composition::CompositionBrush& source, float sigma) {
     auto factory = compositor.CreateEffectFactory(winrt::make<Gaussian>(sigma));
+    if (factory.ExtendedError()) winrt::throw_hresult(factory.ExtendedError());
+    auto brush = factory.CreateBrush();
+    brush.SetSourceParameter(L"Behind", source);
+    return brush;
+}
+
+inline composition::CompositionEffectBrush liquidGlassBrush(const composition::Compositor& compositor,
+        const composition::CompositionBrush& source, float sigma, float saturation = 1.55f) {
+    auto blur = winrt::make<Gaussian>(sigma);
+    auto vibrant = winrt::make<Saturation>(blur, saturation);
+    auto factory = compositor.CreateEffectFactory(vibrant);
     if (factory.ExtendedError()) winrt::throw_hresult(factory.ExtendedError());
     auto brush = factory.CreateBrush();
     brush.SetSourceParameter(L"Behind", source);

@@ -23,6 +23,11 @@ int main() {
             sprite.Brush(effect);
             if (!sprite.Brush() || effect.GetSourceParameter(L"Behind") != host) return 1;
             sprite.Brush(nullptr);
+
+            auto glass = liquidGlassBrush(compositor, host, liquidGlassSigmaForDpi(dpi));
+            sprite.Brush(glass);
+            if (!sprite.Brush() || glass.GetSourceParameter(L"Behind") != host) return 1;
+            sprite.Brush(nullptr);
         }
     } catch (const winrt::hresult_error& error) {
         std::fprintf(stderr, "Cannot bind Gaussian effect: 0x%08x\n", static_cast<unsigned>(error.code().value));

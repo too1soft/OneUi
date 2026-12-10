@@ -21,16 +21,13 @@ constexpr bool usesExtendedFrame(Kind kind) {
 }
 
 constexpr bool useFrostLayer(DWORD build, int mode) {
-    return build >= 22000 && mode == 1;
+    return build >= 22000 && (mode == 1 || mode == 2);
 }
 
-// Soft blur must show the windows behind the client. On Win11 22H2+ (build
-// 22621+), legacy ACCENT_ENABLE_BLURBEHIND (state=3) is frequently dropped or
-// renders flat, so prefer official DWMSBT_TRANSIENTWINDOW (SystemAcrylic, paired
-// with dark mode sync and an extended glass frame), keeping Accent/Mica as
-// fallbacks. Win10 retains Accent blur behind.
+// System-owned fallback order when HostFrost is unavailable on Win11 or on
+// legacy Win10 builds.
 template<class Try>
-Kind chooseSoft(DWORD build, Try apply) {
+Kind chooseSystemFallback(DWORD build, Try apply) {
     if (build < 10240) return Kind::None;
     if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
     if (apply(Kind::Accent)) return Kind::Accent;
@@ -38,16 +35,30 @@ Kind chooseSoft(DWORD build, Try apply) {
     return Kind::None;
 }
 
-// On Win11, Frosted pairs the independent HostFrost Gaussian blur surface with
-// clean per-pixel client alpha (ClientAlpha, DwmExtendFrameIntoClientArea(-1)
-// with DWMSBT_NONE and no legacy accent layer that could paint opaque/unblurred
-// over HostFrost), falling back to SystemAcrylic / Accent if needed. Win10
-// retains its native Acrylic and interactive-move behavior.
+// Liquid Glass (mode 2): on Win11, pair clean per-pixel ClientAlpha with the
+// vibrant HostFrost optical blur + saturation pipeline (falling back to
+// SystemAcrylic / Accent / Mica if HostFrost is unavailable). On Win10 1903+,
+// use real Acrylic blur instead of thin legacy BlurBehind so Liquid Glass has
+// genuine optical blur rather than plain semi-transparency.
+template<class Try>
+Kind chooseSoft(DWORD build, Try apply) {
+    if (build >= 22000) {
+        if (apply(Kind::ClientAlpha)) return Kind::ClientAlpha;
+        return chooseSystemFallback(build, apply);
+    }
+    if (build < 10240) return Kind::None;
+    if (build >= 18362 && apply(Kind::Acrylic)) return Kind::Acrylic;
+    return apply(Kind::Accent) ? Kind::Accent : Kind::None;
+}
+
+// Frosted (mode 1): on Win11, pair the independent HostFrost matte Gaussian
+// blur surface with clean per-pixel ClientAlpha, falling back to
+// SystemAcrylic / Accent / Mica if needed. Win10 retains native Acrylic.
 template<class Try>
 Kind choose(DWORD build, Try apply) {
     if (build >= 22000) {
         if (apply(Kind::ClientAlpha)) return Kind::ClientAlpha;
-        return chooseSoft(build, apply);
+        return chooseSystemFallback(build, apply);
     }
     if (build < 10240) return Kind::None;
     if (build >= 18362 && apply(Kind::Acrylic)) return Kind::Acrylic;
@@ -167,8 +178,8 @@ public:
     }
 
     bool fallbackFromFrost(HWND window) {
-        if (kind_ != Kind::ClientAlpha || mode_ != 1 || versionBuild() < 22000) return false;
-        const Kind selected = backdrop::chooseSoft(versionBuild(), [&](Kind kind) {
+        if (kind_ != Kind::ClientAlpha || (mode_ != 1 && mode_ != 2) || versionBuild() < 22000) return false;
+        const Kind selected = backdrop::chooseSystemFallback(versionBuild(), [&](Kind kind) {
             return applyMaterial(window, kind);
         });
         if (selected == Kind::None) return false;

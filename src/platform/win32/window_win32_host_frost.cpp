@@ -79,6 +79,7 @@ struct HostFrost::Surface {
     Desktop::DesktopWindowTarget target{nullptr};
     SpriteVisual visual{nullptr};
     UINT dpi = 0;
+    int styleMode = 1;
 
     ~Surface() {
         if (window) ShowWindow(window, SW_HIDE);
@@ -121,7 +122,11 @@ struct HostFrost::Surface {
         const UINT current = query ? query(host) : 96;
         if (!dpi || current != dpi) {
             auto source = compositor.CreateHostBackdropBrush();
-            visual.Brush(frost::gaussianBrush(compositor, source, frost::sigmaForDpi(current)));
+            if (styleMode == 2) {
+                visual.Brush(frost::liquidGlassBrush(compositor, source, frost::liquidGlassSigmaForDpi(current)));
+            } else {
+                visual.Brush(frost::gaussianBrush(compositor, source, frost::sigmaForDpi(current)));
+            }
             dpi = current;
         }
         stage = 7;
@@ -146,7 +151,8 @@ struct HostFrost::Surface {
 HostFrost::HostFrost() noexcept = default;
 HostFrost::~HostFrost() = default;
 
-void HostFrost::configure(HWND host, bool requested) noexcept {
+void HostFrost::configure(HWND host, int mode) noexcept {
+    const bool requested = mode == 1 || mode == 2;
     if (updating_) return;
     if (!host || (!requested && !surface_ && !GetPropW(host, L"OneUI.Frost.Stage"))) return;
     updating_ = true;
@@ -157,6 +163,7 @@ void HostFrost::configure(HWND host, bool requested) noexcept {
         if (requested && !allowsEffects()) report(host, stage);
         else if (requested) {
             auto surface = std::make_unique<Surface>();
+            surface->styleMode = mode;
             surface->initialize(stage);
             surface->place(host, stage);
             surface_ = std::move(surface);
@@ -190,7 +197,7 @@ namespace oneui::win32 {
 struct HostFrost::Surface {};
 HostFrost::HostFrost() noexcept = default;
 HostFrost::~HostFrost() = default;
-void HostFrost::configure(HWND, bool) noexcept {}
+void HostFrost::configure(HWND, int) noexcept {}
 void HostFrost::reposition(HWND) noexcept {}
 void HostFrost::hide() noexcept {}
 bool HostFrost::visible() const noexcept { return false; }
