@@ -583,6 +583,7 @@
             retireAccessibilityProvider();
             return 0;
         case WM_NCDESTROY:
+            win32::WindowBackdrop::clearDiagnostics(hwnd_);
             startupRaster_.cancel();
             textAtlasWarmup_.cancel(hwnd_);
         {

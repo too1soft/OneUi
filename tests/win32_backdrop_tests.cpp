@@ -36,10 +36,17 @@ int main() {
     policy(19045, Kind::Accent, {Kind::Acrylic, Kind::Accent});
     policy(22000, Kind::Acrylic, {Kind::Acrylic});
     policy(22000, Kind::Accent, {Kind::Acrylic, Kind::Accent});
-    policy(22621, Kind::SystemAcrylic, {Kind::SystemAcrylic});
-    policy(26100, Kind::SystemAcrylic, {Kind::SystemAcrylic});
-    policy(26100, Kind::Acrylic, {Kind::SystemAcrylic, Kind::Acrylic});
-    policy(26100, Kind::None, {Kind::SystemAcrylic, Kind::Acrylic, Kind::Accent});
+    policy(22621, Kind::SystemAcrylic, {Kind::Acrylic, Kind::SystemAcrylic});
+    policy(26100, Kind::SystemAcrylic, {Kind::Acrylic, Kind::SystemAcrylic});
+    policy(26100, Kind::Acrylic, {Kind::Acrylic});
+    policy(26100, Kind::None, {Kind::Acrylic, Kind::SystemAcrylic, Kind::Accent});
+    check(!needsClientAlpha(19045, Kind::Acrylic), "Win10 keeps legacy client frame");
+    for (DWORD build : {22000u, 22621u, 26100u}) {
+        check(needsClientAlpha(build, Kind::Acrylic), "frosted requires client alpha");
+        check(needsClientAlpha(build, Kind::Accent), "soft requires client alpha");
+        check(needsClientAlpha(build, Kind::SystemAcrylic), "system fallback requires client alpha");
+        check(!needsClientAlpha(build, Kind::None), "disabled restores normal frame");
+    }
 
     softPolicy(9600, Kind::None, {});
     softPolicy(19045, Kind::Accent, {Kind::Accent});
@@ -110,11 +117,16 @@ int main() {
         check(apply(2) && apply(2), "switch to soft blur backdrop");
         check(apply(1), "switch back to frosted backdrop");
         SendMessageW(hwnd, WM_DWMCOMPOSITIONCHANGED, 0, 0);
+        const auto flags = reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Status"));
+        const auto build = reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Build"));
+        check(build >= 10240 && (flags & 0x40), "material restored after DWM reset");
+        if (build >= 22000) check((flags & 0x30) == 0x30, "both client alpha steps accepted");
         // Disabling blur before a queued move-restore must leave blur disabled safely.
         SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
         check(apply(0) && apply(0), "disable after compositor reset");
         pumpMessages();
+        check(!GetPropW(hwnd, L"OneUI.Backdrop.Status"), "disable clears diagnostics");
         check(apply(2) && apply(0), "soft blur toggle");
     }
     window->close();

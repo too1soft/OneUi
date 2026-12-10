@@ -12,17 +12,17 @@ constexpr bool isSystemKind(Kind kind) {
     return kind == Kind::SystemAcrylic || kind == Kind::SystemMica;
 }
 
-// Windows 11 22H2+ (build 22621+) supports official DWMWA_SYSTEMBACKDROP_TYPE.
-// Legacy SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND) returns
-// TRUE on Win11 22H2/23H2/24H2 while DWM frequently drops the blur or renders
-// opaquely when frame margins are 0. Prefer DWMSBT_TRANSIENTWINDOW (paired with
-// DWMWA_USE_IMMERSIVE_DARK_MODE and DwmExtendFrameIntoClientArea(-1)) on Win11
-// 22H2+, while keeping Acrylic/BlurBehind on Windows 10 and Win11 21H2 (22000).
+// System Acrylic may resolve to an opaque tint even when the DWM call
+// succeeds. Prefer live Acrylic over the system-selected transient material.
+constexpr bool needsClientAlpha(DWORD build, Kind kind) {
+    return build >= 22000 && kind != Kind::None;
+}
+
 template<class Try>
 Kind choose(DWORD build, Try apply) {
     if (build < 10240) return Kind::None;
-    if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
     if (build >= 18362 && apply(Kind::Acrylic)) return Kind::Acrylic;
+    if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
     return apply(Kind::Accent) ? Kind::Accent : Kind::None;
 }
 
@@ -81,37 +81,17 @@ public:
         if (mode == 0 && kind_ == Kind::None) return true;
         if (mode == 0) {
             if (!set(window, kind_, false)) return false;
-            kind_ = Kind::None;
-            mode_ = 0;
-            setFrame(window, false);
+            reset(window);
             return true;
         }
-        if (mode == mode_ && kind_ != Kind::None) return true;
-        const Kind previousKind = kind_;
-        auto tryApply = [&](Kind kind) {
-            if (backdrop::isSystemKind(kind)) {
-                // Clear any legacy accent policy so it cannot shadow Win11 system backdrop.
-                clearAccentPolicy(window);
-                applyDarkMode(window);
-                return setFrame(window, true) && set(window, kind, true);
-            }
-            if (versionBuild() >= 22621) {
-                clearSystemBackdrop(window);
-            }
-            // Only the DWM system material needs the extended glass frame.
-            // Clear it before an accent fallback, including after a failed DWM call.
-            return setFrame(window, false) && set(window, kind, true);
-        };
+        if (mode == mode_ && active()) return true;
+        const auto tryApply = [&](Kind kind) { return applyMaterial(window, kind); };
         const Kind selected = mode == 2
             ? backdrop::chooseSoft(versionBuild(), tryApply)
             : backdrop::choose(versionBuild(), tryApply);
         if (selected == Kind::None) {
-            if (previousKind != Kind::None) {
-                set(window, previousKind, false);
-            }
-            kind_ = Kind::None;
-            mode_ = 0;
-            setFrame(window, false);
+            // A failed style change must leave the previous preference usable.
+            if (!active() || !applyMaterial(window, kind_)) reset(window);
             return false;
         }
         kind_ = selected;
@@ -119,16 +99,26 @@ public:
         return true;
     }
 
+    static void clearDiagnostics(HWND window) {
+        RemovePropW(window, L"OneUI.Backdrop.Status");
+        RemovePropW(window, L"OneUI.Backdrop.Build");
+    }
+
     bool active() const { return kind_ != Kind::None; }
 
     int mode() const { return kind_ != Kind::None ? mode_ : 0; }
 
-    void extendFrame(HWND window) const { setFrame(window, backdrop::isSystemKind(kind_)); }
+    void extendFrame(HWND window) const {
+        setFrame(window, backdrop::needsClientAlpha(versionBuild(), kind_));
+    }
 
     void restore(HWND window) const {
         if (!active()) return;
         applyDarkMode(window);
-        extendFrame(window);
+        if (versionBuild() >= 22000) {
+            applyMaterial(window, kind_);
+            return;
+        }
         if (backdrop::needsInteractiveMoveStepDown(versionBuild(), kind_)) {
             set(window, kind_, false);
             flushComposition(window);
@@ -153,6 +143,51 @@ private:
     Kind kind_ = Kind::None;
     int mode_ = 0;
     int darkMode_ = -1;
+
+    static bool setClientAlpha(HWND window, bool enable) {
+        // Opt the redirected WGL client into per-pixel alpha. On modern Windows
+        // this call alone does not blur anything. The material is applied last.
+        DWM_BLURBEHIND blur{};
+        blur.dwFlags = DWM_BB_ENABLE;
+        blur.fEnable = enable;
+        if (enable) {
+            blur.hRgnBlur = CreateRectRgn(0, 0, -1, -1);
+            if (!blur.hRgnBlur) return false;
+            blur.dwFlags |= DWM_BB_BLURREGION;
+        }
+        const HRESULT result = DwmEnableBlurBehindWindow(window, &blur);
+        if (blur.hRgnBlur) DeleteObject(blur.hRgnBlur);
+        return SUCCEEDED(result);
+    }
+
+    bool applyMaterial(HWND window, Kind kind) const {
+        const DWORD build = versionBuild();
+        const bool alpha = backdrop::needsClientAlpha(build, kind);
+        if (backdrop::isSystemKind(kind)) {
+            clearAccentPolicy(window);
+            applyDarkMode(window);
+        } else if (build >= 22621) {
+            clearSystemBackdrop(window);
+        }
+        const bool frame = setFrame(window, alpha);
+        const bool optedIn = alpha && setClientAlpha(window, true);
+        const bool applied = (frame || optedIn) && set(window, kind, true);
+        // Non-owning flags for support diagnostics. These indicate accepted
+        // calls, never a guarantee that Windows displayed a material.
+        const UINT_PTR status = static_cast<UINT_PTR>(kind) |
+            (alpha && frame ? 0x10 : 0) | (optedIn ? 0x20 : 0) | (applied ? 0x40 : 0);
+        SetPropW(window, L"OneUI.Backdrop.Status", reinterpret_cast<HANDLE>(status));
+        SetPropW(window, L"OneUI.Backdrop.Build", reinterpret_cast<HANDLE>(static_cast<UINT_PTR>(build)));
+        return applied;
+    }
+
+    void reset(HWND window) {
+        if (versionBuild() >= 22000) setClientAlpha(window, false);
+        setFrame(window, false);
+        clearDiagnostics(window);
+        kind_ = Kind::None;
+        mode_ = 0;
+    }
 
     static DWORD versionBuild() {
         static const DWORD build = []() -> DWORD {
