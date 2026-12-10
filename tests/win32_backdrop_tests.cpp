@@ -47,19 +47,23 @@ int main() {
     policy(17763, Kind::Accent, {Kind::Accent});
     policy(19045, Kind::Acrylic, {Kind::Acrylic});
     policy(19045, Kind::Accent, {Kind::Acrylic, Kind::Accent});
-    policy(22000, Kind::Accent, {Kind::Accent});
-    policy(22000, Kind::None, {Kind::Accent});
-    policy(22621, Kind::SystemAcrylic, {Kind::Accent, Kind::SystemAcrylic});
-    policy(26100, Kind::Accent, {Kind::Accent});
-    policy(26100, Kind::None, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
+    policy(22000, Kind::ClientAlpha, {Kind::ClientAlpha});
+    policy(22000, Kind::Accent, {Kind::ClientAlpha, Kind::Accent});
+    policy(22000, Kind::None, {Kind::ClientAlpha, Kind::Accent});
+    policy(22621, Kind::ClientAlpha, {Kind::ClientAlpha});
+    policy(22621, Kind::SystemAcrylic, {Kind::ClientAlpha, Kind::SystemAcrylic});
+    policy(26100, Kind::ClientAlpha, {Kind::ClientAlpha});
+    policy(26100, Kind::Accent, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent});
+    policy(26100, Kind::None, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
     check(!useFrostLayer(19045, 1), "Win10 uses native acrylic without a second tint");
     check(!needsClientAlpha(19045, Kind::Acrylic), "Win10 keeps legacy client frame");
     for (DWORD build : {22000u, 22621u, 26100u}) {
         check(useFrostLayer(build, 1) && !useFrostLayer(build, 2) && !useFrostLayer(build, 0),
               "only Win11 frosted should paint grain");
-        check(choose(build, [](Kind) { return true; }) == Kind::Accent,
-              "Win11 must never probe a successful-but-black Acrylic first");
-        check(needsClientAlpha(build, Kind::Accent), "soft requires client alpha");
+        check(choose(build, [](Kind) { return true; }) == Kind::ClientAlpha,
+              "Win11 frosted must keep clean per-pixel client alpha for HostFrost");
+        check(!needsClientAlpha(build, Kind::ClientAlpha), "ClientAlpha extends glass frame cleanly");
+        check(needsClientAlpha(build, Kind::Accent), "Accent requires client alpha");
         check(!needsClientAlpha(build, Kind::SystemAcrylic), "system glass owns client composition");
         check(!needsClientAlpha(build, Kind::None), "disabled restores normal frame");
     }
@@ -67,11 +71,11 @@ int main() {
     softPolicy(9600, Kind::None, {});
     softPolicy(19045, Kind::Accent, {Kind::Accent});
     softPolicy(22000, Kind::Accent, {Kind::Accent});
-    softPolicy(22621, Kind::Accent, {Kind::Accent});
-    softPolicy(26100, Kind::Accent, {Kind::Accent});
-    softPolicy(26100, Kind::SystemAcrylic, {Kind::Accent, Kind::SystemAcrylic});
-    softPolicy(26100, Kind::SystemMica, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
-    softPolicy(26100, Kind::None, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
+    softPolicy(22621, Kind::SystemAcrylic, {Kind::SystemAcrylic});
+    softPolicy(26100, Kind::SystemAcrylic, {Kind::SystemAcrylic});
+    softPolicy(26100, Kind::Accent, {Kind::SystemAcrylic, Kind::Accent});
+    softPolicy(26100, Kind::SystemMica, {Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
+    softPolicy(26100, Kind::None, {Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
 
     check(needsInteractiveMoveStepDown(18362, Kind::Acrylic), "Win10 1903 Acrylic needs step-down");
     check(needsInteractiveMoveStepDown(19045, Kind::Acrylic), "Win10 22H2 Acrylic needs step-down");
@@ -142,8 +146,8 @@ int main() {
         check(build >= 10240 && (flags & 0x40), "material restored after DWM reset");
         if (build < 22000) check(!GetPropW(hwnd, L"OneUI.Frost.Stage"), "Win10 must never activate WinRT frost");
         if (build >= 22000) {
-            const bool system = isSystemKind(static_cast<Kind>(flags & 15));
-            check((flags & 0x30) == (system ? 0x10 : 0x20), "glass and live client alpha must not overlap");
+            const bool frameGlass = usesExtendedFrame(static_cast<Kind>(flags & 15));
+            check((flags & 0x30) == (frameGlass ? 0x10 : 0x20), "glass and live client alpha must not overlap");
         }
         // Disabling blur before a queued move-restore must leave blur disabled safely.
         SendMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0);

@@ -393,6 +393,7 @@
             if (!wParam) hostFrost_.hide();
             if (wParam && backdrop_.active()) {
                 backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) syncHostFrost(!hostFrost_.visible());
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             updateShadowWindow(); // 显隐（含托盘还原/隐藏）时同步投影窗显隐
@@ -463,6 +464,9 @@
             }
             if (wParam != SIZE_MINIMIZED) {
                 applyRoundedCorners(); // 尺寸变化后重算圆角区域，避免拉伸/露白
+                if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)) {
+                    syncHostFrost(!hostFrost_.visible());
+                }
                 scheduleClientSizeChanged();
             }
             if (applyingWindowState_) {

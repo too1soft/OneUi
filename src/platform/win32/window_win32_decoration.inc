@@ -38,6 +38,11 @@ private:
         if (rebuild) hostFrost_.configure(hwnd_, backdrop_.frostedLayer());
         else hostFrost_.reposition(hwnd_);
         const bool after = hostFrost_.visible();
+        if (backdrop_.frostedLayer() && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !after) {
+            // HostFrost failed or is ineligible (e.g. RDP or composition error):
+            // drop ClientAlpha and fall back to SystemAcrylic / Accent blur.
+            if (backdrop_.fallbackFromFrost(hwnd_)) return;
+        }
         if ((after && (!before || rebuild)) || (before && !after && !backdrop_.frostedLayer())) {
             backdrop_.rebindFrostSource(hwnd_);
         }

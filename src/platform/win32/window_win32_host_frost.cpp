@@ -125,6 +125,9 @@ struct HostFrost::Surface {
             dpi = current;
         }
         stage = 7;
+        constexpr DWORD windowCornerPreference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE
+        const DWORD cornerPref = IsZoomed(host) ? 1u /* DWMWCP_DONOTROUND */ : 2u /* DWMWCP_ROUND */;
+        DwmSetWindowAttribute(window, windowCornerPreference, &cornerPref, sizeof(cornerPref));
         // Do not change band or steal activation when the host is pinned.
         const auto hostTop = GetWindowLongPtrW(host, GWL_EXSTYLE) & WS_EX_TOPMOST;
         if (hostTop != (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST)) {

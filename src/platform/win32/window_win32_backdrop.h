@@ -6,37 +6,49 @@
 namespace oneui::win32 {
 
 namespace backdrop {
-enum class Kind { None, SystemAcrylic, SystemMica, Accent, Acrylic };
+enum class Kind { None, SystemAcrylic, SystemMica, Accent, Acrylic, ClientAlpha };
 
 constexpr bool isSystemKind(Kind kind) {
     return kind == Kind::SystemAcrylic || kind == Kind::SystemMica;
 }
 
 constexpr bool needsClientAlpha(DWORD build, Kind kind) {
-    return build >= 22000 && kind != Kind::None && !isSystemKind(kind);
+    return build >= 22000 && kind == Kind::Accent;
+}
+
+constexpr bool usesExtendedFrame(Kind kind) {
+    return isSystemKind(kind) || kind == Kind::ClientAlpha;
 }
 
 constexpr bool useFrostLayer(DWORD build, int mode) {
     return build >= 22000 && mode == 1;
 }
 
-// Soft blur must show the windows behind the client. Mica samples wallpaper
-// and masks the app's opacity slider, so use it only as the last fallback.
+// Soft blur must show the windows behind the client. On Win11 22H2+ (build
+// 22621+), legacy ACCENT_ENABLE_BLURBEHIND (state=3) is frequently dropped or
+// renders flat, so prefer official DWMSBT_TRANSIENTWINDOW (SystemAcrylic, paired
+// with dark mode sync and an extended glass frame), keeping Accent/Mica as
+// fallbacks. Win10 retains Accent blur behind.
 template<class Try>
 Kind chooseSoft(DWORD build, Try apply) {
     if (build < 10240) return Kind::None;
-    if (apply(Kind::Accent)) return Kind::Accent;
     if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
+    if (apply(Kind::Accent)) return Kind::Accent;
     if (build >= 22621 && apply(Kind::SystemMica)) return Kind::SystemMica;
     return Kind::None;
 }
 
-// On Win11 legacy Acrylic can return TRUE but paint an opaque black client.
-// Keep the live Soft compositor underneath both finishes, including on restore.
-// Win10 retains its native Acrylic and interactive-move behavior.
+// On Win11, Frosted pairs the independent HostFrost Gaussian blur surface with
+// clean per-pixel client alpha (ClientAlpha, DwmExtendFrameIntoClientArea(-1)
+// with DWMSBT_NONE and no legacy accent layer that could paint opaque/unblurred
+// over HostFrost), falling back to SystemAcrylic / Accent if needed. Win10
+// retains its native Acrylic and interactive-move behavior.
 template<class Try>
 Kind choose(DWORD build, Try apply) {
-    if (build >= 22000) return chooseSoft(build, apply);
+    if (build >= 22000) {
+        if (apply(Kind::ClientAlpha)) return Kind::ClientAlpha;
+        return chooseSoft(build, apply);
+    }
     if (build < 10240) return Kind::None;
     if (build >= 18362 && apply(Kind::Acrylic)) return Kind::Acrylic;
     return apply(Kind::Accent) ? Kind::Accent : Kind::None;
@@ -92,7 +104,10 @@ public:
         if (mode == mode_ && active()) return true;
         const auto tryApply = [&](Kind kind) {
             // A style-only switch must not tear down a working blur surface.
-            if (versionBuild() >= 22000 && kind == Kind::Accent && kind_ == kind) return true;
+            if (versionBuild() >= 22000 && kind_ == kind &&
+                (kind == Kind::Accent || kind == Kind::ClientAlpha || kind == Kind::SystemAcrylic)) {
+                return true;
+            }
             return applyMaterial(window, kind);
         };
         const Kind selected = mode == 2
@@ -123,7 +138,7 @@ public:
     int mode() const { return kind_ != Kind::None ? mode_ : 0; }
 
     void extendFrame(HWND window) const {
-        setFrame(window, backdrop::isSystemKind(kind_));
+        setFrame(window, backdrop::usesExtendedFrame(kind_));
     }
 
     void restore(HWND window) const {
@@ -141,14 +156,24 @@ public:
     }
 
     void rebindFrostSource(HWND window) const {
-        // Changing the HWND underneath a live accent can leave a cached, flat
-        // surface. Re-applying the same accent does not invalidate that cache.
-        // Only cross this frame boundary when the backing surface changes.
-        if (kind_ != Kind::Accent || versionBuild() < 22000) return;
+        // Changing the HWND underneath a live accent or extended alpha frame can
+        // leave a cached surface. Rebind across a DWM frame boundary.
+        if ((kind_ != Kind::Accent && kind_ != Kind::ClientAlpha) || versionBuild() < 22000) return;
         set(window, kind_, false);
         setClientAlpha(window, false);
+        if (kind_ == Kind::ClientAlpha) setFrame(window, false);
         flushComposition(window);
         if (!applyMaterial(window, kind_)) restore(window);
+    }
+
+    bool fallbackFromFrost(HWND window) {
+        if (kind_ != Kind::ClientAlpha || mode_ != 1 || versionBuild() < 22000) return false;
+        const Kind selected = backdrop::chooseSoft(versionBuild(), [&](Kind kind) {
+            return applyMaterial(window, kind);
+        });
+        if (selected == Kind::None) return false;
+        kind_ = selected;
+        return true;
     }
 
     void syncPresenter(HWND window, bool hardware) {
@@ -197,17 +222,19 @@ private:
     bool applyMaterial(HWND window, Kind kind) const {
         const DWORD build = versionBuild();
         const bool alpha = backdrop::needsClientAlpha(build, kind);
-        if (backdrop::isSystemKind(kind)) {
+        if (backdrop::isSystemKind(kind) || kind == Kind::ClientAlpha) {
             clearAccentPolicy(window);
             setClientAlpha(window, false);
             applyDarkMode(window);
-        } else if (build >= 22621) {
+        }
+        if (!backdrop::isSystemKind(kind) && build >= 22621) {
             clearSystemBackdrop(window);
         }
         // Full glass and a live accent compete for the same redirected surface.
-        // DWM can accept both yet supply only a flat tint. A live accent needs
-        // per-pixel client alpha, not a second full-window glass material.
-        const bool glass = backdrop::isSystemKind(kind);
+        // DWM can accept both yet supply only a flat tint. ClientAlpha uses
+        // DwmExtendFrameIntoClientArea(-1) with DWMSBT_NONE and no accent policy
+        // so HostFrost shows cleanly underneath per-pixel alpha pixels.
+        const bool glass = backdrop::usesExtendedFrame(kind);
         if (kind == Kind::Acrylic && kind_ == Kind::Accent) {
             clearAccentPolicy(window);
             flushComposition(window);
@@ -280,6 +307,10 @@ private:
     }
 
     static bool set(HWND window, Kind kind, bool enabled) {
+        if (kind == Kind::ClientAlpha) {
+            if (!enabled) clearAccentPolicy(window);
+            return window != nullptr;
+        }
         if (kind == Kind::SystemAcrylic) {
             // DWMWA_SYSTEMBACKDROP_TYPE (38), DWMSBT_TRANSIENTWINDOW (3) and DWMSBT_NONE (1).
             const DWORD value = enabled ? 3 : 1;
