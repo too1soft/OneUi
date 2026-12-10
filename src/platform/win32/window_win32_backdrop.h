@@ -13,7 +13,7 @@ constexpr bool isSystemKind(Kind kind) {
 }
 
 constexpr bool needsClientAlpha(DWORD build, Kind kind) {
-    return build >= 22000 && kind == Kind::Accent;
+    return build >= 22000 && (kind == Kind::Accent || kind == Kind::ClientAlpha);
 }
 
 constexpr bool usesExtendedFrame(Kind kind) {
@@ -224,7 +224,7 @@ private:
         const bool alpha = backdrop::needsClientAlpha(build, kind);
         if (backdrop::isSystemKind(kind) || kind == Kind::ClientAlpha) {
             clearAccentPolicy(window);
-            setClientAlpha(window, false);
+            if (!alpha) setClientAlpha(window, false);
             applyDarkMode(window);
         }
         if (!backdrop::isSystemKind(kind) && build >= 22621) {

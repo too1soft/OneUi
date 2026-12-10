@@ -62,7 +62,7 @@ int main() {
               "only Win11 frosted should paint grain");
         check(choose(build, [](Kind) { return true; }) == Kind::ClientAlpha,
               "Win11 frosted must keep clean per-pixel client alpha for HostFrost");
-        check(!needsClientAlpha(build, Kind::ClientAlpha), "ClientAlpha extends glass frame cleanly");
+        check(needsClientAlpha(build, Kind::ClientAlpha), "ClientAlpha opts WGL surface into per-pixel alpha");
         check(needsClientAlpha(build, Kind::Accent), "Accent requires client alpha");
         check(!needsClientAlpha(build, Kind::SystemAcrylic), "system glass owns client composition");
         check(!needsClientAlpha(build, Kind::None), "disabled restores normal frame");
