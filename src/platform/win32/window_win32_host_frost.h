@@ -28,8 +28,8 @@ public:
     ~HostFrost();
     HostFrost(const HostFrost&) = delete;
     HostFrost& operator=(const HostFrost&) = delete;
-    void configure(HWND host, int mode) noexcept;
-    void reposition(HWND host) noexcept;
+    void configure(HWND host, int mode, bool squareCorners = false) noexcept;
+    void reposition(HWND host, bool squareCorners = false) noexcept;
     void hide() noexcept;
     bool visible() const noexcept;
 private:

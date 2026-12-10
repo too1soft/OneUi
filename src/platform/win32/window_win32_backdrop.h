@@ -13,53 +13,48 @@ constexpr bool isSystemKind(Kind kind) {
 }
 
 constexpr bool needsClientAlpha(DWORD build, Kind kind) {
-    return build >= 22000 && (kind == Kind::Accent || kind == Kind::ClientAlpha);
+    return build >= 22000 && kind == Kind::Accent;
 }
 
 constexpr bool usesExtendedFrame(Kind kind) {
-    return isSystemKind(kind) || kind == Kind::ClientAlpha;
+    return isSystemKind(kind);
 }
 
 constexpr bool useFrostLayer(DWORD build, int mode) {
     return build >= 22000 && (mode == 1 || mode == 2);
 }
 
-// System-owned fallback order when HostFrost is unavailable on Win11 or on
-// legacy Win10 builds.
+// Win11 live backdrop order: prefer Kind::Accent (DWMSBT_NONE + MARGINS{0} +
+// DwmEnableBlurBehindWindow(TRUE, (-1,-1)) + ACCENT_ENABLE_BLURBEHIND), which
+// keeps OneUI's redirected WGL SwapBuffers surface genuinely per-pixel alpha
+// without overlapping DwmExtendFrameIntoClientArea(-1) (which turns Win11 WGL
+// surfaces opaque dark) and pairs cleanly with OneUI.HostFrost underneath.
+// Fall back to official DWM system backdrops only if Accent is rejected.
 template<class Try>
-Kind chooseSystemFallback(DWORD build, Try apply) {
-    if (build < 10240) return Kind::None;
-    if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
+Kind chooseWin11(DWORD build, Try apply) {
     if (apply(Kind::Accent)) return Kind::Accent;
+    if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
     if (build >= 22621 && apply(Kind::SystemMica)) return Kind::SystemMica;
     return Kind::None;
 }
 
-// Liquid Glass (mode 2): on Win11, pair clean per-pixel ClientAlpha with the
-// vibrant HostFrost optical blur + saturation pipeline (falling back to
-// SystemAcrylic / Accent / Mica if HostFrost is unavailable). On Win10 1903+,
-// use real Acrylic blur instead of thin legacy BlurBehind so Liquid Glass has
-// genuine optical blur rather than plain semi-transparency.
+// Liquid Glass (mode 2): on Win11, pair live per-pixel Accent with the vibrant
+// HostFrost optical blur + saturation pipeline (keeping live DWM blur even if
+// HostFrost is unavailable). On Win10 1903+, use real Acrylic blur instead of
+// thin legacy BlurBehind so Liquid Glass has genuine optical blur.
 template<class Try>
 Kind chooseSoft(DWORD build, Try apply) {
-    if (build >= 22000) {
-        if (apply(Kind::ClientAlpha)) return Kind::ClientAlpha;
-        return chooseSystemFallback(build, apply);
-    }
+    if (build >= 22000) return chooseWin11(build, apply);
     if (build < 10240) return Kind::None;
     if (build >= 18362 && apply(Kind::Acrylic)) return Kind::Acrylic;
     return apply(Kind::Accent) ? Kind::Accent : Kind::None;
 }
 
 // Frosted (mode 1): on Win11, pair the independent HostFrost matte Gaussian
-// blur surface with clean per-pixel ClientAlpha, falling back to
-// SystemAcrylic / Accent / Mica if needed. Win10 retains native Acrylic.
+// blur surface with live per-pixel Accent. Win10 retains native Acrylic.
 template<class Try>
 Kind choose(DWORD build, Try apply) {
-    if (build >= 22000) {
-        if (apply(Kind::ClientAlpha)) return Kind::ClientAlpha;
-        return chooseSystemFallback(build, apply);
-    }
+    if (build >= 22000) return chooseWin11(build, apply);
     if (build < 10240) return Kind::None;
     if (build >= 18362 && apply(Kind::Acrylic)) return Kind::Acrylic;
     return apply(Kind::Accent) ? Kind::Accent : Kind::None;
@@ -144,7 +139,7 @@ public:
     bool active() const { return kind_ != Kind::None; }
 
     bool frostedLayer() const {
-        return kind_ == Kind::ClientAlpha && backdrop::useFrostLayer(versionBuild(), mode());
+        return kind_ == Kind::Accent && backdrop::useFrostLayer(versionBuild(), mode());
     }
     bool dark() const { return darkMode_ == 1; }
 
@@ -169,24 +164,14 @@ public:
     }
 
     void rebindFrostSource(HWND window) const {
-        // Changing the HWND underneath a live accent or extended alpha frame can
-        // leave a cached surface. Rebind across a DWM frame boundary.
-        if ((kind_ != Kind::Accent && kind_ != Kind::ClientAlpha) || versionBuild() < 22000) return;
+        // Changing the HWND underneath a live accent can leave a cached, flat
+        // surface. Re-applying the same accent does not invalidate that cache.
+        // Only cross this frame boundary when the backing surface changes.
+        if (kind_ != Kind::Accent || versionBuild() < 22000) return;
         set(window, kind_, false);
         setClientAlpha(window, false);
-        if (kind_ == Kind::ClientAlpha) setFrame(window, false);
         flushComposition(window);
         if (!applyMaterial(window, kind_)) restore(window);
-    }
-
-    bool fallbackFromFrost(HWND window) {
-        if (kind_ != Kind::ClientAlpha || (mode_ != 1 && mode_ != 2) || versionBuild() < 22000) return false;
-        const Kind selected = backdrop::chooseSystemFallback(versionBuild(), [&](Kind kind) {
-            return applyMaterial(window, kind);
-        });
-        if (selected == Kind::None) return false;
-        kind_ = selected;
-        return true;
     }
 
     void syncPresenter(HWND window, bool hardware) {
@@ -238,15 +223,16 @@ private:
         if (backdrop::isSystemKind(kind) || kind == Kind::ClientAlpha) {
             clearAccentPolicy(window);
             if (!alpha) setClientAlpha(window, false);
+        }
+        if (build >= 22000) {
             applyDarkMode(window);
         }
         if (!backdrop::isSystemKind(kind) && build >= 22621) {
             clearSystemBackdrop(window);
         }
-        // Full glass and a live accent compete for the same redirected surface.
-        // DWM can accept both yet supply only a flat tint. ClientAlpha uses
-        // DwmExtendFrameIntoClientArea(-1) with DWMSBT_NONE and no accent policy
-        // so HostFrost shows cleanly underneath per-pixel alpha pixels.
+        // Full extended glass frame and per-pixel client alpha compete for the
+        // same redirected WGL surface on Win11: overlapping both makes DWM paint
+        // an opaque frame sheet. Keep them strictly mutually exclusive.
         const bool glass = backdrop::usesExtendedFrame(kind);
         if (kind == Kind::Acrylic && kind_ == Kind::Accent) {
             clearAccentPolicy(window);

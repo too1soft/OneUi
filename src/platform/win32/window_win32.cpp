@@ -284,6 +284,7 @@ public:
     bool deferredFullPaintPending_ = false;
     win32::WindowBackdrop backdrop_;
     win32::HostFrost hostFrost_;
+    bool hostFrostFailed_ = false;
     bool backdropMoveRestorePending_ = false;
     bool interactiveResizeActive_ = false;
     bool clientSizeChangedAtPaint_ = false;

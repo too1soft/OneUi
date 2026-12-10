@@ -80,6 +80,7 @@ struct HostFrost::Surface {
     SpriteVisual visual{nullptr};
     UINT dpi = 0;
     int styleMode = 1;
+    DWORD cornerPref = 0;
 
     ~Surface() {
         if (window) ShowWindow(window, SW_HIDE);
@@ -108,7 +109,7 @@ struct HostFrost::Surface {
         target.Root(visual);
     }
 
-    void place(HWND host, UINT& stage) {
+    void place(HWND host, UINT& stage, bool squareCorners) {
         RECT rc{};
         POINT origin{};
         if (!IsWindowVisible(host) || IsIconic(host) || !GetClientRect(host, &rc) ||
@@ -123,7 +124,12 @@ struct HostFrost::Surface {
         if (!dpi || current != dpi) {
             auto source = compositor.CreateHostBackdropBrush();
             if (styleMode == 2) {
-                visual.Brush(frost::liquidGlassBrush(compositor, source, frost::liquidGlassSigmaForDpi(current)));
+                try {
+                    visual.Brush(frost::liquidGlassBrush(compositor, source, frost::liquidGlassSigmaForDpi(current)));
+                } catch (...) {
+                    // Fall back to pure optical Gaussian blur if chained D2D Saturation is rejected.
+                    visual.Brush(frost::gaussianBrush(compositor, source, frost::liquidGlassSigmaForDpi(current)));
+                }
             } else {
                 visual.Brush(frost::gaussianBrush(compositor, source, frost::sigmaForDpi(current)));
             }
@@ -131,8 +137,12 @@ struct HostFrost::Surface {
         }
         stage = 7;
         constexpr DWORD windowCornerPreference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE
-        const DWORD cornerPref = IsZoomed(host) ? 1u /* DWMWCP_DONOTROUND */ : 2u /* DWMWCP_ROUND */;
-        DwmSetWindowAttribute(window, windowCornerPreference, &cornerPref, sizeof(cornerPref));
+        const DWORD desiredCorner = (squareCorners || IsZoomed(host))
+            ? 1u /* DWMWCP_DONOTROUND */ : 2u /* DWMWCP_ROUND */;
+        if (desiredCorner != cornerPref) {
+            DwmSetWindowAttribute(window, windowCornerPreference, &desiredCorner, sizeof(desiredCorner));
+            cornerPref = desiredCorner;
+        }
         // Do not change band or steal activation when the host is pinned.
         const auto hostTop = GetWindowLongPtrW(host, GWL_EXSTYLE) & WS_EX_TOPMOST;
         if (hostTop != (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
@@ -151,7 +161,7 @@ struct HostFrost::Surface {
 HostFrost::HostFrost() noexcept = default;
 HostFrost::~HostFrost() = default;
 
-void HostFrost::configure(HWND host, int mode) noexcept {
+void HostFrost::configure(HWND host, int mode, bool squareCorners) noexcept {
     const bool requested = mode == 1 || mode == 2;
     if (updating_) return;
     if (!host || (!requested && !surface_ && !GetPropW(host, L"OneUI.Frost.Stage"))) return;
@@ -165,18 +175,18 @@ void HostFrost::configure(HWND host, int mode) noexcept {
             auto surface = std::make_unique<Surface>();
             surface->styleMode = mode;
             surface->initialize(stage);
-            surface->place(host, stage);
+            surface->place(host, stage, squareCorners);
             surface_ = std::move(surface);
         }
     } catch (...) { report(host, stage, winrt::to_hresult()); }
     updating_ = false;
 }
 
-void HostFrost::reposition(HWND host) noexcept {
+void HostFrost::reposition(HWND host, bool squareCorners) noexcept {
     if (!surface_ || updating_) return;
     updating_ = true;
     UINT stage = 7;
-    try { surface_->place(host, stage); }
+    try { surface_->place(host, stage, squareCorners); }
     catch (...) {
         report(host, stage, winrt::to_hresult());
         surface_.reset();
@@ -197,8 +207,8 @@ namespace oneui::win32 {
 struct HostFrost::Surface {};
 HostFrost::HostFrost() noexcept = default;
 HostFrost::~HostFrost() = default;
-void HostFrost::configure(HWND, int) noexcept {}
-void HostFrost::reposition(HWND) noexcept {}
+void HostFrost::configure(HWND, int, bool) noexcept {}
+void HostFrost::reposition(HWND, bool) noexcept {}
 void HostFrost::hide() noexcept {}
 bool HostFrost::visible() const noexcept { return false; }
 } // namespace oneui::win32

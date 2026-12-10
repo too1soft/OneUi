@@ -33,17 +33,30 @@ public:
     }
 
 private:
+    bool squareFrostCorners() const {
+        return cornerRadiusLogical_ <= 0.0f || borderlessMaximized_ || options_.fullscreen
+            || (hwnd_ && IsZoomed(hwnd_));
+    }
+
     void syncHostFrost(bool rebuild) {
         const bool before = hostFrost_.visible();
-        if (rebuild) hostFrost_.configure(hwnd_, backdrop_.frostedLayer() ? backdrop_.mode() : 0);
-        else hostFrost_.reposition(hwnd_);
-        const bool after = hostFrost_.visible();
-        if (backdrop_.frostedLayer() && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !after) {
-            // HostFrost failed or is ineligible (e.g. RDP or composition error):
-            // drop ClientAlpha and fall back to SystemAcrylic / Accent blur.
-            if (backdrop_.fallbackFromFrost(hwnd_)) return;
+        const bool wantFrost = backdrop_.frostedLayer();
+        const bool square = squareFrostCorners();
+        if (rebuild) {
+            hostFrostFailed_ = false;
+            hostFrost_.configure(hwnd_, wantFrost ? backdrop_.mode() : 0, square);
+        } else {
+            if (hostFrostFailed_) return;
+            hostFrost_.reposition(hwnd_, square);
         }
-        if ((after && (!before || rebuild)) || (before && !after && !backdrop_.frostedLayer())) {
+        const bool after = hostFrost_.visible();
+        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !after) {
+            // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
+            // avoid spamming WinRT init on every move/resize while keeping live
+            // Kind::Accent blur active on the main HWND.
+            hostFrostFailed_ = true;
+        }
+        if ((after && (!before || rebuild)) || (before && !after)) {
             backdrop_.rebindFrostSource(hwnd_);
         }
     }
