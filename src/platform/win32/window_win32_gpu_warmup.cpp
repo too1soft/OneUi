@@ -274,7 +274,7 @@ int chooseOpenGlWindowPixelFormat(HDC dc, PIXELFORMATDESCRIPTOR& described) noex
     if (initial && DescribePixelFormat(dc, initial, sizeof(described), &described) &&
         !(described.dwFlags & PFD_GENERIC_FORMAT) &&
         (described.dwFlags & PFD_SUPPORT_COMPOSITION) &&
-        described.cAlphaBits >= 8) {
+        supportsWindowAlpha(described)) {
         return initial;
     }
     // Some Intel/AMD OpenGL ICDs return a 0-alpha or non-composition format from
@@ -291,7 +291,7 @@ int chooseOpenGlWindowPixelFormat(HDC dc, PIXELFORMATDESCRIPTOR& described) noex
         if ((candidate.dwFlags & kRequiredFlags) != kRequiredFlags) continue;
         if (candidate.dwFlags & PFD_GENERIC_FORMAT) continue;
         if (candidate.iPixelType != PFD_TYPE_RGBA || candidate.iLayerType != PFD_MAIN_PLANE) continue;
-        if (candidate.cColorBits < 24 || candidate.cAlphaBits < 8) continue;
+        if (candidate.cColorBits < 24 || !supportsWindowAlpha(candidate)) continue;
         const bool candComp = (candidate.dwFlags & PFD_SUPPORT_COMPOSITION) != 0;
         const bool bestComp = best && (bestDesc.dwFlags & PFD_SUPPORT_COMPOSITION) != 0;
         const bool better = !best
@@ -307,10 +307,10 @@ int chooseOpenGlWindowPixelFormat(HDC dc, PIXELFORMATDESCRIPTOR& described) noex
         described = bestDesc;
         return best;
     }
-    if (initial) {
-        DescribePixelFormat(dc, initial, sizeof(described), &described);
-    }
-    return initial;
+    // Never lock a window to an opaque format. Keep the existing software
+    // presenter when the ICD offers no usable alpha channel.
+    described = {};
+    return 0;
 }
 
 NvidiaOpenGlWarmup::~NvidiaOpenGlWarmup() {

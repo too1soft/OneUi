@@ -1,6 +1,7 @@
 #include "oneui/platform/window.h"
 #include "oneui/platform/window_backdrop_win32.h"
 #include "platform/win32/window_win32_backdrop.h"
+#include "platform/win32/window_win32_gpu_warmup.h"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -30,6 +31,11 @@ int main() {
         });
         check(selected == accepted && attempts == expected, "unexpected soft compositor fallback order");
     };
+    PIXELFORMATDESCRIPTOR format{};
+    format.iPixelType = PFD_TYPE_RGBA;
+    check(!oneui::win32::supportsWindowAlpha(format), "never adopt opaque WGL fallback");
+    format.cAlphaBits = 8;
+    check(oneui::win32::supportsWindowAlpha(format), "accept RGBA8 drawable");
     policy(9600, Kind::None, {});
     policy(17763, Kind::Accent, {Kind::Accent});
     policy(19045, Kind::Acrylic, {Kind::Acrylic});

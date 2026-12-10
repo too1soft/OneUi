@@ -7,6 +7,11 @@
 
 namespace oneui::win32 {
 
+// A window pixel format cannot be replaced when blur is enabled later.
+constexpr bool supportsWindowAlpha(const PIXELFORMATDESCRIPTOR& format) noexcept {
+    return format.iPixelType == PFD_TYPE_RGBA && format.cAlphaBits >= 8;
+}
+
 PIXELFORMATDESCRIPTOR openGlWindowPixelFormat() noexcept;
 int chooseOpenGlWindowPixelFormat(HDC dc, PIXELFORMATDESCRIPTOR& described) noexcept;
 bool nvidiaWindowDisplayOrigin(HWND window, POINT& origin);

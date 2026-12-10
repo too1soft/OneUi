@@ -126,6 +126,14 @@ public:
         set(window, kind_, true);
     }
 
+    void syncPresenter(HWND window, bool hardware) {
+        if (hardware == hardware_) return;
+        hardware_ = hardware;
+        // The startup raster can be replaced by a WGL drawable after WM_SHOWWINDOW.
+        // Rebind only on a presenter transition, never once per frame.
+        if (active() && versionBuild() >= 22000) restore(window);
+    }
+
     bool needsInteractiveMoveStepDown() const {
         return backdrop::needsInteractiveMoveStepDown(versionBuild(), kind_);
     }
@@ -143,6 +151,7 @@ private:
     Kind kind_ = Kind::None;
     int mode_ = 0;
     int darkMode_ = -1;
+    bool hardware_ = false;
 
     static bool setClientAlpha(HWND window, bool enable) {
         // Opt the redirected WGL client into per-pixel alpha. On modern Windows

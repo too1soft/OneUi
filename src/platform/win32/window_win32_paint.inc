@@ -125,6 +125,7 @@
             if (!retainFollowupDamage) submitInvalidations();
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
+        backdrop_.syncPresenter(hwnd_, useGPU || glWorker_.ready());
         PAINTSTRUCT paintStruct{};
         HDC paintDc = BeginPaint(hwnd_, &paintStruct);
         paintTrace.mark(PaintTrace::NativePaint);
