@@ -275,6 +275,7 @@
             skCanvas->clipRect(SkRect::MakeLTRB(static_cast<float>(dirtyX), static_cast<float>(dirtyY),
                 static_cast<float>(dirtyRight), static_cast<float>(dirtyBottom)));
             skCanvas->clear(SK_ColorTRANSPARENT);
+            if (backdrop_.frostedLayer()) win32::backdrop::paintFrost(*skCanvas, backdrop_.dark());
             skCanvas->restore();
         } else if (fullPaint) {
             const auto background = colors::Surface;

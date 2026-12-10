@@ -40,15 +40,18 @@ int main() {
     policy(17763, Kind::Accent, {Kind::Accent});
     policy(19045, Kind::Acrylic, {Kind::Acrylic});
     policy(19045, Kind::Accent, {Kind::Acrylic, Kind::Accent});
-    policy(22000, Kind::Acrylic, {Kind::Acrylic});
-    policy(22000, Kind::Accent, {Kind::Acrylic, Kind::Accent});
-    policy(22621, Kind::SystemAcrylic, {Kind::Acrylic, Kind::SystemAcrylic});
-    policy(26100, Kind::SystemAcrylic, {Kind::Acrylic, Kind::SystemAcrylic});
-    policy(26100, Kind::Acrylic, {Kind::Acrylic});
-    policy(26100, Kind::None, {Kind::Acrylic, Kind::SystemAcrylic, Kind::Accent});
+    policy(22000, Kind::Accent, {Kind::Accent});
+    policy(22000, Kind::None, {Kind::Accent});
+    policy(22621, Kind::SystemAcrylic, {Kind::Accent, Kind::SystemAcrylic});
+    policy(26100, Kind::Accent, {Kind::Accent});
+    policy(26100, Kind::None, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
+    check(!useFrostLayer(19045, 1), "Win10 uses native acrylic without a second tint");
     check(!needsClientAlpha(19045, Kind::Acrylic), "Win10 keeps legacy client frame");
     for (DWORD build : {22000u, 22621u, 26100u}) {
-        check(needsClientAlpha(build, Kind::Acrylic), "frosted requires client alpha");
+        check(useFrostLayer(build, 1) && !useFrostLayer(build, 2) && !useFrostLayer(build, 0),
+              "only Win11 frosted should paint grain");
+        check(choose(build, [](Kind) { return true; }) == Kind::Accent,
+              "Win11 must never probe a successful-but-black Acrylic first");
         check(needsClientAlpha(build, Kind::Accent), "soft requires client alpha");
         check(!needsClientAlpha(build, Kind::SystemAcrylic), "system glass owns client composition");
         check(!needsClientAlpha(build, Kind::None), "disabled restores normal frame");
@@ -121,7 +124,9 @@ int main() {
         pumpMessages();
         check(oneui_win32_set_window_appearance(hwnd, 0) != 0, "sync light appearance on Win32");
         check(apply(2) && apply(2), "switch to soft blur backdrop");
+        check(reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Mode")) == 2, "soft diagnostics");
         check(apply(1), "switch back to frosted backdrop");
+        check(reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Mode")) == 1, "frosted diagnostics");
         SendMessageW(hwnd, WM_DWMCOMPOSITIONCHANGED, 0, 0);
         const auto flags = reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Status"));
         const auto build = reinterpret_cast<UINT_PTR>(GetPropW(hwnd, L"OneUI.Backdrop.Build"));
@@ -135,7 +140,8 @@ int main() {
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
         check(apply(0) && apply(0), "disable after compositor reset");
         pumpMessages();
-        check(!GetPropW(hwnd, L"OneUI.Backdrop.Status"), "disable clears diagnostics");
+        check(!GetPropW(hwnd, L"OneUI.Backdrop.Status") && !GetPropW(hwnd, L"OneUI.Backdrop.Mode"),
+              "disable clears diagnostics");
         check(apply(2) && apply(0), "soft blur toggle");
     }
     window->close();

@@ -12,18 +12,12 @@ constexpr bool isSystemKind(Kind kind) {
     return kind == Kind::SystemAcrylic || kind == Kind::SystemMica;
 }
 
-// System Acrylic may resolve to an opaque tint even when the DWM call
-// succeeds. Prefer live Acrylic over the system-selected transient material.
 constexpr bool needsClientAlpha(DWORD build, Kind kind) {
     return build >= 22000 && kind != Kind::None && !isSystemKind(kind);
 }
 
-template<class Try>
-Kind choose(DWORD build, Try apply) {
-    if (build < 10240) return Kind::None;
-    if (build >= 18362 && apply(Kind::Acrylic)) return Kind::Acrylic;
-    if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
-    return apply(Kind::Accent) ? Kind::Accent : Kind::None;
+constexpr bool useFrostLayer(DWORD build, int mode) {
+    return build >= 22000 && mode == 1;
 }
 
 // Soft blur must show the windows behind the client. Mica samples wallpaper
@@ -35,6 +29,17 @@ Kind chooseSoft(DWORD build, Try apply) {
     if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
     if (build >= 22621 && apply(Kind::SystemMica)) return Kind::SystemMica;
     return Kind::None;
+}
+
+// On Win11 legacy Acrylic can return TRUE but paint an opaque black client.
+// Keep the live Soft compositor underneath both finishes, including on restore.
+// Win10 retains its native Acrylic and interactive-move behavior.
+template<class Try>
+Kind choose(DWORD build, Try apply) {
+    if (build >= 22000) return chooseSoft(build, apply);
+    if (build < 10240) return Kind::None;
+    if (build >= 18362 && apply(Kind::Acrylic)) return Kind::Acrylic;
+    return apply(Kind::Accent) ? Kind::Accent : Kind::None;
 }
 
 // Windows 10 (build < 22000) DWM stalls WM_MOVE while Acrylic is active and
@@ -85,7 +90,11 @@ public:
             return true;
         }
         if (mode == mode_ && active()) return true;
-        const auto tryApply = [&](Kind kind) { return applyMaterial(window, kind); };
+        const auto tryApply = [&](Kind kind) {
+            // A style-only switch must not tear down a working blur surface.
+            if (versionBuild() >= 22000 && kind == Kind::Accent && kind_ == kind) return true;
+            return applyMaterial(window, kind);
+        };
         const Kind selected = mode == 2
             ? backdrop::chooseSoft(versionBuild(), tryApply)
             : backdrop::choose(versionBuild(), tryApply);
@@ -96,15 +105,20 @@ public:
         }
         kind_ = selected;
         mode_ = mode;
+        SetPropW(window, L"OneUI.Backdrop.Mode", reinterpret_cast<HANDLE>(static_cast<UINT_PTR>(mode)));
         return true;
     }
 
     static void clearDiagnostics(HWND window) {
+        RemovePropW(window, L"OneUI.Backdrop.Mode");
         RemovePropW(window, L"OneUI.Backdrop.Status");
         RemovePropW(window, L"OneUI.Backdrop.Build");
     }
 
     bool active() const { return kind_ != Kind::None; }
+
+    bool frostedLayer() const { return backdrop::useFrostLayer(versionBuild(), mode()); }
+    bool dark() const { return darkMode_ == 1; }
 
     int mode() const { return kind_ != Kind::None ? mode_ : 0; }
 

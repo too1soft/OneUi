@@ -2,6 +2,7 @@
 
 #if defined(_M_X64) && SK_MILESTONE == 150
 #include "platform/win32/skia_raster_sse2.h"
+#include "platform/win32/window_win32_frost.h"
 #include "src/core/SkBlitMask.h"
 #include "src/core/SkBlitRow.h"
 
@@ -9,7 +10,45 @@
 #include <random>
 #include <vector>
 
+// Reproduce the 57% slider setting on the dark theme. The rear material
+// must soften contrast while leaving plenty of room for the desktop below.
+static bool testFrostBacking() {
+    SkBitmap bitmap;
+    bitmap.allocN32Pixels(256, 32);
+    SkCanvas canvas(bitmap);
+    for (bool dark : {true, false}) {
+        const auto draw = [&] {
+            canvas.clear(SK_ColorTRANSPARENT);
+            oneui::win32::backdrop::paintFrost(canvas, dark);
+            canvas.drawColor(SkColorSetARGB(138, 32, 32, 34));
+        };
+        draw();
+        std::vector<SkPMColor> original;
+        bool grain = false;
+        for (int x = 0; x < 256; ++x) {
+            const auto alpha = SkColorGetA(bitmap.getColor(x, 10));
+            if (alpha <= 138 || alpha > 165) return false;
+            original.push_back(*bitmap.getAddr32(x, 10));
+            if (original.back() != original.front()) grain = true;
+            if (original.back() != original[x % 128]) return false;
+        }
+        if (!grain) return false;
+        canvas.save();
+        canvas.clipRect(SkRect::MakeXYWH(53, 7, 172, 12));
+        draw();
+        canvas.restore();
+        for (int x = 0; x < 256; ++x) {
+            if (*bitmap.getAddr32(x, 10) != original[x]) return false;
+        }
+    }
+    return true;
+}
+
 int main() {
+    if (!testFrostBacking()) {
+        std::cerr << "Frosted backing lost alpha or changed across a partial repaint\n";
+        return 4;
+    }
     const auto referenceRow = SkOpts::blit_row_color32;
     const auto referenceMask = SkOpts::blit_mask_d32_a8;
     oneui::win32::installSkiaRasterSse2();
