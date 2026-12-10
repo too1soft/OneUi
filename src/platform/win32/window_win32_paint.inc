@@ -352,20 +352,6 @@
         if(diagnostics && diagnostics->options.overlay)paintDeveloperOverlay(canvas,*diagnostics,logicalWidth,logicalHeight);
 #endif
         skCanvas->restore();
-        if (backdrop_.active() && backdrop_.mode() == 2) {
-            skCanvas->save();
-            if (!fullPaint) {
-                skCanvas->clipRect(SkRect::MakeLTRB(static_cast<float>(dirtyX), static_cast<float>(dirtyY),
-                    static_cast<float>(dirtyRight), static_cast<float>(dirtyBottom)));
-            }
-            const bool square = cornerRadiusLogical_ <= 0.0f || borderlessMaximized_ ||
-                options_.fullscreen || IsZoomed(hwnd_) != FALSE;
-            const float rimRadius = square ? 0.0f : cornerRadiusLogical_ * scale;
-            win32::backdrop::paintLiquidGlassRim(
-                *skCanvas, static_cast<float>(width), static_cast<float>(height),
-                scale, backdrop_.dark(), rimRadius);
-            skCanvas->restore();
-        }
         sk_sp<SkPicture> startupPicture;
         if (recorder) {
             canvasOwner.reset();

@@ -88,40 +88,4 @@ inline void paintLiquidGlassSheen(SkCanvas& canvas, float width, float height, b
     canvas.drawRect(SkRect::MakeWH(width, causticH), causticPaint);
 }
 
-// Crisp specular refractive rim drawn around the window perimeter after UI
-// composition, giving the window a true physical Liquid Glass edge highlight.
-// `cornerRadiusPx` must match the window's actual physical corner radius (0 when
-// square, borderless-maximized, or fullscreen).
-inline void paintLiquidGlassRim(SkCanvas& canvas, float width, float height, float scale, bool dark, float cornerRadiusPx) {
-    if (width <= 4.0f || height <= 4.0f) return;
-    const float strokeW = std::max(1.0f, 1.0f * scale);
-    const float half = strokeW * 0.5f;
-    const float radius = std::max(0.0f, cornerRadiusPx - half);
-    const SkRect bounds = SkRect::MakeLTRB(half, half, width - half, height - half);
-    const SkPoint pts[2] = {SkPoint::Make(0.0f, 0.0f), SkPoint::Make(width, height)};
-    const std::array<SkColor4f, 4> colors = dark
-        ? std::array<SkColor4f, 4>{
-            SkColor4f::FromColor(SkColorSetARGB(92, 255, 255, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(34, 220, 238, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(20, 180, 210, 245)),
-            SkColor4f::FromColor(SkColorSetARGB(50, 245, 250, 255))}
-        : std::array<SkColor4f, 4>{
-            SkColor4f::FromColor(SkColorSetARGB(185, 255, 255, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(115, 255, 255, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(68, 220, 232, 248)),
-            SkColor4f::FromColor(SkColorSetARGB(135, 255, 255, 255))};
-    const SkScalar pos[4] = {0.0f, 0.35f, 0.72f, 1.0f};
-    SkPaint rim;
-    rim.setAntiAlias(true);
-    rim.setStyle(SkPaint::kStroke_Style);
-    rim.setStrokeWidth(strokeW);
-    rim.setShader(SkGradientShader::MakeLinear(
-        pts, colors.data(), nullptr, pos, 4, SkTileMode::kClamp, {}, nullptr));
-    if (radius > 0.5f) {
-        canvas.drawRRect(SkRRect::MakeRectXY(bounds, radius, radius), rim);
-    } else {
-        canvas.drawRect(bounds, rim);
-    }
-}
-
 } // namespace oneui::win32::backdrop
