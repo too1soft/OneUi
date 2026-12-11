@@ -19,7 +19,7 @@ namespace oneui::win32::backdrop {
 // origin keeps grain aligned across dirty rects, captures and GPU handoffs.
 inline SkPaint makeFrostPaint(bool dark) {
     constexpr int side = 128;
-    constexpr int alpha = 42;
+    constexpr int alpha = 14;
     const int tint = dark ? 105 : 214;
     SkPaint paint;
     paint.setColor(SkColorSetARGB(alpha, tint, tint, tint));

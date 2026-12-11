@@ -17,9 +17,9 @@ int main() {
         }
     };
     namespace frost = oneui::win32::frost;
-    check(frost::sigmaForDpi(96) == 28.5f && frost::sigmaForDpi(144) == 42.75f &&
-          frost::sigmaForDpi(192) == 57 && frost::sigmaForDpi(500) == 114, "physical blur spread follows display DPI");
-    check(frost::liquidGlassSigmaForDpi(96) == 16.0f && frost::liquidGlassSigmaForDpi(192) == 32.0f,
+    check(frost::sigmaForDpi(96) == 18.0f && frost::sigmaForDpi(144) == 27.0f &&
+          frost::sigmaForDpi(192) == 36.0f && frost::sigmaForDpi(500) == 72.0f, "physical blur spread follows display DPI");
+    check(frost::liquidGlassSigmaForDpi(96) == 10.0f && frost::liquidGlassSigmaForDpi(192) == 20.0f,
           "liquid glass optical blur spread follows display DPI");
     check(frost::eligible(true, false, false, true) && !frost::eligible(false, false, false, true) &&
           !frost::eligible(true, true, false, true) && !frost::eligible(true, false, true, true) &&
@@ -49,23 +49,27 @@ int main() {
     policy(17763, Kind::Accent, {Kind::Accent});
     policy(19045, Kind::Acrylic, {Kind::Acrylic});
     policy(19045, Kind::Accent, {Kind::Acrylic, Kind::Accent});
-    policy(22000, Kind::Accent, {Kind::Accent});
-    policy(22000, Kind::None, {Kind::Accent});
-    policy(22621, Kind::Accent, {Kind::Accent});
-    policy(22621, Kind::SystemAcrylic, {Kind::Accent, Kind::SystemAcrylic});
-    policy(26100, Kind::Accent, {Kind::Accent});
-    policy(26100, Kind::SystemAcrylic, {Kind::Accent, Kind::SystemAcrylic});
-    policy(26100, Kind::SystemMica, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
-    policy(26100, Kind::None, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
+    policy(22000, Kind::ClientAlpha, {Kind::ClientAlpha});
+    policy(22000, Kind::Accent, {Kind::ClientAlpha, Kind::Accent});
+    policy(22000, Kind::None, {Kind::ClientAlpha, Kind::Accent});
+    policy(22621, Kind::ClientAlpha, {Kind::ClientAlpha});
+    policy(22621, Kind::SystemAcrylic, {Kind::ClientAlpha, Kind::SystemAcrylic});
+    policy(26100, Kind::ClientAlpha, {Kind::ClientAlpha});
+    policy(26100, Kind::SystemAcrylic, {Kind::ClientAlpha, Kind::SystemAcrylic});
+    policy(26100, Kind::Accent, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent});
+    policy(26100, Kind::SystemMica, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
+    policy(26100, Kind::None, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
     check(!useFrostLayer(19045, 1) && !useFrostLayer(19045, 2), "Win10 uses native acrylic without WinRT frost");
     check(!needsClientAlpha(19045, Kind::Acrylic), "Win10 keeps legacy client frame");
     for (DWORD build : {22000u, 22621u, 26100u}) {
         check(useFrostLayer(build, 1) && useFrostLayer(build, 2) && !useFrostLayer(build, 0),
               "Win11 frosted and liquid glass both use HostFrost composition");
-        check(choose(build, [](Kind) { return true; }) == Kind::Accent,
-              "Win11 frosted must keep live per-pixel Accent for HostFrost");
-        check(chooseSoft(build, [](Kind) { return true; }) == Kind::Accent,
-              "Win11 liquid glass must keep live per-pixel Accent for HostFrost");
+        check(choose(build, [](Kind) { return true; }) == Kind::ClientAlpha,
+              "Win11 frosted must keep pure per-pixel ClientAlpha for single-pass HostFrost");
+        check(chooseSoft(build, [](Kind) { return true; }) == Kind::ClientAlpha,
+              "Win11 liquid glass must keep pure per-pixel ClientAlpha for single-pass HostFrost");
+        check(needsClientAlpha(build, Kind::ClientAlpha) && !usesExtendedFrame(Kind::ClientAlpha),
+              "ClientAlpha opts WGL surface into per-pixel alpha without extended glass frame");
         check(needsClientAlpha(build, Kind::Accent) && !usesExtendedFrame(Kind::Accent),
               "Accent opts WGL surface into per-pixel alpha without extended glass frame");
         check(!needsClientAlpha(build, Kind::SystemAcrylic) && usesExtendedFrame(Kind::SystemAcrylic),
@@ -83,14 +87,16 @@ int main() {
     softPolicy(9600, Kind::None, {});
     softPolicy(19045, Kind::Acrylic, {Kind::Acrylic});
     softPolicy(19045, Kind::Accent, {Kind::Acrylic, Kind::Accent});
-    softPolicy(22000, Kind::Accent, {Kind::Accent});
-    softPolicy(22000, Kind::None, {Kind::Accent});
-    softPolicy(22621, Kind::Accent, {Kind::Accent});
-    softPolicy(22621, Kind::SystemAcrylic, {Kind::Accent, Kind::SystemAcrylic});
-    softPolicy(26100, Kind::Accent, {Kind::Accent});
-    softPolicy(26100, Kind::SystemAcrylic, {Kind::Accent, Kind::SystemAcrylic});
-    softPolicy(26100, Kind::SystemMica, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
-    softPolicy(26100, Kind::None, {Kind::Accent, Kind::SystemAcrylic, Kind::SystemMica});
+    softPolicy(22000, Kind::ClientAlpha, {Kind::ClientAlpha});
+    softPolicy(22000, Kind::Accent, {Kind::ClientAlpha, Kind::Accent});
+    softPolicy(22000, Kind::None, {Kind::ClientAlpha, Kind::Accent});
+    softPolicy(22621, Kind::ClientAlpha, {Kind::ClientAlpha});
+    softPolicy(22621, Kind::SystemAcrylic, {Kind::ClientAlpha, Kind::SystemAcrylic});
+    softPolicy(26100, Kind::ClientAlpha, {Kind::ClientAlpha});
+    softPolicy(26100, Kind::SystemAcrylic, {Kind::ClientAlpha, Kind::SystemAcrylic});
+    softPolicy(26100, Kind::Accent, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent});
+    softPolicy(26100, Kind::SystemMica, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
+    softPolicy(26100, Kind::None, {Kind::ClientAlpha, Kind::SystemAcrylic, Kind::Accent, Kind::SystemMica});
 
     check(needsInteractiveMoveStepDown(18362, Kind::Acrylic), "Win10 1903 Acrylic needs step-down");
     check(needsInteractiveMoveStepDown(19045, Kind::Acrylic), "Win10 22H2 Acrylic needs step-down");

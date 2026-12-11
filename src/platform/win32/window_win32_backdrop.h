@@ -13,7 +13,7 @@ constexpr bool isSystemKind(Kind kind) {
 }
 
 constexpr bool needsClientAlpha(DWORD build, Kind kind) {
-    return build >= 22000 && kind == Kind::Accent;
+    return build >= 22000 && (kind == Kind::ClientAlpha || kind == Kind::Accent);
 }
 
 constexpr bool usesExtendedFrame(Kind kind) {
@@ -24,16 +24,16 @@ constexpr bool useFrostLayer(DWORD build, int mode) {
     return build >= 22000 && (mode == 1 || mode == 2);
 }
 
-// Win11 live backdrop order: prefer Kind::Accent (DWMSBT_NONE + MARGINS{0} +
-// DwmEnableBlurBehindWindow(TRUE, (-1,-1)) + ACCENT_ENABLE_BLURBEHIND), which
-// keeps OneUI's redirected WGL SwapBuffers surface genuinely per-pixel alpha
-// without overlapping DwmExtendFrameIntoClientArea(-1) (which turns Win11 WGL
-// surfaces opaque dark) and pairs cleanly with OneUI.HostFrost underneath.
-// Fall back to official DWM system backdrops only if Accent is rejected.
+// Win11 live backdrop order: prefer Kind::ClientAlpha (DWMSBT_NONE + MARGINS{0}
+// + DwmEnableBlurBehindWindow(TRUE, (-1,-1)) with NO legacy Accent double-blur),
+// paired with OneUI.HostFrost underneath for single-pass GPU Gaussian / Liquid
+// Glass optical blur. If HostFrost is unavailable (e.g. RDP) or ClientAlpha is
+// rejected, fall back to native SystemAcrylic, Accent, then SystemMica.
 template<class Try>
 Kind chooseWin11(DWORD build, Try apply) {
-    if (apply(Kind::Accent)) return Kind::Accent;
+    if (apply(Kind::ClientAlpha)) return Kind::ClientAlpha;
     if (build >= 22621 && apply(Kind::SystemAcrylic)) return Kind::SystemAcrylic;
+    if (apply(Kind::Accent)) return Kind::Accent;
     if (build >= 22621 && apply(Kind::SystemMica)) return Kind::SystemMica;
     return Kind::None;
 }
@@ -139,11 +139,24 @@ public:
     bool active() const { return kind_ != Kind::None; }
 
     bool frostedLayer() const {
-        return kind_ == Kind::Accent && backdrop::useFrostLayer(versionBuild(), mode());
+        return (kind_ == Kind::ClientAlpha || kind_ == Kind::Accent) &&
+            backdrop::useFrostLayer(versionBuild(), mode());
     }
     bool dark() const { return darkMode_ == 1; }
 
     int mode() const { return kind_ != Kind::None ? mode_ : 0; }
+
+    void fallbackWithoutFrost(HWND window) {
+        if (!active() || kind_ != Kind::ClientAlpha || versionBuild() < 22000) return;
+        const DWORD build = versionBuild();
+        if (build >= 22621 && applyMaterial(window, Kind::SystemAcrylic)) {
+            kind_ = Kind::SystemAcrylic;
+            return;
+        }
+        if (applyMaterial(window, Kind::Accent)) {
+            kind_ = Kind::Accent;
+        }
+    }
 
     void extendFrame(HWND window) const {
         setFrame(window, backdrop::usesExtendedFrame(kind_));
@@ -167,7 +180,7 @@ public:
         // Changing the HWND underneath a live accent can leave a cached, flat
         // surface. Re-applying the same accent does not invalidate that cache.
         // Only cross this frame boundary when the backing surface changes.
-        if (kind_ != Kind::Accent || versionBuild() < 22000) return;
+        if ((kind_ != Kind::ClientAlpha && kind_ != Kind::Accent) || versionBuild() < 22000) return;
         set(window, kind_, false);
         setClientAlpha(window, false);
         flushComposition(window);

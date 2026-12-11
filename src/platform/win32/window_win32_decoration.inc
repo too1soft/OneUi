@@ -52,9 +52,10 @@ private:
         const bool after = hostFrost_.visible();
         if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !after) {
             // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
-            // avoid spamming WinRT init on every move/resize while keeping live
-            // Kind::Accent blur active on the main HWND.
+            // avoid spamming WinRT init on every move/resize and fall back from
+            // bare ClientAlpha to native SystemAcrylic / Accent blur.
             hostFrostFailed_ = true;
+            backdrop_.fallbackWithoutFrost(hwnd_);
         }
         if ((after && (!before || rebuild)) || (before && !after)) {
             backdrop_.rebindFrostSource(hwnd_);

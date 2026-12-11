@@ -125,7 +125,7 @@ inline composition::CompositionEffectBrush gaussianBrush(const composition::Comp
 }
 
 inline composition::CompositionEffectBrush liquidGlassBrush(const composition::Compositor& compositor,
-        const composition::CompositionBrush& source, float sigma, float saturation = 1.55f) {
+        const composition::CompositionBrush& source, float sigma, float saturation = 1.70f) {
     auto blur = winrt::make<Gaussian>(sigma);
     auto vibrant = winrt::make<Saturation>(blur, saturation);
     auto factory = compositor.CreateEffectFactory(vibrant);

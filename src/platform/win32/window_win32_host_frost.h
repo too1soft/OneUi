@@ -8,14 +8,14 @@ namespace frost {
 // D2D's standard deviation is measured in composition pixels. Match the
 // apparent spread in logical pixels when dragging between monitors.
 constexpr float sigmaForDpi(UINT dpi) {
-    // A 28.5 px sigma combined with the live soft backdrop gives a ~75 px
-    // 10%-90% edge spread on the 96 DPI calibration pattern.
-    return 28.5f * (dpi < 96 ? 96 : dpi > 384 ? 384 : dpi) / 96.0f;
+    // Creamy frosted glass blur that lets desktop color and silhouettes glow
+    // through without collapsing into a flat uniform grey slab.
+    return 18.0f * (dpi < 96 ? 96 : dpi > 384 ? 384 : dpi) / 96.0f;
 }
 constexpr float liquidGlassSigmaForDpi(UINT dpi) {
-    // Crisper optical blur paired with vibrancy saturation so desktop colors
-    // glow through like optical glass instead of turning flat matte grey.
-    return 16.0f * (dpi < 96 ? 96 : dpi > 384 ? 384 : dpi) / 96.0f;
+    // Crisp optical liquid glass blur paired with vibrancy saturation so
+    // desktop colors and light refract clearly through the glass surface.
+    return 10.0f * (dpi < 96 ? 96 : dpi > 384 ? 384 : dpi) / 96.0f;
 }
 constexpr bool eligible(bool requested, bool remote, bool highContrast, bool transparency) {
     return requested && !remote && !highContrast && transparency;
