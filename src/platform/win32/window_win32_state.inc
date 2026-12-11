@@ -1,6 +1,13 @@
     DWORD windowStyle() const {
         if (options_.fullscreen) {
-            return WS_POPUP;
+            // Keep WS_THICKFRAME (for borderless, where WM_NCCALCSIZE removes all non-client
+            // frame) or WS_BORDER (for standard fullscreen, QTBUG-41309 HasBorderInFullScreen)
+            // so Windows DWM + WGL OpenGL ICDs do not promote the window into Exclusive
+            // Fullscreen / Direct Flip bypass and hide the hardware cursor on external
+            // primary monitors of hybrid-GPU laptops.
+            return options_.borderless
+                ? (WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX)
+                : (WS_POPUP | WS_BORDER);
         }
         if (options_.borderless) {
             // 纯 WS_POPUP 没有 DWM 投影，浅色桌面上窗口边缘看不清。加 WS_THICKFRAME
@@ -244,6 +251,64 @@
         return true;
     }
 
+    static bool rectCoversMonitor(const RECT& rect, const RECT& monitor) {
+        return rect.left <= monitor.left && rect.top <= monitor.top
+            && rect.right >= monitor.right && rect.bottom >= monitor.bottom;
+    }
+
+    bool coversFullMonitor() const {
+        if (options_.fullscreen) return true;
+        if (!hwnd_ || !borderlessMaximized_) return false;
+        HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO monitorInfo{};
+        monitorInfo.cbSize = sizeof(monitorInfo);
+        if (!monitor || !GetMonitorInfoW(monitor, &monitorInfo)) return false;
+        RECT windowRect{};
+        return GetWindowRect(hwnd_, &windowRect) && rectCoversMonitor(windowRect, monitorInfo.rcMonitor);
+    }
+
+    void syncFullscreenDwmComposition(bool fullMonitor) {
+        if (!hwnd_) {
+            fullscreenDwmCompositionGuard_ = false;
+            return;
+        }
+        if (backdrop_.active()) {
+            // Backdrop already opts the redirected WGL surface into DWM composition.
+            fullscreenDwmCompositionGuard_ = false;
+            return;
+        }
+        if (fullscreenDwmCompositionGuard_ == fullMonitor) {
+            return;
+        }
+        if (win32::WindowBackdrop::setFullscreenDwmComposition(hwnd_, fullMonitor)) {
+            fullscreenDwmCompositionGuard_ = fullMonitor;
+        } else if (!fullMonitor) {
+            fullscreenDwmCompositionGuard_ = false;
+        }
+    }
+
+    void resetCursorAfterStateChange() {
+        lastCursorKind_ = CursorKind::Default;
+        hasLastCursorPoint_ = false;
+        if (!hwnd_ || !IsWindowVisible(hwnd_) || IsIconic(hwnd_)) {
+            return;
+        }
+        POINT screenPt{};
+        if (!GetCursorPos(&screenPt)) {
+            return;
+        }
+        RECT windowRect{};
+        if (!GetWindowRect(hwnd_, &windowRect) || !PtInRect(&windowRect, screenPt)) {
+            return;
+        }
+        POINT clientPt = screenPt;
+        if (ScreenToClient(hwnd_, &clientPt)) {
+            updateCursor(logicalPointFromClientPixels(clientPt.x, clientPt.y), true);
+        } else {
+            SetCursor(cursorForKind(CursorKind::Default));
+        }
+    }
+
     void applyWindowState() {
         if (!hwnd_) {
             return;
@@ -264,11 +329,21 @@
                 monitorInfo.cbSize = sizeof(monitorInfo);
                 GetMonitorInfoW(monitor, &monitorInfo);
                 const RECT& bounds = monitorInfo.rcMonitor;
-                const DWORD fullscreenStyle = WS_POPUP | (IsWindowVisible(hwnd_) ? WS_VISIBLE : 0);
+                // Keep WS_THICKFRAME + WS_MINIMIZEBOX (WM_NCCALCSIZE returns 0 so there is
+                // zero visible border) and opt into DWM composition so WGL drivers never
+                // promote fullscreen borderless windows into Exclusive Direct Flip and drop
+                // the hardware mouse cursor on external primary monitors.
+                const DWORD fullscreenStyle =
+                    (WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX) | (IsWindowVisible(hwnd_) ? WS_VISIBLE : 0);
                 SetWindowLongPtrW(hwnd_, GWL_STYLE, fullscreenStyle);
                 SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, windowExStyle());
-                const MARGINS margins{0, 0, 0, 0};
-                DwmExtendFrameIntoClientArea(hwnd_, &margins);
+                if (backdrop_.active()) {
+                    backdrop_.restore(hwnd_);
+                } else {
+                    const MARGINS margins{0, 0, 0, 0};
+                    DwmExtendFrameIntoClientArea(hwnd_, &margins);
+                    syncFullscreenDwmComposition(true);
+                }
                 sizeIndependentCornerPreference_ = 0;
                 applyRoundedCorners();
                 SetWindowPos(
@@ -294,6 +369,8 @@
                 applyBorderlessShadow();
                 if (backdrop_.active()) {
                     backdrop_.restore(hwnd_);
+                } else {
+                    syncFullscreenDwmComposition(false);
                 }
                 sizeIndependentCornerPreference_ = 0;
                 applyRoundedCorners();
@@ -305,6 +382,9 @@
                     savedFullscreenRect_.right - savedFullscreenRect_.left,
                     savedFullscreenRect_.bottom - savedFullscreenRect_.top,
                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+                if (!backdrop_.active()) {
+                    syncFullscreenDwmComposition(coversFullMonitor());
+                }
                 finishWindowStateChange();
                 return;
             }
@@ -327,8 +407,10 @@
             monitorInfo.cbSize = sizeof(monitorInfo);
             GetMonitorInfoW(monitor, &monitorInfo);
 
-            SetWindowLongPtrW(hwnd_, GWL_STYLE, WS_POPUP);
+            const DWORD fullscreenStyle = (WS_POPUP | WS_BORDER) | (IsWindowVisible(hwnd_) ? WS_VISIBLE : 0);
+            SetWindowLongPtrW(hwnd_, GWL_STYLE, fullscreenStyle);
             SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, windowExStyle());
+            syncFullscreenDwmComposition(true);
             SetWindowPos(
                 hwnd_,
                 options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
@@ -345,6 +427,7 @@
         const DWORD exStyle = fullscreenApplied_ ? savedExStyle_ : windowExStyle();
         SetWindowLongPtrW(hwnd_, GWL_STYLE, style);
         SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, exStyle);
+        syncFullscreenDwmComposition(false);
 
         if (fullscreenApplied_) {
             SetWindowPlacement(hwnd_, &savedPlacement_);
@@ -381,6 +464,10 @@
             GetMonitorInfoW(monitor, &monitorInfo);
             const RECT& work = monitorInfo.rcWork;
             borderlessMaximized_ = true;
+            // When the taskbar is auto-hidden or on another monitor, rcWork equals
+            // rcMonitor; engage the DWM composition guard so WGL does not promote
+            // the maximized borderless window into Direct Flip and hide the cursor.
+            syncFullscreenDwmComposition(rectCoversMonitor(work, monitorInfo.rcMonitor));
             SetWindowPos(
                 hwnd_,
                 options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
@@ -394,6 +481,7 @@
         }
 
         borderlessMaximized_ = false;
+        syncFullscreenDwmComposition(false);
         SetWindowPos(
             hwnd_,
             options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
@@ -429,6 +517,7 @@
         windowStatePaintPending_ = false;
         InvalidateRect(hwnd_, nullptr, FALSE);
         flushInteractivePaint();
+        resetCursorAfterStateChange();
         printRenderTrace(true);
     }
 

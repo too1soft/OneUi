@@ -234,6 +234,7 @@ public:
     DWORD savedStyle_ = 0;
     DWORD savedExStyle_ = 0;
     bool fullscreenApplied_ = false;
+    bool fullscreenDwmCompositionGuard_ = false;
     bool borderlessMaximized_ = false;
     RECT lastNormalRect_{};
     bool hasNormalPlacement_ = false;

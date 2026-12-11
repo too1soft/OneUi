@@ -11,7 +11,13 @@ public:
         if (mode < 0 || mode > 2) return false;
         backdropMoveRestorePending_ = false;
         if (backdrop_.mode() == mode) return true;
+        if (mode != 0) {
+            fullscreenDwmCompositionGuard_ = false;
+        }
         if (!backdrop_.configure(hwnd_, mode)) return false;
+        if (mode == 0) {
+            syncFullscreenDwmComposition(coversFullMonitor());
+        }
         syncHostFrost(true);
         if (hwnd_) {
             SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,

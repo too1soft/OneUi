@@ -179,6 +179,21 @@ int main() {
               "disable clears diagnostics");
         check(apply(2) && apply(0), "soft blur toggle");
     }
+    // Fullscreen regression: borderless fullscreen must keep WS_THICKFRAME (never bare WS_POPUP
+    // which promotes WGL OpenGL windows into Exclusive Direct Flip and hides the cursor on
+    // external primary displays), and WM_SETCURSOR must always keep a visible OS cursor.
+    window->setFullscreen(true);
+    pumpMessages();
+    const LONG_PTR fullscreenStyle = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    check((fullscreenStyle & WS_THICKFRAME) != 0,
+          "borderless fullscreen must retain WS_THICKFRAME to stay in DWM composition");
+    SetCursor(nullptr);
+    const LRESULT setCursorResult =
+        SendMessageW(hwnd, WM_SETCURSOR, reinterpret_cast<WPARAM>(hwnd), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+    check(setCursorResult == TRUE && GetCursor() != nullptr,
+          "WM_SETCURSOR in fullscreen must restore a visible cursor even before layout");
+    window->setFullscreen(false);
+    pumpMessages();
     window->close();
     return failures != 0;
 }

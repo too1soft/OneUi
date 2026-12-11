@@ -86,6 +86,16 @@ bool applyInteractiveMove(DWORD build, Kind kind, bool moving, Apply apply, Flus
 class WindowBackdrop {
     using Kind = backdrop::Kind;
 public:
+    static bool setFullscreenDwmComposition(HWND window, bool enable) {
+        if (!window) return false;
+        // Opt an opaque fullscreen / full-monitor WGL window into DWM composition
+        // using an empty blur region (zero visual blur, zero border). This prevents
+        // NVIDIA/Intel/AMD WGL ICDs from promoting a borderless fullscreen OpenGL
+        // window to Exclusive Fullscreen / Direct Flip bypass, which hides the
+        // hardware mouse cursor on hybrid-GPU laptops with an external primary display.
+        return setClientAlpha(window, enable);
+    }
+
     static bool supported() {
         return versionBuild() >= 10240 && (versionBuild() >= 22621 || setAttribute());
     }
