@@ -1,6 +1,6 @@
 param(
     [string]$VsInstall = "",
-    [ValidateSet("x64", "x86")]
+    [ValidateSet("x64", "x86", "arm64")]
     [string]$Arch = "x64",
     [ValidateSet("Debug", "Release", "RelWithDebInfo")]
     [string]$Configuration = "RelWithDebInfo",
@@ -15,6 +15,7 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "windows-build-profile.ps1")
 $windowsBuildProfile = Get-OneUIWindowsBuildProfile -MinimumWindows $MinimumWindows
 
+if ($Arch -notin $windowsBuildProfile.architectures) { throw "Unsupported Windows baseline and CPU" }
 $root = Split-Path -Parent $PSScriptRoot
 $VsInstall = Resolve-OneUIVisualStudio $VsInstall
 $vcvars = Join-Path $VsInstall "VC\Auxiliary\Build\vcvarsall.bat"
@@ -22,11 +23,11 @@ $cmake = Resolve-OneUIBuildTool cmake $VsInstall
 $ninja = Resolve-OneUIBuildTool ninja $VsInstall
 
 if ($BuildDir -eq "") {
-    $BuildDir = if ($Arch -eq "x86") { "build/msvc-bundled-static-x86" } else { "build/msvc-bundled-static" }
+    $BuildDir = if ($Arch -eq "x64") { "build/msvc-bundled-static" } else { "build/msvc-bundled-static-$Arch" }
     if ($MinimumWindows -eq 'win7') { $BuildDir += '-win7' }
 }
 if ($SkiaOut -eq "") {
-    $SkiaOut = if ($Arch -eq "x86") { "third_party/skia/out/oneui-win-x86-release" } else { "third_party/skia/out/oneui-win-x64-release" }
+    $SkiaOut = "third_party/skia/out/oneui-win-$Arch-release"
     if ($MinimumWindows -eq 'win7') { $SkiaOut += '-win7' }
 }
 
@@ -62,7 +63,7 @@ if ($MinimumWindows -eq 'win7') {
     }
 }
 
-$vcArguments = $Arch
+$vcArguments = if ($Arch -eq 'arm64') { 'amd64_arm64' } else { $Arch }
 if ($windowsBuildProfile.toolsetVersion) {
     $compiler = Join-Path $VsInstall "VC/Tools/MSVC/$($windowsBuildProfile.toolsetVersion)/bin/Hostx64/$Arch/cl.exe"
     if (!(Test-Path -LiteralPath $compiler)) { throw "Required Win7 toolset is missing: $compiler. No automatic fallback to a newer toolset is allowed." }
@@ -72,6 +73,10 @@ $configure = "call `"$vcvars`" $vcArguments && `"$cmake`" -S `"$root`" -B `"$bui
 $build = "call `"$vcvars`" $vcArguments && `"$cmake`" --build `"$buildPath`" --parallel 6"
 $captureOption = if ($TestFrameCapture) { 'ON' } else { 'OFF' }
 $configure += " -DONEUI_ENABLE_TEST_FRAME_CAPTURE=$captureOption"
+if ($Arch -eq 'arm64') {
+    $python = (& python -c 'import sys; print(sys.executable)').Trim()
+    $configure += " -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=ARM64 -DPython3_EXECUTABLE=""$python"""
+}
 
 cmd.exe /c $configure
 if ($LASTEXITCODE -ne 0) {

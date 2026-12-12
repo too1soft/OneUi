@@ -4,7 +4,7 @@ param(
     [string]$DepotToolsUrl = "https://chromium.googlesource.com/chromium/tools/depot_tools.git",
     [string]$SkiaUrl = "https://skia.googlesource.com/skia.git",
     [string]$OutDir = "",
-    [ValidateSet("x64", "x86")]
+    [ValidateSet("x64", "x86", "arm64")]
     [string]$TargetCpu = "x64",
     [string]$WinSdk = "",
     [string]$WinVc = "",
@@ -24,6 +24,7 @@ param(
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "windows-build-profile.ps1")
 $windowsBuildProfile = Get-OneUIWindowsBuildProfile -MinimumWindows $MinimumWindows
+if ($TargetCpu -notin $windowsBuildProfile.architectures) { throw "Unsupported Windows baseline and CPU" }
 if ($Generate -or $Build) {
     $WinSdk = (Resolve-OneUIWindowsSdk $WinSdk).Replace('\', '/')
     if (-not $WinVc) { $WinVc = Join-Path (Resolve-OneUIVisualStudio) 'VC' }
@@ -120,6 +121,7 @@ $winver = if ($MinimumWindows -eq 'win7') { '0x0601' } else { '0x0A00' }
 $ntddi = if ($MinimumWindows -eq 'win7') { '0x06010000' } else { '0x0A000000' }
 $portableFonts = if ($MinimumWindows -eq 'win7') { 'skia_use_freetype=true' + "`nskia_use_system_freetype2=false`nskia_enable_fontmgr_custom_empty=true`nskia_enable_fontmgr_custom_directory=false`nskia_enable_fontmgr_custom_embedded=false`nskia_enable_fontmgr_android=false" } else { '' }
 $wrapperArgs = ''
+if ($TargetCpu -notin $windowsBuildProfile.architectures) { throw "Unsupported Windows baseline and CPU" }
 if ($Generate -or $Build) {
     $env:VSLANG = "1033"
     New-Item -ItemType Directory -Force -Path $outPath | Out-Null
