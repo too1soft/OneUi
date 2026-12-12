@@ -105,9 +105,9 @@ macOS 编辑快捷键使用 Command，原始事件的 Control/Meta 保留物理�
 
 桌面 `MouseWheelEvent.deltaY` 使用可带小数的滚轮步数，控件再按自己的行高或 `wheelStep` 转换为位移。Win32 保留 `rawDelta / WHEEL_DELTA`。Cocoa 普通滚轮保留 `scrollingDeltaY`，精细触控板按默认每步 40 点转换为小数步数；不能先把普通滚轮乘 40，也不能将触控板点数直接当作步数，否则设置页会再次放大位移。此转换不改变方向，且保留小于一格的输入。AppKit 的两类原始单位见 [scrollingDeltaY](https://developer.apple.com/documentation/appkit/nsevent/scrollingdeltay)。
 
-Cocoa 的滚动动画每帧都可能请求重绘。唤醒事件必须排在已到达的输入之后（`postEvent:atStart:NO`），否则连续重绘会让下一次滚动或反向输入一直等到动画接近停止。保留主线程唤醒和重复请求合并。
+Cocoa 的滚动动画每帧都可能请求重绘。唤醒事件必须排在已到达的输入之后（`postEvent:atStart:NO`），否则连续重绘会让下一次滚动或反向输入一直等到动画接近停止。保留主线程唤醒和重复请求合并。绘制一帧期间可能收到多次触控板输入，因此每轮按原顺序处理相邻的滚动和 OneUI 唤醒事件。遇到其他事件、处理满 16 条或耗时达到 3 毫秒时停止取下一条，给绘制和其他输入留出时间。
 
-Mac 原生滚动回归入口为 `oneui_macos_backend_tests --wheel-units`（CTest `oneui_macos_wheel_units`）。除 NSView 事件适配器、普通滚轮、40 点触控板输入及小数位移外，还要在 AppKit 事件循环中连续重绘 8 轮，每轮先排入一次滚动。重绘期间应收到全部 8 次输入，随后检查累计位移。通用 `oneui_scroll_view_behavior_tests` 继续检查控件自己的步长、动画和边界行为。Windows 同时运行窗口循环与浮层生命周期回归。
+Mac 原生滚动回归入口为 `oneui_macos_backend_tests --wheel-units`（CTest `oneui_macos_wheel_units`）。除 NSView 事件适配器、普通滚轮、40 点触控板输入及小数位移外，还要在 AppKit 事件循环中连续 8 轮各排入 3 次滚动。重绘期间应收到全部 24 次输入，随后检查累计位移。通用 `oneui_scroll_view_behavior_tests` 继续检查控件自己的步长、动画和边界行为。Windows 同时运行窗口循环与浮层生命周期回归。
 
 布局阶段遇到无效容器查询依赖时，`StyleRegistry::evaluateQuery` 直接拒绝该查询并记录有界诊断，保留独立尺寸、自查询和嵌套依赖等限制。此类可恢复的校验结果不应通过 C++ 异常穿过 Cocoa 事件循环，避免终端工作区首次布局使窗口退出。Mac 回归入口为 `oneui_macos_backend_tests --container-recovery`（CTest：`oneui_macos_container_recovery`），检查诊断产生后仍能执行下一个窗口回调并正常关闭；通用 `oneui_container_query_tests` 检查反复布局时诊断最多保留 32 条。
 

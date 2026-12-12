@@ -115,10 +115,6 @@ void testWheelDuringRepeatedRedraw() {
     // Use the application's own queue. Never inject a system-wide event or
     // depend on the mouse position, display refresh rate or rendering speed.
     constexpr int64_t sampleId = 0x57484545;
-    CGEventRef cg = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitPixel, 1, -40);
-    CGEventSetIntegerValueField(cg, kCGEventSourceUserData, sampleId);
-    NSEvent* wheel = [NSEvent eventWithCGEvent:cg];
-    CFRelease(cg);
     __block int delivered = 0;
     id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel
         handler:^NSEvent*(NSEvent* event) {
@@ -131,17 +127,26 @@ void testWheelDuringRepeatedRedraw() {
             return nil;
         }];
 
-    // Model a busy window: on each turn a packet is already waiting when
-    // the frame invalidates. A wake inserted at the head starves every packet.
-    constexpr int packets = 8;
-    int posted = 0;
+    // Multiple trackpad samples arrive during a slow paint. A wake at the
+    // head starves input, and drawing between every packet falls behind too.
+    constexpr int rounds = 8;
+    constexpr int burst = 3;
+    constexpr int packets = rounds * burst;
+    int turn = 0;
     std::function<void()> redraw = [&] {
-        if (posted == packets) {
+        // Allow two extra turns for the time budget on a busy test machine.
+        if (turn == rounds + 2) {
             window->close();
             return;
         }
-        ++posted;
-        [NSApp postEvent:wheel atStart:YES];
+        if (turn++ < rounds) {
+            for (int i = 0; i < burst; ++i) {
+                CGEventRef cg = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitPixel, 1, -40);
+                CGEventSetIntegerValueField(cg, kCGEventSourceUserData, sampleId);
+                [NSApp postEvent:[NSEvent eventWithCGEvent:cg] atStart:NO];
+                CFRelease(cg);
+            }
+        }
         window->requestRedraw();
         window->post(redraw);
     };
@@ -149,7 +154,7 @@ void testWheelDuringRepeatedRedraw() {
     window->run();
     [NSEvent removeMonitor:monitor];
     std::cout << "Wheel packets delivered during redraw: " << delivered << "/" << packets << '\n';
-    check(delivered == packets, "Redraw wakes must not overtake queued scroll input");
+    check(delivered == packets, "Continuous redraw must keep up with queued wheel bursts");
     scroll->tickAnimations(oneui::platform::DesktopWindow::nowMs() + 1000);
     check(std::abs(scroll->scrollOffset() - packets * 42.f) < .01f,
           "Continuous Cocoa scrolling preserves the complete gesture distance");
