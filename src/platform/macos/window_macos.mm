@@ -613,7 +613,11 @@ class CocoaWindow final : public platform::DesktopWindow {
                                                  subtype:0
                                                    data1:0
                                                    data2:0];
-            [NSApp postEvent:event atStart:YES];
+            // Each scroll animation frame can invalidate the view and wake
+            // the loop again. Prepending that wake starves existing wheel
+            // events whenever drawing takes a full frame. Wake a sleeping
+            // loop immediately, but let already queued input run first.
+            [NSApp postEvent:event atStart:NO];
             CFRunLoopWakeUp(CFRunLoopGetMain());
         };
         if ([NSThread isMainThread]) {

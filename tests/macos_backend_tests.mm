@@ -3,6 +3,7 @@
 #include "oneui/controls/button.h"
 #include "oneui/controls/slider.h"
 #include "oneui/controls/progress_bar.h"
+#include "oneui/layout/scroll_view.h"
 #include "oneui/platform/window.h"
 #include "oneui/platform/window_backdrop_macos.h"
 #include "oneui/oneui_c_api.h"
@@ -101,6 +102,57 @@ void testWheelUnits() {
     check(probe->calls == 3 && std::abs(probe->delta - .00625f) < .00001f,
           "Trackpad fractional deltas and direction remain precise");
     window->close();
+}
+void testWheelDuringRepeatedRedraw() {
+    auto window = oneui::Window::create(L"Cocoa wheel while drawing", 320, 200);
+    window->initialize();
+    auto scroll = std::make_shared<oneui::ScrollView>();
+    scroll->setContentHeight(2000);
+    window->setContent(scroll);
+    scroll->setFrame({0, 0, 320, 200});
+    NSWindow* native = (__bridge NSWindow*)window->nativeHandle();
+
+    // Use the application's own queue. Never inject a system-wide event or
+    // depend on the mouse position, display refresh rate or rendering speed.
+    constexpr int64_t sampleId = 0x57484545;
+    CGEventRef cg = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitPixel, 1, -40);
+    CGEventSetIntegerValueField(cg, kCGEventSourceUserData, sampleId);
+    NSEvent* wheel = [NSEvent eventWithCGEvent:cg];
+    CFRelease(cg);
+    __block int delivered = 0;
+    id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel
+        handler:^NSEvent*(NSEvent* event) {
+            if (CGEventGetIntegerValueField(event.CGEvent, kCGEventSourceUserData) != sampleId) return event;
+            ++delivered;
+            OneUiTestWheelEvent* sample = [OneUiTestWheelEvent new];
+            sample.precise = event.hasPreciseScrollingDeltas;
+            sample.sampleDelta = event.scrollingDeltaY;
+            [native.contentView scrollWheel:sample];
+            return nil;
+        }];
+
+    // Model a busy window: on each turn a packet is already waiting when
+    // the frame invalidates. A wake inserted at the head starves every packet.
+    constexpr int packets = 8;
+    int posted = 0;
+    std::function<void()> redraw = [&] {
+        if (posted == packets) {
+            window->close();
+            return;
+        }
+        ++posted;
+        [NSApp postEvent:wheel atStart:YES];
+        window->requestRedraw();
+        window->post(redraw);
+    };
+    window->post(redraw);
+    window->run();
+    [NSEvent removeMonitor:monitor];
+    std::cout << "Wheel packets delivered during redraw: " << delivered << "/" << packets << '\n';
+    check(delivered == packets, "Redraw wakes must not overtake queued scroll input");
+    scroll->tickAnimations(oneui::platform::DesktopWindow::nowMs() + 1000);
+    check(std::abs(scroll->scrollOffset() - packets * 42.f) < .01f,
+          "Continuous Cocoa scrolling preserves the complete gesture distance");
 }
 void testRecoverableContainerQuery() {
     oneui::ui::Mount mount({}, std::make_shared<oneui::ui::StyleRegistry>(), {});
@@ -405,6 +457,7 @@ int main(int argc, char** argv) {
                 return failures ? 1 : 0;
             }
             testWheelUnits();
+            testWheelDuringRepeatedRedraw();
             if (argc > 1 && std::string_view(argv[1]) == "--wheel-units") return failures ? 1 : 0;
             testRecoverableContainerQuery();
             testWindowBackdrop(); testApplicationMenu(); testNativeInput(); testNativeServices(); testModalLifetimeAndScaling(); testNativeAccessibility(); testNativeAccessibleTextAndValue();
