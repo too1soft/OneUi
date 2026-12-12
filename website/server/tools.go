@@ -34,7 +34,7 @@ func loadToolCatalog(c *Catalog) error {
 	if err = decodePluginJSON(file, c.tools, 1<<20); err != nil {
 		return err
 	}
-	if c.tools.SchemaVersion != 1 || len(c.tools.Tools) > 16 {
+	if c.tools.SchemaVersion != 1 || len(c.tools.Tools) > 512 {
 		return fmt.Errorf("invalid tool catalog")
 	}
 	for _, t := range c.tools.Tools {
