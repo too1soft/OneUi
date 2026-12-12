@@ -1,5 +1,22 @@
 # 当前发布记录
 
+## 2026-12-12 · 核心 SDK 0.1.0-preview.10
+
+[下载中心](https://oneui.too1.net/downloads) 已上线 Windows 10+ x64 和 macOS 13+ arm64 的动态、静态 SDK，以及 Windows x64 独立 DLL。ABI 47，源码提交 `fec15eeacdc5ca5b9b014e10e1cb34930b297602`，四包的 `sourceTreeSha256` 均为 `e4c5ae9d687d39f067195692b6734a9702f2d2ad63ecb45bcdb9c45a4b88a555`。未做正式发布签名或 Mac 公证。此次只发布核心 SDK，保留 Windows ARM64 preview.9 和其他历史目标。
+
+### 滚动与刷新
+
+- macOS 保留已排队的滚动输入顺序。连续重绘期间每轮最多处理 16 个连续滚动和唤醒事件，时间预算 3 毫秒，遇到键盘或点击事件即结束本轮合并处理。
+- 表格、列表和滚动容器收到相同位置的绑定值时继续滚动。表格更新单元格或按键值重建行时保留有效的滚动目标。位置主动改变或内容缩短时仍处理跳转和边界。
+- 下游使用相同 ABI 的旧动态库也可能缺失修复。可在 Mac 对实际打包的库运行 `oneui_macos_backend_tests --wheel-units`，连续重绘应收齐 24/24 个事件，表格刷新后应完成 20/20 的滚动距离。
+
+### 验收与证据
+
+- Windows 129 项测试和 Mac 19 项原生测试通过。两平台的动态、静态包分别通过 C、C++ 和 Rust 消费者测试。
+- 在 Apple Silicon 上使用隔离的原生应用窗口，注入应用内 AppKit 滚动事件。设置、监控概览、2,000 行进程表和 400 行连接表均完成 60 Hz 与 120 Hz 往返。监控使用模拟数据刷新。两次软件渲染测试遇到系统休眠，保留原始结果并单独复测。
+- 官网重启期间曾返回 502。恢复后健康检查通过，八个历史版本的记录保持不变。匿名回读五个文件的 SHA-256 与本地一致。Chrome 在 1440 和 390 像素宽度下核对了 Windows x64、Windows ARM64 及 Mac arm64 的动态和静态下载入口。
+- 正式包在 `D:/oneui-sdk/dist/0.1.0-preview.10`。在 `D:/oneui-sdk/release-current` 查阅 `sdk-preview10-publication.json`、`public-preview10-verification.json`、`browser-preview10.json`、`mac-preview10.json`、`ctest-preview10.log` 和 `monitor-preview10.json`。Mac 临时构建及测试副本已清理。Windows 旧候选冻结目录 `D:/oneui-sdk/release-current/sdk-input-release` 的递归清理命令被自动审批策略阻止，保留原目录。
+
 ## 2026-12-07 · SDK preview.7 与官网/CLI preview.9
 
 正式入口为 [下载中心](https://oneui.too1.net/downloads)。下一次发布前重新读取生产 API 和 Git 状态。
