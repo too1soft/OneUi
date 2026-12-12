@@ -21,6 +21,7 @@ struct VirtualListItem {
     Color indicatorColor{0, 0, 0, 0};
     Color trailingColor{0, 0, 0, 0};
     bool indicatorVisible = false;
+    bool sectionHeader = false;
 };
 
 struct VirtualListRichMetrics {
@@ -99,6 +100,12 @@ private:
     int hitItemIndex(Point point) const;
     Rect itemRect(int index) const;
     Rect verticalThumbRect(float width) const;
+    void rebuildRowMetrics();
+    float rowTop(int index) const;
+    float rowHeightAt(int index) const;
+    float totalContentHeight() const;
+    bool isSectionHeader(int index) const;
+    int nextSelectableIndex(int start, int step) const;
     void resetReorderState();
     void emitItemDrag(ItemDragPhase phase, Point position);
     void updateReorderTarget(Point point);
@@ -109,6 +116,7 @@ private:
     void resetInteractionState() override;
 
     std::vector<VirtualListItem> items_;
+    std::vector<float> rowTops_;
     SelectionModel selection_;
     int hoveredIndex_ = -1;
     int pressedIndex_ = -1;

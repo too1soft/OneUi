@@ -4,16 +4,14 @@ from golden_reference import basic_image
 
 class BinaryTests(CompilerCase):
     def test_independent_golden_bytes(self):
-        frozen = bytes.fromhex((FIXTURES / 'Basic.oneview.hex').read_text())
-        self.assertEqual(frozen, basic_image(), 'reference changed: review format before changing golden')
+        for version, name in [(5, 'Basic.oneview.hex'), (6, 'Basic.TextV6.oneview.hex')]:
+            with self.subTest(text_version=version):
+                frozen = bytes.fromhex((FIXTURES / name).read_text())
+                self.assertEqual(frozen, basic_image(version))
+                self.verify_bytes(frozen, error=None)
         actual = self.compile((FIXTURES / 'Basic.one').read_text().strip(),
                               (FIXTURES / 'Basic.oneschema').read_text(), raw=True)
-        self.assertEqual(actual, basic_image(text_version=6))
-        self.verify_bytes(actual, error=None)
-
-    def test_frozen_text_v5_remains_readable(self):
-        frozen = bytes.fromhex((FIXTURES / 'Basic.oneview.hex').read_text())
-        self.verify_bytes(frozen, error=None)
+        self.assertEqual(actual, basic_image(6))
 
     def test_reproducible_across_absolute_paths(self):
         first = self.compile()

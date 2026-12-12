@@ -32,6 +32,7 @@ constexpr UINT kOneUiRunPostedCallbacks = WM_APP + 1;
 constexpr UINT kOneUiFinishWindowStatePaint = WM_APP + 2;
 constexpr UINT kOneUiDeferredFullPaint = WM_APP + 3;
 constexpr UINT kOneUiFlushInvalidations = WM_APP + 4;
+constexpr UINT kOneUiBackdropRestore = WM_APP + 9;
 constexpr UINT kOneUiDpiChanged = 0x02E0;
 constexpr UINT_PTR kOneUiAnimationTimer = 0x4f10;
 constexpr UINT_PTR kOneUiInteractivePaintTimer = 0x4f11;

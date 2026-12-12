@@ -169,11 +169,16 @@ void Table::paint(Canvas& canvas) {
                 x += width;
                 continue;
             }
+            const bool twoLines = !cell.detail.empty();
+            const float centeredIconY = cellRect.y + (cellRect.height - iconSize) * 0.5f;
+            const float opticalIconY = (!text.empty() && !twoLines && cellRect.height >= iconSize + 2.0f)
+                ? std::min(row.y + row.height - iconSize, std::round(centeredIconY) + 1.0f)
+                : row.y + (row.height - iconSize) * 0.5f;
             if (cell.leadingIcon) {
                 paintIcon(
                     canvas,
                     *cell.leadingIcon,
-                    Rect{leading, row.y + (row.height - iconSize) * 0.5f, iconSize, iconSize},
+                    Rect{leading, opticalIconY, iconSize, iconSize},
                     foreground);
                 leading += iconSize + style.cellIconGap;
             }
@@ -192,7 +197,6 @@ void Table::paint(Canvas& canvas) {
                 std::max(0.0f, cellRect.x + cellRect.width - leading - trailingReserve),
                 cellRect.height};
             const float fontSize = cell.fontSize > 0.0f ? cell.fontSize : style.fontSize;
-            const bool twoLines = !cell.detail.empty();
             if (twoLines) { textRect.y = row.y + (row.height - 34.0f) * 0.5f; textRect.height = 18.0f; }
             if (!cell.badge.empty()) {
                 const float badgeWidth = std::min(textRect.width * 0.35f, std::max(18.0f, canvas.measureTextWidth(cell.badge, 11.0f, 400) + 8.0f));

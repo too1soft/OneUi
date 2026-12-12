@@ -4,6 +4,8 @@
 #include "oneui/controls/drag_handle.h"
 #include "oneui/controls/icon_button.h"
 #include "oneui/controls/terminal_view.h"
+#include "oneui/controls/text_field.h"
+#include "oneui/ui_native_host.h"
 #include "internal/ui_clock.h"
 #include "../support/recording_canvas.h"
 #include <cmath>
@@ -286,7 +288,60 @@ void preview() {
               "preview follows theme accent and retains translucent fill");
     }
 }
+void bodyMarginClickRefocusesHostedTerminalAndClearsSiblingFocus() {
+    View shell;
+    shell.setFrame({0,0,1000,700});
+    auto grid=std::make_shared<PaneGrid>();
+    grid->setFrame({0,0,700,700});
+    grid->setMotionEnabled(false);grid->setAnimationScheduler([]{});
+    auto pane=std::make_shared<PaneView>();
+    pane->key="a";
+    auto slot=std::make_shared<View>();
+    auto terminal=std::make_shared<TerminalView>();
+    std::vector<TerminalCell> cells(60);
+    terminal->setGrid(3,20,cells);
+    auto host=std::make_shared<ui::NativeHostView>(terminal);
+    slot->add(host);
+    pane->add(slot);
+    PaneGridSnapshot state;
+    state.nodes={{"a","a"}};
+    state.groups={{"main","a"}};
+    state.activeGroup="main";
+    state.activePane="a";
+    grid->setSnapshot(state,{pane});
+    auto siblingButton=std::make_shared<TerminalView>();
+    siblingButton->setGrid(2,5,std::vector<TerminalCell>(10));
+    auto siblingPanel=std::make_shared<View>();
+    siblingPanel->add(siblingButton);
+    shell.add(grid);
+    shell.add(siblingPanel);
+    siblingPanel->setFrame({700,0,300,700});
+    siblingButton->setFrame({720,40,120,40});
+    test_support::RecordingCanvas canvas;
+    shell.paint(canvas);
+    const auto paneFrame=pane->frame();
+    const Rect inner{paneFrame.x+16.0f,paneFrame.y+8.0f,paneFrame.width-32.0f,paneFrame.height-16.0f};
+    slot->setFrame(inner);
+    host->setFrame(inner);
+    terminal->setFrame(inner);
+    // PaneView leaves 8px padding at the bottom outside slot/host/terminal.
+    // Simulate SFTP panel owning focus, then left-clicking inside the pane's bottom margin.
+    // Focus terminal inside shell first, then move focus to the sibling panel.
+    shell.onMouseDown({{100,100},MouseButton::Left});
+    shell.onMouseUp({{100,100},MouseButton::Left});
+    check(terminal->focused(),"terminal owns focus after direct click");
+    const bool down=shell.onMouseDown({{750,55},MouseButton::Left});
+    shell.onMouseUp({{750,55},MouseButton::Left});
+    check(down&&siblingButton->focused()&&!terminal->focused(),"sibling owns focus initially");
+    shell.onMouseDown({{paneFrame.x+40,paneFrame.y+paneFrame.height-3.0f},MouseButton::Left});
+    shell.onMouseUp({{paneFrame.x+40,paneFrame.y+paneFrame.height-3.0f},MouseButton::Left});
+    check(terminal->focused()&&!siblingButton->focused(),"clicking terminal pane bottom margin focuses terminal and blurs sibling");
+    // Clicking an unhandled region of siblingPanel blurs terminal rather than leaving Enter trapped.
+    shell.onMouseDown({{750,300},MouseButton::Left});
+    shell.onMouseUp({{750,300},MouseButton::Left});
+    check(!terminal->focused(),"clicking unhandled sibling container clears stale terminal focus");
 }
-int main(){try {internal::ScopedUiClock clock(clockNow);header();headerButtonCascade();handleActivation();drag();dividerStyles();navigation();keyboardAcceptance();dividerYieldsNavigationToFocusedTerminal();preview();
+}
+int main(){try {internal::ScopedUiClock clock(clockNow);header();headerButtonCascade();handleActivation();drag();dividerStyles();navigation();keyboardAcceptance();dividerYieldsNavigationToFocusedTerminal();preview();bodyMarginClickRefocusesHostedTerminalAndClearsSiblingFocus();
     std::cout<<"PASS workspace interactions: 6 groups\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

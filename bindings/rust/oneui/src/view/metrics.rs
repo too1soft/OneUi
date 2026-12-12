@@ -75,6 +75,28 @@ impl View {
             sys::OneUiUtf8String::from_str(name), &mut visible) })?;
         Ok(visible != 0)
     }
+    /// Scroll a named VirtualTemplateList directly to a row key.
+    pub fn scroll_element_to_key(&self, name: &str, key: &str) -> VmResult {
+        check(unsafe {
+            sys::oneui_view_scroll_element(
+                self.raw.as_ptr(),
+                sys::OneUiUtf8String::from_str(name),
+                sys::OneUiUtf8String::from_str(key),
+                0,
+            )
+        })
+    }
+    /// Scroll a named VirtualTemplateList or ScrollView directly to its end.
+    pub fn scroll_element_to_end(&self, name: &str) -> VmResult {
+        check(unsafe {
+            sys::oneui_view_scroll_element(
+                self.raw.as_ptr(),
+                sys::OneUiUtf8String::from_str(name),
+                sys::OneUiUtf8String::from_str(""),
+                1,
+            )
+        })
+    }
     /// Query a unique accessible name, including names bound in repeat rows.
     /// Returns the last committed layout without flushing or calling the VM.
     pub fn element_metrics(&self, name: &str) -> VmResult<ElementMetrics> {

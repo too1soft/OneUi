@@ -9,15 +9,78 @@ public:
     bool setSystemBackdrop(int mode) {
         if (mode == -1) return win32::WindowBackdrop::supported();
         if (mode < 0 || mode > 2) return false;
+        backdropMoveRestorePending_ = false;
         if (backdrop_.mode() == mode) return true;
+        if (mode != 0) {
+            fullscreenDwmCompositionGuard_ = false;
+        }
         if (!backdrop_.configure(hwnd_, mode)) return false;
+        if (mode == 0) {
+            syncFullscreenDwmComposition(coversFullMonitor());
+        }
+        syncHostFrost(true);
+        if (hwnd_) {
+            SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
         startupRaster_.cancel();
         glWorker_.invalidateExtent();
         InvalidateRect(hwnd_, nullptr, FALSE);
         return true;
     }
 
+    bool setSystemAppearance(int dark) {
+        if (!hwnd_) return false;
+        const bool ok = backdrop_.setDarkMode(hwnd_, dark != 0);
+        if (backdrop_.active()) {
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+        return ok;
+    }
+
 private:
+    bool squareFrostCorners() const {
+        return cornerRadiusLogical_ <= 0.0f || borderlessMaximized_ || options_.fullscreen
+            || (hwnd_ && IsZoomed(hwnd_));
+    }
+
+    void syncHostFrost(bool rebuild) {
+        const bool before = hostFrost_.visible();
+        const bool wantFrost = backdrop_.frostedLayer();
+        const bool square = squareFrostCorners();
+        if (rebuild) {
+            hostFrostFailed_ = false;
+            hostFrost_.configure(hwnd_, wantFrost ? backdrop_.mode() : 0, square);
+        } else {
+            if (hostFrostFailed_) return;
+            hostFrost_.reposition(hwnd_, square);
+        }
+        const bool after = hostFrost_.visible();
+        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !after) {
+            // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
+            // avoid spamming WinRT init on every move/resize and fall back from
+            // bare ClientAlpha to native SystemAcrylic / Accent blur.
+            hostFrostFailed_ = true;
+            backdrop_.fallbackWithoutFrost(hwnd_);
+        }
+        if ((after && (!before || rebuild)) || (before && !after)) {
+            backdrop_.rebindFrostSource(hwnd_);
+        }
+    }
+
+    void finishInteractiveMoveBackdropRestore() {
+        if (!std::exchange(backdropMoveRestorePending_, false) || interactiveResizeActive_ ||
+            !hwnd_ || !callbackWindowAlive_->load(std::memory_order_acquire)) {
+            return;
+        }
+        if (!backdrop_.setInteractiveMove(hwnd_, false)) {
+            return;
+        }
+        applyRoundedCorners();
+        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        requestDeferredFullPaint();
+    }
     void applyBorderlessShadow() {
         if (!hwnd_ || !options_.borderless || options_.fullscreen) {
             return;

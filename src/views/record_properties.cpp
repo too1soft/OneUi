@@ -154,6 +154,11 @@ void Runtime::applyList(Instance &instance, const std::string &property, ListSta
                 check(rgba>=0 && uint64_t(rgba)<=0xffffffffu,ONEUI_VIEW_TYPE,"VirtualList trailing color range");
                 row.trailingColor={uint8_t(rgba>>24),uint8_t(rgba>>16),uint8_t(rgba>>8),uint8_t(rgba)};
             }
+            auto heading = properties.find("heading");
+            if (heading != properties.end()) {
+                check(heading->second.tag == 1, ONEUI_VIEW_TYPE, "VirtualList heading type");
+                row.sectionHeader = field(item, "heading").integer != 0;
+            }
             values.push_back(std::move(row));
         }
         e.as<VirtualList>()->setRichItems(std::move(values));

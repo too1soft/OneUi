@@ -250,6 +250,8 @@ bool View::onMouseDown(const MouseEvent& event) {
         const bool handled = child.onMouseDown(event);
         if ((handled || child.isFocusable()) && child.takesFocusOnPointer()) {
             focusChild(&child, false);
+        } else if (!handled && !child.isFocusable() && focusedChild_ && focusedChild_ != &child) {
+            focusChild(nullptr);
         }
         // Composite views participate in keyboard focus because they own
         // focusable descendants. An otherwise unhandled pointer event inside

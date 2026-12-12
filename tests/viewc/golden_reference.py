@@ -1,7 +1,7 @@
 """Independent Basic.one byte specification; never imports the production registry.
 
-The checked-in .hex uses explicit format-v1 records and the Text-v5 contract. Updating it is a
-reviewed format change, not an automatic response to a compiler test failure.
+The frozen images use format-v1 records. Text v6 appends the optional
+selectable flag to v5. Both byte contracts are independent of viewc.
 """
 import hashlib
 import struct
@@ -16,9 +16,7 @@ def text(value):
     return words(len(data)) + data
 
 
-def basic_image(text_version=5):
-    if text_version not in (5, 6):
-        raise ValueError("Unsupported reference Text contract")
+def basic_image(text_version):
     no = 0xffffffff
     source = '<template view-model="Basic"><Text :text="title"/></template>'
     node_start = source.index('<Text') + 1
@@ -47,6 +45,8 @@ def basic_image(text_version=5):
     ]
     if text_version == 6:
         props.append((18, 'selectable', 1, 3))
+    elif text_version != 5:
+        raise ValueError(f'Unspecified Text contract {text_version}')
     component = b'OVCOMP1\0' + words(1) + text('Text') + words(text_version, len(props), 0)
     for ident, name, tag, flags in props:
         component += words(ident) + text(name) + words(tag, flags) + text('@text.span' if name == 'spans' else '')

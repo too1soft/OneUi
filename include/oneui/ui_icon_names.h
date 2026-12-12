@@ -29,7 +29,7 @@ inline std::optional<IconSymbol> namedIcon(std::string_view name) {
         {"upload-native",IconSymbol::Upload},
         {"server-native",IconSymbol::Server},{"server-outline",IconSymbol::OutlineServer},
         {"terminal-outline",IconSymbol::OutlineTerminal},{"close-outline",IconSymbol::OutlineClose},
-        {"more-outline",IconSymbol::OutlineMore},{"grid",IconSymbol::LayoutGrid},
+        {"more-outline",IconSymbol::OutlineMore},{"grid",IconSymbol::LayoutGrid},{"table",IconSymbol::LayoutGrid},
         {"monitor",IconSymbol::Monitor},{"folder-outline",IconSymbol::OutlineFolder},{"sliders",IconSymbol::Sliders},
         {"left-outline",IconSymbol::OutlineLeft},{"right-outline",IconSymbol::OutlineChevron},
         {"down-outline",IconSymbol::OutlineDown},{"key-outline",IconSymbol::OutlineKey},

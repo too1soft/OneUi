@@ -27,6 +27,8 @@ public:
     void setOverscan(size_t rows);
     void setFollowEnd(bool enabled);
     void setScrollOffset(float offset);
+    bool scrollToKey(const std::string& key);
+    void scrollToEnd();
     float scrollOffset() const { return offset_; }
     float maxScrollOffset() const;
     void refresh();
@@ -39,6 +41,8 @@ public:
     bool onMouseMove(const MouseEvent&) override;
     bool onMouseUp(const MouseEvent&) override;
     bool onKeyDown(const KeyEvent&) override;
+    CursorKind cursor(Point point) const override;
+    void resetInteractionState() override;
     bool focusFirstLeaf() override;
     bool focusLastLeaf() override;
 
@@ -61,7 +65,9 @@ private:
     Row& mountRow(size_t index);
     void publishRows(std::set<std::string> keep, Rect content, float offset);
     size_t indexAt(float offset) const;
+    Rect scrollbarHitRect() const;
     Rect thumb() const;
+    void dragThumbToY(float y);
     std::vector<std::string> keys_;
     std::vector<float> tops_{0};
     std::vector<float> tableHeights_;
@@ -71,14 +77,15 @@ private:
     Retire retire_;
     float estimate_ = 80, offset_ = 0, width_ = -1, height_ = 0;
     size_t overscan_ = 2;
-    bool following_ = false, layingOut_ = false, dragging_ = false;
+    bool following_ = false, layingOut_ = false, dragging_ = false, scrollbarHovered_ = false;
+    bool pinRequestedKey_ = false;
     bool tableViewport_ = false;
     bool tableLayoutPending_ = true;
     bool tableLayoutVisible_ = true;
     Rect tableClip_{};
     Insets tableInsets_{};
     std::string tableRowHeightField_;
-    float dragY_ = 0, dragOffset_ = 0;
+    float dragY_ = 0, dragOffset_ = 0, dragGrabOffset_ = 0;
 };
 
 } // namespace oneui

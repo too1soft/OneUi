@@ -15,6 +15,8 @@
 #include "window_win32_handoff_refresh.h"
 #include "window_win32_gpu_backing.h"
 #include "window_win32_backdrop.h"
+#include "window_win32_frost.h"
+#include "window_win32_host_frost.h"
 #include "oneui/platform/window_backdrop_win32.h"
 #include "accessibility_proxy_win32.h"
 #include "internal/frame_profile.h"
@@ -232,6 +234,7 @@ public:
     DWORD savedStyle_ = 0;
     DWORD savedExStyle_ = 0;
     bool fullscreenApplied_ = false;
+    bool fullscreenDwmCompositionGuard_ = false;
     bool borderlessMaximized_ = false;
     RECT lastNormalRect_{};
     bool hasNormalPlacement_ = false;
@@ -281,6 +284,9 @@ public:
     bool windowStatePaintPending_ = false;
     bool deferredFullPaintPending_ = false;
     win32::WindowBackdrop backdrop_;
+    win32::HostFrost hostFrost_;
+    bool hostFrostFailed_ = false;
+    bool backdropMoveRestorePending_ = false;
     bool interactiveResizeActive_ = false;
     bool clientSizeChangedAtPaint_ = false;
     bool interactiveSizeChanged_ = false;
@@ -368,6 +374,15 @@ int oneui_win32_set_window_backdrop(void* handle, int mode) {
     if (!GetClassNameW(window, name, 16) || std::wcscmp(name, L"OneUIWindow") != 0) return 0;
     auto* owner = reinterpret_cast<oneui::Win32Window*>(GetWindowLongPtrW(window, GWLP_USERDATA));
     return owner && owner->setSystemBackdrop(mode) ? 1 : 0;
+}
+
+int oneui_win32_set_window_appearance(void* handle, int dark) {
+    auto window = static_cast<HWND>(handle);
+    if (!window || GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId()) return 0;
+    wchar_t name[16]{};
+    if (!GetClassNameW(window, name, 16) || std::wcscmp(name, L"OneUIWindow") != 0) return 0;
+    auto* owner = reinterpret_cast<oneui::Win32Window*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    return owner && owner->setSystemAppearance(dark) ? 1 : 0;
 }
 
 #include "oneui/localization.h"

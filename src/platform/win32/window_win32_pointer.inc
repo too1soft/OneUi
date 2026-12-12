@@ -1,5 +1,11 @@
     void updateCursor(Point point, bool force = false) {
-        if (!prepareInputLayout(point)) return;
+        if (!prepareInputLayout(point)) {
+            if (force) {
+                lastCursorKind_ = CursorKind::Default;
+                SetCursor(cursorForKind(CursorKind::Default));
+            }
+            return;
+        }
         CursorKind next = CursorKind::Default;
         if (content_ && content_->visible()) {
             next = content_->cursor(point);

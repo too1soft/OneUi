@@ -126,6 +126,7 @@
             setPlatformMotionEnabled(clientAreaAnimationsEnabled());
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) syncHostFrost(true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
@@ -216,6 +217,9 @@
         case kOneUiDeferredFullPaint:
             flushDeferredFullPaint();
             return 0;
+        case kOneUiBackdropRestore:
+            finishInteractiveMoveBackdropRestore();
+            return 0;
         case WM_TIMER:
             if (wParam == win32::SoftwareHandoffRefresh::timer) {
                 handoffRefresh_.synchronize(hwnd_, !glWorker_.ready() || glWorker_.softwareHandoffPending());
@@ -273,13 +277,19 @@
             interactiveResizeActive_ = true;
             resizeOverlayFailed_ = false;
             interactiveSizeChanged_ = false;
+            backdropMoveRestorePending_ = false;
             presentedResizeGeneration_ = liveResizeGeneration_;
             lastLiveResizePaintMs_ = 0.0;
             backdrop_.setInteractiveMove(hwnd_, true);
             return 0;
         case WM_EXITSIZEMOVE: {
             interactiveResizeActive_ = false;
-            backdrop_.setInteractiveMove(hwnd_, false);
+            if (backdrop_.needsInteractiveMoveStepDown()) {
+                backdropMoveRestorePending_ = true;
+                if (!PostMessageW(hwnd_, kOneUiBackdropRestore, 0, 0)) {
+                    finishInteractiveMoveBackdropRestore();
+                }
+            }
             const bool resized = std::exchange(interactiveSizeChanged_, false);
             // A full frame already presented for the last size also covers
             // the exit. Leave any pending widget and OS damage in the queue.
@@ -353,6 +363,7 @@
             const LRESULT r = DefWindowProcW(hwnd_, message, wParam, lParam);
             captureNormalPlacement();
             updateShadowWindow();
+            if (backdrop_.frostedLayer()) syncHostFrost(false);
             traceResizeDispatch("resize_pos_done", message);
             if (interactiveResizeActive_) scheduleResizeFeedback();
             return r;
@@ -362,12 +373,14 @@
             animationFrameIntervalMs_ = 1000.0 / 60.0;
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) syncHostFrost(true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return 0;
         case WM_DWMCOMPOSITIONCHANGED:
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) syncHostFrost(true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             sizeIndependentCornerPreference_ = 0;
@@ -377,8 +390,10 @@
 #if ONEUI_DEVELOPER_TOOLS
             if(developerTools_)developerTools_->resetCadence();
 #endif
+            if (!wParam) hostFrost_.hide();
             if (wParam && backdrop_.active()) {
                 backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) syncHostFrost(!hostFrost_.visible() && !hostFrostFailed_);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             updateShadowWindow(); // 显隐（含托盘还原/隐藏）时同步投影窗显隐
@@ -443,11 +458,15 @@
                 lastKnownMaximized_ = borderlessMaximized_;
             }
             if (wParam != SIZE_MINIMIZED) syncTitleBarWindowState();
+            if (wParam == SIZE_MINIMIZED) hostFrost_.hide();
             if (wParam == SIZE_MINIMIZED && shadowHwnd_) {
                 ShowWindow(shadowHwnd_, SW_HIDE); // 最小化立刻收起投影
             }
             if (wParam != SIZE_MINIMIZED) {
                 applyRoundedCorners(); // 尺寸变化后重算圆角区域，避免拉伸/露白
+                if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)) {
+                    syncHostFrost(!hostFrost_.visible() && !hostFrostFailed_);
+                }
                 scheduleClientSizeChanged();
             }
             if (applyingWindowState_) {
@@ -569,11 +588,13 @@
         case WM_IME_SETCONTEXT:
             return dispatchImeSetContext(wParam, lParam);
         case WM_DESTROY:
+            hostFrost_.configure(hwnd_, 0);
             callbackWindowAlive_->store(false, std::memory_order_release);
             deferredStartupGl_.cancel();
             retireAccessibilityProvider();
             return 0;
         case WM_NCDESTROY:
+            win32::WindowBackdrop::clearDiagnostics(hwnd_);
             startupRaster_.cancel();
             textAtlasWarmup_.cancel(hwnd_);
         {

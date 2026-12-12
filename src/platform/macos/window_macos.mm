@@ -53,6 +53,32 @@ class CocoaWindow;
 
 namespace oneui::macos {
 static std::vector<CocoaWindow *> windows;
+static constexpr NSInteger wakeTag = 0x4f4e4555; // ONEU
+static bool isWakeEvent(NSEvent* event) {
+    return event.type == NSEventTypeApplicationDefined && event.subtype == 0 && event.data1 == wakeTag;
+}
+
+// A trackpad can send several samples during one paint. Retarget the motion
+// with each sample in order before drawing again. Never search past a click,
+// key, or other event, and give rendering a turn even under sustained input.
+static void dispatchInputBatch(NSEvent* event) {
+    constexpr int maxEvents = 16;
+    const double deadline = platform::DesktopWindow::nowMs() + 3.0;
+    for (int count = 1; event; ++count) {
+        const bool wake = isWakeEvent(event);
+        const bool wheel = event.type == NSEventTypeScrollWheel;
+        if (!wake) [NSApp sendEvent:event];
+        if ((!wake && !wheel) || windows.empty() || count >= maxEvents ||
+            platform::DesktopWindow::nowMs() >= deadline) return;
+
+        NSEvent* next = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:nil
+                                             inMode:NSDefaultRunLoopMode dequeue:NO];
+        if (!next || (next.type != NSEventTypeScrollWheel && !isWakeEvent(next))) return;
+        event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:nil
+                                      inMode:NSDefaultRunLoopMode dequeue:YES];
+    }
+}
+
 static NSString *nativeText(std::wstring_view value) {
     const auto utf8 = unicode::toUtf8(value);
     return [[NSString alloc] initWithBytes:utf8.data() length:utf8.size() encoding:NSUTF8StringEncoding];
@@ -297,17 +323,7 @@ class CocoaWindow final : public platform::DesktopWindow {
                                                     untilDate:deadline
                                                        inMode:NSDefaultRunLoopMode
                                                       dequeue:YES];
-                if (event) {
-                    if (event.type == NSEventTypeApplicationDefined && event.subtype == 0) {
-                        while ([NSApp nextEventMatchingMask:NSEventMaskApplicationDefined
-                                                  untilDate:nil
-                                                     inMode:NSDefaultRunLoopMode
-                                                    dequeue:YES]) {
-                        }
-                    } else {
-                        [NSApp sendEvent:event];
-                    }
-                }
+                dispatchInputBatch(event);
             }
         }
         return 0;
@@ -611,9 +627,13 @@ class CocoaWindow final : public platform::DesktopWindow {
                                             windowNumber:0
                                                  context:nil
                                                  subtype:0
-                                                   data1:0
+                                                   data1:wakeTag
                                                    data2:0];
-            [NSApp postEvent:event atStart:YES];
+            // Each scroll animation frame can invalidate the view and wake
+            // the loop again. Prepending that wake starves existing wheel
+            // events whenever drawing takes a full frame. Wake a sleeping
+            // loop immediately, but let already queued input run first.
+            [NSApp postEvent:event atStart:NO];
             CFRunLoopWakeUp(CFRunLoopGetMain());
         };
         if ([NSThread isMainThread]) {

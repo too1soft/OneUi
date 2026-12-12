@@ -1,9 +1,42 @@
 #include "pane_grid_state.h"
+#include "oneui/ui_native_host.h"
 #include "internal/split_geometry.h"
 #include "internal/ui_clock.h"
 #include <cmath>
 
 namespace oneui {
+namespace {
+Widget* findPaneHostedFocusable(PaneView* pane) {
+    if (!pane) return nullptr;
+    auto heading = pane->header.lock();
+    std::vector<Widget*> stack;
+    for (const auto& child : pane->children()) {
+        if (child && child.get() != heading.get()) {
+            stack.push_back(child.get());
+        }
+    }
+    while (!stack.empty()) {
+        Widget* item = stack.back();
+        stack.pop_back();
+        if (!item->visible() || item->disabled()) continue;
+        if (auto* host = dynamic_cast<ui::NativeHostView*>(item)) {
+            if (!host->children().empty()) {
+                Widget* hosted = host->children().front().get();
+                if (hosted && hosted->visible() && !hosted->disabled() && hosted->isFocusable()) {
+                    return hosted;
+                }
+            }
+            continue;
+        }
+        if (auto* view = dynamic_cast<View*>(item)) {
+            for (const auto& child : view->children()) {
+                if (child) stack.push_back(child.get());
+            }
+        }
+    }
+    return nullptr;
+}
+} // namespace
 size_t PaneGrid::dividerAt(Point point) const {
     const auto& s=*state_;
     if(!s.snapshot.maximized.empty()||s.phase!=PaneMotionPhase::Idle)return State::none;
@@ -40,7 +73,28 @@ void PaneGrid::cancelDivider() {
 bool PaneGrid::onMouseDown(const MouseEvent& event) {
     if(!interactive())return false;
     auto index=dividerAt(event.position);
-    if(event.button!=MouseButton::Left||index==State::none)return View::onMouseDown(event);
+    if(event.button!=MouseButton::Left||index==State::none) {
+        if (View::onMouseDown(event)) return true;
+        if (event.button == MouseButton::Left) {
+            for (const auto& entry : state_->panes) {
+                if (!entry.shown || entry.closing || !entry.view || !entry.view->visible() || entry.view->disabled()) {
+                    continue;
+                }
+                if (!entry.view->frame().contains(event.position)) continue;
+                auto heading = entry.view->header.lock();
+                if (heading && heading->visible() && heading->frame().contains(event.position)) {
+                    return false;
+                }
+                if (Widget* hosted = findPaneHostedFocusable(entry.view.get())) {
+                    if (entry.view->requestFocus(hosted, false)) {
+                        focusChild(entry.view.get(), false);
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
     focusChild(nullptr);
     auto& s=*state_;s.divider=s.focusedDivider=index;s.beginRatio=s.nodes[index].current;
     onFocusChanged(true);setFocusVisible(false);
