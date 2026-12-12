@@ -111,7 +111,7 @@ def main():
     parser.add_argument("--output")
     parser.add_argument("--capture-reference", help="Directory of pristine Win7 SP1 System32 DLLs")
     parser.add_argument("--label")
-    parser.add_argument("--architecture", choices=["x86", "x64"])
+    parser.add_argument("--architecture", choices=["x86", "x64", "arm64"])
     args = parser.parse_args()
     try:
         if args.capture_reference:

@@ -18,7 +18,7 @@ def build_release(directory, records, version, channel, published_at, targets=No
         raise ValueError("Use a semantic release version")
     date.fromisoformat(published_at)
     targets = TARGETS if targets is None else targets
-    if not targets or len(set(targets)) != len(targets) or set(targets) - set(TARGETS):
+    if not targets or len(set(targets)) != len(targets) or set(targets) - (set(TARGETS) | {"windows-modern-arm64"}):
         raise ValueError("Select explicit supported, unique release targets")
     artifacts, provenance = [], set()
     for sidecar in sorted(records.glob("artifacts-*.json")):

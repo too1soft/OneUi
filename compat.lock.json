@@ -9,13 +9,13 @@
       },
       {
         "path": "audit_windows.py",
-        "size": 7195,
-        "sha256": "b4faef7ea15ecf03ad7a7a2e65d3f5bb5fb4c321e3fb3ccf87604fe571fd7b24"
+        "size": 7204,
+        "sha256": "4636b38fa47806a80b975953ab0249678883ed1fe9027b13eaaf92991dcf70d3"
       },
       {
         "path": "compat-policy.json",
-        "size": 1068,
-        "sha256": "78925580cb07cd7740cac0a44b8873bd166ed498f6883a1c7b87e7a62e3e0a62"
+        "size": 1179,
+        "sha256": "60676fe5c33d78c212b179803a800149c1bf3d23df6014337867fda23901c376"
       },
       {
         "path": "compat.py",
@@ -24,18 +24,18 @@
       },
       {
         "path": "compatlib.py",
-        "size": 12726,
-        "sha256": "46c9fb30f941ce67de39d90999fc74bd33f8e173ffb76e8971602c1e84006007"
+        "size": 12826,
+        "sha256": "1d7783bc8d42ba6650f8e2eb0eaf3c0d6f35cf2acdeac5cbbf8e15d8d139fd22"
       },
       {
         "path": "distribution.py",
-        "size": 5339,
-        "sha256": "592f1959bfb9dc874ff61707c928c520a7afbf2af10e1c5167812ebf25f1f5ef"
+        "size": 5599,
+        "sha256": "ee95c4580086539ccc980994f1dbf87509c51b8b080bc1fad39d0bddcfd25d38"
       },
       {
         "path": "docs/architecture.md",
-        "size": 2887,
-        "sha256": "604d36ecff2d5b155d68c3bc029768237bb7b8ab2a7dd8f4ee441534c945d47b"
+        "size": 2938,
+        "sha256": "aa1d9003136469d88868e1d384ffbd135daecc0eee82ea2612339b188d907f1c"
       },
       {
         "path": "docs/builds.md",
@@ -49,8 +49,8 @@
       },
       {
         "path": "docs/native-acceptance.md",
-        "size": 2802,
-        "sha256": "6a9240b03388824d2b2a688e92790078b37971e451a4508c29e6a2093ae0575a"
+        "size": 2836,
+        "sha256": "fe602a0f6c0462e90699c3d81415ef2b73510779bf8a2928e672911b6d491815"
       },
       {
         "path": "docs/progress-20260908.md",
@@ -104,8 +104,8 @@
       },
       {
         "path": "include/windows_compat.h",
-        "size": 2006,
-        "sha256": "73304a3231f41277b07151015c3d1bcd0a37e511f73f5857153c26a9453e0a90"
+        "size": 2167,
+        "sha256": "eeb00ef864ede1b51cdcb56ad76f4a6c14e0c3f19ba953a89bab80228302f642"
       },
       {
         "path": "patches/go1.25.14-core.patch",
@@ -164,18 +164,18 @@
       },
       {
         "path": "runtime/go/identity_windows_test.go",
-        "size": 521,
-        "sha256": "a1eec4f887bbc3f0439da3202577edb94e9d0ba2732fb6399a028a87b77e7bb9"
+        "size": 539,
+        "sha256": "19b1bff89107be4813be40e8de09f1b474498a82301b7f660d92d83d7b770bd2"
       },
       {
         "path": "runtime/go/identity_windows.go",
-        "size": 1810,
-        "sha256": "1a564141298b831842b694aebcc1ec84452ce8054c6dbbf786a47218dd0a8620"
+        "size": 1946,
+        "sha256": "99e194f689580a4cbd480e8e6d594911ca2de232468612f11916ec584b463339"
       },
       {
         "path": "runtime/go/identity.go",
-        "size": 1489,
-        "sha256": "24d8a5d8a41b0798358e26d3328438865fc75dd241b75c5c709d7d3e22ff24fc"
+        "size": 1541,
+        "sha256": "a70223804507dd51b2a3b1463f1e7feeab909029dd7be187861ed327dbca2041"
       },
       {
         "path": "runtime/go/reparse_other.go",
@@ -194,8 +194,8 @@
       },
       {
         "path": "runtime/go/signed_manifest.go",
-        "size": 8227,
-        "sha256": "914547a6a1a4d0360222ad2f463f933efe20a6e4943fda92cf02ceaa10bd9c7d"
+        "size": 8435,
+        "sha256": "8c6076a011a16e710e69fc6ba90ae79924e71b9abdeeb817a0a7df4b7dd4bc22"
       },
       {
         "path": "runtime/native/trust/certificates/certum-trusted-network-ca-2.der",
@@ -239,13 +239,13 @@
       },
       {
         "path": "runtime/rust/src/canonical.rs",
-        "size": 2026,
-        "sha256": "142e5cab652f1eec8887228a7de440765211aacf83fe58bc8e26a64bd8e4e61e"
+        "size": 2683,
+        "sha256": "c9fc6908d82ed484bf5561e67ebdefec2dd3630dd0c13c9d0a3ed4ce78b8cb3d"
       },
       {
         "path": "runtime/rust/src/lib.rs",
-        "size": 4841,
-        "sha256": "29c6a6ef306e2a0db83741ab64cff7dc30a2e41dc503d1072b52fe02714dc555"
+        "size": 5980,
+        "sha256": "3a7dfd8f51352704988c6c4c00e1a76cd87f3592dba5b09d48312f972167ad3f"
       },
       {
         "path": "scripts/build-go.ps1",
@@ -329,8 +329,8 @@
       },
       {
         "path": "windows_pe.py",
-        "size": 6676,
-        "sha256": "ede22ca38005610714021ee044a6f1a251b33b89ca32772436093f46105bcee6"
+        "size": 6718,
+        "sha256": "bde304688c51831c198f1bef047e94d4ee22c835df86cf540056b568164712af"
       }
     ],
     "policyVersion": "0.1.0"

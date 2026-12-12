@@ -10,7 +10,7 @@ func TestDetectNativeWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"386": "x86", "amd64": "x86_64"}[runtime.GOARCH]
+	want := map[string]string{"386": "x86", "amd64": "x86_64", "arm64": "arm64"}[runtime.GOARCH]
 	if i.ProcessArchitecture != want || i.NativeArchitecture == "" || i.DefaultProfile == "" {
 		t.Fatalf("incomplete identity: %+v", i)
 	}

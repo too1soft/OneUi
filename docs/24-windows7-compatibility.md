@@ -72,8 +72,8 @@ python scripts/audit-windows-runtime.py --directory D:\oneui-builds\oneui-win7-x
 参考文件只保留导出元数据和哈希，不复制/分发 Windows 系统 DLL。x86 参考不能用于 x64。
 打包拒绝覆盖旧包，拒绝 QA 帧导出构建。该脚本生成 DLL/导入库 SDK，不包含完整静态实现库；
 静态宿主需用同一固定工具链从源代码链接整个依赖闭包，并重新审计最终程序。
-新增完整 SDK 路线：CMake 输出 sdk-inputs-Release.json，由相邻 windows-compat 工程的
-scripts/package-oneui-sdk.py 生成动态与静态双 SDK，包含 FreeType 及实际完整链接清单。
+新增完整 SDK 路线：CMake 输出 sdk-inputs-Release.json，由本仓库的
+scripts/package-windows-sdk.py 生成动态与静态双 SDK，包含 FreeType 及实际完整链接清单。
 该输出按配置与架构隔离，不覆盖旧 DLL SDK。Rust 静态消费者传 ONEUI_SDK_DIR 与
 锁定的 ONEUI_SDK_MANIFEST_SHA256；Win7 禁止回到手工库列表。
 通用 PE 工具现由 windows-compat 集中维护，本仓库入口保留兼容包装，并先校验 compat.lock.json。

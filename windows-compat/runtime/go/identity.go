@@ -25,7 +25,7 @@ func (i Identity) SystemID() (string, error) {
 	if _, err := profile(i.Major, i.Minor, i.Build, i.ServicePack); err != nil {
 		return "", err
 	}
-	if i.NativeArchitecture != "x86" && i.NativeArchitecture != "x86_64" {
+	if i.NativeArchitecture != "x86" && i.NativeArchitecture != "x86_64" && !(i.Major == 10 && i.NativeArchitecture == "arm64") {
 		return "", fmt.Errorf("unsupported native architecture")
 	}
 	var system string
@@ -38,7 +38,7 @@ func (i Identity) SystemID() (string, error) {
 		system = "win81"
 	case i.Major == 10 && i.Build < 22000:
 		system = "win10"
-	case i.Major == 10 && i.NativeArchitecture == "x86_64":
+	case i.Major == 10 && i.NativeArchitecture != "x86":
 		system = "win11"
 	default:
 		return "", fmt.Errorf("unknown Windows system")
