@@ -3,15 +3,20 @@ useSeoMeta({ title: '下载 DLL 与 SDK · OneUI', description: '按版本、系
 const { data, status, error, refresh } = useReleaseCatalog()
 const channel = ref('preview'), version = ref(''), platform = ref('windows'), arch = ref('x86_64'), linkage = ref('shared'), profile = ref('modern')
 const releases = computed(() => (data.value?.releases || []).filter(r => r.channel === channel.value))
-const selected = computed(() => releases.value.find(r => r.version === version.value) || releases.value[0])
-const architectures = computed(() => [...new Set((selected.value?.artifacts || []).filter(a => a.platform === platform.value).map(a => a.architecture))])
+const available = computed(() => version.value ? releases.value.filter(r => r.version === version.value) : releases.value)
+const architectures = computed(() => [...new Set(available.value.flatMap(r => r.artifacts)
+  .filter(a => a.platform === platform.value).map(a => a.architecture))])
+const selected = computed(() => available.value.find(r => r.artifacts.some(a =>
+  a.platform === platform.value && (arch.value === 'all' || a.architecture === arch.value)
+  && (platform.value !== 'windows' || profile.value === 'all' || a.profile === profile.value)
+  && a.linkage === linkage.value)) || available.value[0] || releases.value[0])
 const artifacts = computed(() => (selected.value?.artifacts || []).filter(a => a.platform === platform.value && a.linkage === linkage.value && (arch.value === 'all' || a.architecture === arch.value) && (platform.value !== 'windows' || profile.value === 'all' || a.profile === profile.value)))
 watch(architectures, values => {
   if (values.length && arch.value !== 'all' && !values.includes(arch.value)) arch.value = values.includes('x86_64') ? 'x86_64' : values[0]!
 }, { immediate: true })
 watch(channel, () => { version.value = '' })
 const channelLabels: Record<string,string> = { stable: '稳定版', preview: '预览版', experimental: '实验版' }
-const archLabels: Record<string,string> = { x86_64: 'x64 · 64 位', x86: 'x86 · 32 位', arm64: 'ARM64 · Apple 芯片' }
+const archLabels: Record<string,string> = { x86_64: 'x64 · 64 位', x86: 'x86 · 32 位', arm64: 'ARM64' }
 function showAllTargets() { arch.value = 'all'; profile.value = 'all' }
 </script>
 <template>
@@ -26,11 +31,11 @@ function showAllTargets() { arch.value = 'all'; profile.value = 'all' }
     <div v-else-if="error" class="empty-state" role="alert"><h2>暂时无法读取版本</h2><p>请检查网络，或联系站点管理员确认下载服务已启动。</p><button class="button secondary" @click="refresh()">重新加载</button></div>
     <div v-else-if="!selected" class="empty-state"><UIcon name="i-lucide-package-open" /><h2>暂未发布{{ channelLabels[channel] }}</h2><p>可以查看其他发布渠道。预览版和实验版的验收状态与限制会在下载包旁说明。</p><button v-if="channel !== 'preview'" class="button secondary" @click="channel = 'preview'">查看预览版</button></div>
     <template v-else>
-      <section class="release-summary"><div><h2>{{ selected.version }} <span class="tag">{{ channelLabels[selected.channel] }}</span></h2><p>ABI {{ selected.abi }} · {{ selected.publishedAt }} · <NuxtLink to="/docs/sdk-release-guide">版本说明</NuxtLink></p></div><label>历史版本<select v-model="version" aria-label="历史版本"><option value="">最新{{ channelLabels[channel] }}</option><option v-for="release in releases" :key="release.version" :value="release.version">{{ release.version }}</option></select></label></section>
+      <section class="release-summary"><div><h2>{{ selected.version }} <span class="tag">{{ channelLabels[selected.channel] }}</span></h2><p>ABI {{ selected.abi }} · {{ selected.publishedAt }} · <NuxtLink to="/docs/sdk-release-guide">版本说明</NuxtLink></p></div><label>历史版本<select v-model="version" aria-label="历史版本"><option value="">当前架构最新版</option><option v-for="release in releases" :key="release.version" :value="release.version">{{ release.version }}</option></select></label></section>
       <details v-if="selected.notes.length" :key="selected.version" class="release-notes-disclosure"><summary>本版本说明 <UIcon name="i-lucide-chevron-down" /></summary><ul class="release-notes"><li v-for="note in selected.notes" :key="note">{{ note }}</li></ul></details>
       <div class="download-filters">
         <label>操作系统<select v-model="platform"><option value="windows">Windows</option><option value="macos">macOS</option><option value="linux">Linux</option></select></label>
-        <label>架构<select v-model="arch"><option value="all">全部架构</option><option v-for="value in architectures" :key="value" :value="value">{{ archLabels[value] || value }}</option></select></label>
+        <label>架构<select v-model="arch"><option value="all">全部架构</option><option v-for="value in architectures" :key="value" :value="value">{{ platform === 'macos' && value === 'arm64' ? 'ARM64 · Apple 芯片' : archLabels[value] || value }}</option></select></label>
         <label>链接方式<select v-model="linkage"><option value="shared">动态链接</option><option value="static">静态链接</option></select></label>
         <label v-if="platform === 'windows'">系统版本<select v-model="profile"><option value="modern">Windows 10 / 11</option><option value="legacy">Windows 7 兼容版</option><option value="all">全部兼容版本</option></select></label>
       </div>

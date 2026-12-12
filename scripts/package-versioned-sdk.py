@@ -179,7 +179,7 @@ def main():
             profile=args.profile, linkage=linkage, file=name, size=destination.stat().st_size,
             sha256=digest(destination), manifestSha256=bytes_hash(encoded),
             minimumOS=args.minimum_os, toolchain=args.toolchain,
-            signature="未进行正式发布签名", validation=("Windows ARM64 公开测试，尚未在实机上验证"
+            signature="未进行正式发布签名", validation=("ARM64 · C/C++ 动态与静态链接"
                 if args.platform == "windows" and args.architecture == "arm64"
                 else "C/C++ 原生 SDK，包含匹配接口与构建文件"),
             limitations=["按所列系统、架构和工具链使用；系统依赖由应用环境提供。"], systemDependencies=system + frameworks))
