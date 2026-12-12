@@ -1,5 +1,6 @@
 #include "internal/unicode.h"
 #include "linux_runtime.h"
+#include "keyboard_wayland.h"
 #include "oneui/controls/window_title_bar.h"
 #include "data_device_wayland.h"
 #include "platform/shared/desktop_window.h"
@@ -659,29 +660,14 @@ void WaylandConnection::seatCapabilities(void *data, wl_seat *seat, uint32_t cap
         static const wl_keyboard_listener listener{
             [](void *d, wl_keyboard *, uint32_t format, int32_t fd, uint32_t size) {
                 auto &c = *static_cast<WaylandConnection *>(d);
-                if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || !size) {
-                    ::close(fd);
-                    return;
-                }
-                void *data = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+                const bool supported = format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size;
+                void *data = supported ? mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
                 ::close(fd);
-                if (data == MAP_FAILED)
-                    return;
-                if (static_cast<char *>(data)[size - 1] != 0) {
+                const auto *bytes = data == MAP_FAILED ? nullptr : static_cast<const char *>(data);
+                if (installKeyboardMap(c.xkb, c.keymap, c.keyState, bytes, size))
+                    c.repeatedKey = 0;
+                if (data != MAP_FAILED)
                     munmap(data, size);
-                    return;
-                }
-                auto *map = xkb_keymap_new_from_string(
-                    c.xkb, static_cast<char *>(data), XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
-                munmap(data, size);
-                if (!map)
-                    return;
-                if (c.keyState)
-                    xkb_state_unref(c.keyState);
-                if (c.keymap)
-                    xkb_keymap_unref(c.keymap);
-                c.keymap = map;
-                c.keyState = xkb_state_new(map);
             },
             [](void *d, wl_keyboard *, uint32_t, wl_surface *s, wl_array *) {
                 auto &c = *static_cast<WaylandConnection *>(d);
