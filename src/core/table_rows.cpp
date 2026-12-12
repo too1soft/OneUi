@@ -161,8 +161,12 @@ void Table::remapRowsState(const std::vector<int>& oldToNew) {
     const ItemDragEvent event{cancel ? itemDragIds_[source] : L"",ItemDragPhase::Cancelled,reorderCurrentPoint_};
     const auto callback=onItemDrag_;
     resetReorderState(); itemDragIds_.clear();
-    scrollOffset_=std::clamp(scrollOffset_,0.0f,maxScrollOffset());
-    resetScrollMotion(scrollOffset_);
+    // Reconciliation also runs for new samples with unchanged row keys.
+    // Keep the pending wheel distance unless the new range clips it.
+    const float limit=maxScrollOffset();
+    scrollOffset_=std::clamp(scrollOffset_,0.0f,limit);
+    if (!scrollMotion_.running() || scrollMotion_.target()>limit || scrollMotion_.value()>limit)
+        resetScrollMotion(scrollOffset_);
     notifySelectionChanged(previous,selected); invalidate();
     if (cancel) callback(event);
 }
