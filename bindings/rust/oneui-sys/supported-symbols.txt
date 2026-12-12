@@ -124,6 +124,7 @@ oneui_label_set_font_weight
 oneui_label_set_line_height
 oneui_label_set_max_lines
 oneui_label_set_rich_text_utf8
+oneui_label_set_selectable
 oneui_label_set_status_indicator
 oneui_label_set_text_utf8
 oneui_label_set_text_wrapping
@@ -557,7 +558,6 @@ oneui_window_notify_tray
 oneui_window_observe_state
 oneui_window_post_after_pointer_release_owned
 oneui_window_post_owned
-oneui_window_post_after_pointer_release_owned
 oneui_window_prompt_text
 oneui_window_query_command_utf8
 oneui_window_refresh_style_sheet
@@ -635,6 +635,7 @@ oneui_view_notify
 oneui_view_notify_list
 oneui_view_protocol_version
 oneui_view_root
+oneui_view_scroll_element
 
 oneui_view_resolve_scope
 oneui_view_mount_focus_element

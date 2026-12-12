@@ -6,6 +6,18 @@ namespace oneview {
 // Frozen serialized descriptors. Never derive historical rows from registry().
 inline const std::vector<ComponentContract>& legacyBranchContracts() {
     static const std::vector<ComponentContract> contracts = {
+        // Serialized by pre-selectable viewc, including BaselineScroll.oneview.
+        {"Text", "leaf", 5, 0, {
+            {1, 3, 1, "basis", ""}, {2, 4, 3, "class", ""},
+            {3, 4, 3, "description", ""}, {4, 1, 3, "disabled", ""},
+            {5, 3, 1, "grow", ""}, {6, 3, 1, "max", ""},
+            {7, 3, 1, "min", ""}, {8, 4, 3, "name", ""},
+            {9, 3, 1, "shrink", ""}, {10, 4, 3, "text", ""},
+            {11, 1, 3, "visible", ""}, {12, 1, 3, "wrap", ""},
+            {13, 2, 3, "max-lines", ""}, {14, 5, 2, "spans", "@text.span"},
+            {15, 3, 3, "line-height", ""}, {16, 4, 3, "text-align", ""},
+            {17, 4, 3, "tooltip", ""},
+        }, {}},
         {"Input", "leaf", 3, 11, {
             {1, 3, 1, "basis", ""},
             {2, 4, 1, "class", ""},
