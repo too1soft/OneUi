@@ -110,7 +110,7 @@ fn link_sdk(sdk: &Path) {
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     assert_eq!(
         manifest["architecture"].as_str(),
-        Some(arch.as_str()),
+        Some(if arch == "aarch64" { "arm64" } else { arch.as_str() }),
         "SDK architecture mismatch"
     );
     assert_eq!(
