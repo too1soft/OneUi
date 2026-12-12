@@ -17,7 +17,11 @@ def main():
     parser.add_argument("--version", help="Select an immutable version when historical packages coexist")
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--cross-arm64", action="store_true",
+                        help="Link C/C++ consumers with the ARM64 tools on PATH and verify PE headers only")
     args = parser.parse_args()
+    if args.cross_arm64 and (os.name != 'nt' or args.target != 'windows-modern-arm64'):
+        parser.error("Cross verification is specific to Windows ARM64")
     root = args.work.resolve()
     if root == Path(root.anchor) or root.name != "sdk-consumer-current":
         raise ValueError("Work directory must be the dedicated sdk-consumer-current")
@@ -51,6 +55,9 @@ def main():
                  "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_PREFIX_PATH=" + str(sdk)],
                 [args.cmake, "--build", str(build), "--config", "Release", "-j", "2"]
             ]
+            if args.cross_arm64:
+                commands[0].extend(["-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_SYSTEM_PROCESSOR=ARM64",
+                                    "-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"])
             for command in commands:
                 log.write(json.dumps(command) + "\n"); log.flush()
                 run = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=180)
@@ -60,6 +67,14 @@ def main():
                     raise SystemExit(run.returncode)
             for name in ("oneui_c", "oneui_cpp"):
                 binary = build / (name + (".exe" if os.name == "nt" else ""))
+                if args.cross_arm64:
+                    data = binary.read_bytes()
+                    offset = int.from_bytes(data[60:64], "little")
+                    if data[:2] != b"MZ" or data[offset:offset + 6] != b"PE\0\0\x64\xaa" or data[offset+24:offset+26] != b"\x0b\x02":
+                        raise ValueError(f"Expected ARM64 PE32+ consumer: {binary}")
+                    result.append(dict(target=args.target, linkage=linkage, consumer=name,
+                                       stage="cross-link", nativeExecuted=False))
+                    continue
                 command = [str(binary)]
                 if platform.system() == "Linux":
                     command = ["xvfb-run", "-a", str(binary)]

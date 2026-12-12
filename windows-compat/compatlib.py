@@ -142,10 +142,10 @@ def validate_manifest(value, root=None, release=False, evidence_root=None, excep
     for key in ('product', 'clientType', 'version'):
         if not isinstance(value[key], str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]*', value[key]):
             raise ContractError('invalid ' + key)
-    if value['profile'] not in ('modern', 'legacy') or value['architecture'] not in ('x86', 'x86_64'):
+    if value['profile'] not in ('modern', 'legacy') or value['architecture'] not in ('x86', 'x86_64', 'arm64') or (value['architecture'] == 'arm64' and value['profile'] != 'modern'):
         raise ContractError('unknown profile/architecture')
     minimum = '6.1.7601' if value['profile'] == 'legacy' else '10.0.0'
-    if value['minimumOS'] != minimum or value['cpu'] != {'x86': 'sse2', 'x86_64': 'x86-64-v1'}[value['architecture']]:
+    if value['minimumOS'] != minimum or value['cpu'] != {'x86': 'sse2', 'x86_64': 'x86-64-v1', 'arm64': 'armv8-a'}[value['architecture']]:
         raise ContractError('baseline mismatch')
     if not re.fullmatch('[0-9a-f]{40}', value['source'].get('commit', '')) or not isinstance(value['source'].get('dirty'), bool):
         raise ContractError('missing source identity')

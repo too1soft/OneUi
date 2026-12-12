@@ -82,11 +82,10 @@ API 宏并不能决定链接进来的 CRT 是否支持 Win7。Win7 发布必须�
 
 ### 共享 Windows 兼容基础库
 
-PE 解析和审计入口由独立 `windows-compat` 项目提供，本仓库通过
-`scripts/windows_compat_loader.py` 加载。默认目录为仓库同级 `../windows-compat`，
-也可设置 `WINDOWS_COMPAT_ROOT` 指向已有 checkout。运行前会校验 `compat.lock.json`
-列出的所有基础库文件；缺失或哈希不匹配会失败，不自动使用另一版本。
-该基础库不包含在本仓库中，首次运行 Python 审计、相关测试或 Win7 打包前必须准备匹配内容。
+PE 解析和审计由本仓库的 `windows-compat/` 维护。OneUI 默认通过
+`scripts/windows_compat_loader.py` 加载它。隔离构建可设置 `WINDOWS_COMPAT_ROOT`
+指向同一提交的副本。加载前校验 `compat.lock.json` 列出的全部文件，缺失或哈希不匹配时终止。
+OneUpdate 和网云穿共享此目录，更新底座后要一起核对三个工程的 foundation 哈希。
 
 OneUI 本身的现代 C++ 构建与加载共享 Python 审计库是不同步骤。
 完整 SDK 的 `sdk-inputs-<Configuration>.json` 由 CMake 生成，双动态/静态 SDK 打包工具

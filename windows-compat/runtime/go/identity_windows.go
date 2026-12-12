@@ -37,6 +37,8 @@ func Detect() (Identity, error) {
 	switch system.Architecture {
 	case 0:
 		i.NativeArchitecture = "x86"
+	case 12:
+		i.NativeArchitecture = "arm64"
 	case 9:
 		i.NativeArchitecture = "x86_64"
 	default:
@@ -45,6 +47,8 @@ func Detect() (Identity, error) {
 	switch runtime.GOARCH {
 	case "386":
 		i.ProcessArchitecture = "x86"
+	case "arm64":
+		i.ProcessArchitecture = "arm64"
 	case "amd64":
 		i.ProcessArchitecture = "x86_64"
 	default:
@@ -52,5 +56,8 @@ func Detect() (Identity, error) {
 	}
 	var err error
 	i.DefaultProfile, err = profile(i.Major, i.Minor, i.Build, i.ServicePack)
+	if err == nil {
+		_, err = i.SystemID()
+	}
 	return i, err
 }

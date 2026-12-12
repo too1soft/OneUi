@@ -24,7 +24,7 @@ def product_version(value):
 def system_id(os_version, native_arch):
     version = version_tuple(os_version)
     choose_profile(os_version)
-    if native_arch not in ('x86', 'x86_64'):
+    if native_arch not in ('x86', 'x86_64') and not (native_arch == 'arm64' and version[:2] == (10, 0)):
         raise ContractError('unsupported native architecture')
     family = {(6, 1): 'win7-sp1-original', (6, 2): 'win8', (6, 3): 'win81'}.get(version[:2])
     if family is None:
@@ -45,7 +45,9 @@ def select_release(releases, request):
         raise ContractError('incomplete compatibility identity')
     system = system_id(request['osVersion'], request['nativeArchitecture'])
     arch = request['architecture']
-    if arch not in ('x86', 'x86_64') or (arch == 'x86_64' and request['nativeArchitecture'] != 'x86_64'):
+    if arch == 'arm64' and request['profile'] != 'modern':
+        raise ContractError('ARM64 requires the modern profile')
+    if arch != request['nativeArchitecture'] and not (arch == 'x86' and request['nativeArchitecture'] == 'x86_64'):
         raise ContractError('wrong program architecture for OS')
     profile = request['profile']
     if profile not in ('legacy', 'modern') or (profile == 'modern' and choose_profile(request['osVersion']) != 'modern'):
@@ -84,7 +86,7 @@ def validate_activation(plan, installed, system):
     for key in ('product', 'clientType', 'profile', 'architecture'):
         if plan.get(key) != installed.get(key):
             raise ContractError('implicit migration blocked: ' + key)
-    if system['nativeArchitecture'] == 'x86' and plan['architecture'] != 'x86':
+    if plan['architecture'] != system['nativeArchitecture'] and not (plan['architecture'] == 'x86' and system['nativeArchitecture'] == 'x86_64'):
         raise ContractError('wrong architecture')
     choose_profile(system['osVersion'])
     if version_tuple(system['osVersion']) < version_tuple(plan['minimumOS']):

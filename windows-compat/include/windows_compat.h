@@ -8,7 +8,7 @@ extern "C" {
 typedef struct wc_identity {
     unsigned long major, minor, build;
     unsigned short service_pack;
-    /* 1=x86, 2=x86_64. Unknown/ARM is rejected, not guessed. */
+    /* 1=x86, 2=x86_64, 3=ARM64. */
     unsigned int native_arch, process_arch;
     /* 1=legacy, 2=modern. This is an installation default only. */
     unsigned int default_profile;
@@ -35,9 +35,12 @@ static int wc_detect(wc_identity *out) {
     GetNativeSystemInfo(&system);
     if (system.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_INTEL) out->native_arch = 1;
     else if (system.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64) out->native_arch = 2;
+    else if (system.wProcessorArchitecture == 12 && out->major == 10 && out->build >= 10240) out->native_arch = 3;
     else return 0;
 #if defined(_M_IX86) || defined(__i386__)
     out->process_arch = 1;
+#elif defined(_M_ARM64) || defined(__aarch64__)
+    out->process_arch = 3;
 #elif defined(_M_X64) || defined(__x86_64__)
     out->process_arch = 2;
 #else
