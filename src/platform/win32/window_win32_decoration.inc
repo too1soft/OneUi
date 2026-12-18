@@ -51,9 +51,14 @@ private:
         return hwnd && SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
     }
 
-    static std::unordered_map<HWND, Win32Window*>& cloakTrackedWindows() {
-        static thread_local std::unordered_map<HWND, Win32Window*> tracked;
-        return tracked;
+    struct CloakHookState {
+        std::unordered_map<HWND, Win32Window*> windows;
+        HWINEVENTHOOK hook = nullptr;
+    };
+
+    static CloakHookState& cloakHookState() {
+        static thread_local CloakHookState state;
+        return state;
     }
 
     static void CALLBACK handleCloakWinEvent(
@@ -67,7 +72,7 @@ private:
         if (!hwnd || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) {
             return;
         }
-        auto& tracked = cloakTrackedWindows();
+        auto& tracked = cloakHookState().windows;
         const auto it = tracked.find(hwnd);
         if (it == tracked.end() || !it->second) {
             return;
@@ -83,6 +88,7 @@ private:
             }
         } else if (event == EVENT_OBJECT_UNCLOAKED) {
             if (self->backdrop_.frostedLayer() && !self->hostFrostFailed_) {
+                self->frostZOrderRetries_ = 0;
                 self->syncHostFrost(!self->hostFrost_.visible());
             }
             self->updateShadowWindow();
@@ -93,9 +99,10 @@ private:
         if (!hwnd_) {
             return;
         }
-        cloakTrackedWindows()[hwnd_] = this;
-        if (!cloakEventHook_) {
-            cloakEventHook_ = SetWinEventHook(
+        auto& state = cloakHookState();
+        state.windows[hwnd_] = this;
+        if (!state.hook) {
+            state.hook = SetWinEventHook(
                 EVENT_OBJECT_CLOAKED,
                 EVENT_OBJECT_UNCLOAKED,
                 nullptr,
@@ -107,13 +114,22 @@ private:
     }
 
     void releaseCloakEventHook() {
+        auto& state = cloakHookState();
         if (hwnd_) {
-            cloakTrackedWindows().erase(hwnd_);
+            state.windows.erase(hwnd_);
         }
-        if (cloakEventHook_) {
-            UnhookWinEvent(cloakEventHook_);
-            cloakEventHook_ = nullptr;
+        if (state.windows.empty() && state.hook) {
+            UnhookWinEvent(state.hook);
+            state.hook = nullptr;
         }
+    }
+
+    void retryDeferredFrostZOrder() {
+        if (!hwnd_ || !callbackWindowAlive_->load(std::memory_order_acquire) || !backdrop_.frostedLayer()
+            || hostFrostFailed_ || isHwndCloaked(hwnd_) || IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) {
+            return;
+        }
+        syncHostFrost(false);
     }
 
     void syncHostFrost(bool rebuild) {
@@ -125,18 +141,32 @@ private:
         }
         if (rebuild) {
             hostFrostFailed_ = false;
+            frostZOrderRetries_ = 0;
             hostFrost_.configure(hwnd_, wantFrost ? backdrop_.mode() : 0, square);
         } else {
             if (hostFrostFailed_) return;
             hostFrost_.reposition(hwnd_, square);
         }
         const bool after = hostFrost_.visible();
-        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !isHwndCloaked(hwnd_) && !hostFrost_.ready()) {
-            // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
-            // avoid spamming WinRT init on every move/resize and fall back from
-            // bare ClientAlpha to native SystemAcrylic / Accent blur.
-            hostFrostFailed_ = true;
-            backdrop_.fallbackWithoutFrost(hwnd_);
+        if (after) {
+            frostZOrderRetries_ = 0;
+        }
+        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !isHwndCloaked(hwnd_)) {
+            if (!hostFrost_.ready()) {
+                // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
+                // avoid spamming WinRT init on every move/resize and fall back from
+                // bare ClientAlpha to native SystemAcrylic / Accent blur.
+                hostFrostFailed_ = true;
+                backdrop_.fallbackWithoutFrost(hwnd_);
+            } else if (hostFrost_.zOrderDeferred()) {
+                if (frostZOrderRetries_ < 3 && PostMessageW(hwnd_, kOneUiFrostZOrderRetry, 0, 0)) {
+                    ++frostZOrderRetries_;
+                } else {
+                    hostFrost_.configure(hwnd_, 0);
+                    hostFrostFailed_ = true;
+                    backdrop_.fallbackWithoutFrost(hwnd_);
+                }
+            }
         }
         if ((after && (!before || rebuild)) || (before && !after)) {
             backdrop_.rebindFrostSource(hwnd_);

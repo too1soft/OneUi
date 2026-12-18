@@ -33,9 +33,11 @@ public:
     void hide() noexcept;
     bool ready() const noexcept;
     bool visible() const noexcept;
+    bool zOrderDeferred() const noexcept;
 private:
     struct Surface;
     std::unique_ptr<Surface> surface_;
     bool updating_ = false;
+    bool zOrderDeferred_ = false;
 };
 } // namespace oneui::win32

@@ -286,8 +286,8 @@ public:
     bool deferredFullPaintPending_ = false;
     win32::WindowBackdrop backdrop_;
     win32::HostFrost hostFrost_;
-    HWINEVENTHOOK cloakEventHook_ = nullptr;
     bool hostFrostFailed_ = false;
+    std::uint8_t frostZOrderRetries_ = 0;
     bool backdropMoveRestorePending_ = false;
     bool interactiveResizeActive_ = false;
     bool clientSizeChangedAtPaint_ = false;

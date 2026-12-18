@@ -25,10 +25,15 @@ void Runtime::wire(const std::shared_ptr<Instance> &instance) {
         if (!runtime || !item || runtime->closing || item->applying)
             return;
         try {
-            for (const auto &b : item->bindings)
+            for (auto &b : item->bindings)
                 if (b.kind == oneview::BIND && b.record[1] == id && (b.record[3] >> 16) == 2)
-                    if (auto scope = b.scope.lock())
+                    if (auto scope = b.scope.lock()) {
+                        // Record the widget's live value so that if the VM setter
+                        // rejects or normalizes it back to the prior model value,
+                        // the next flush sees the mismatch and snaps the widget back.
+                        b.previous = value;
                         runtime->set(scope, b.record[2], value);
+                    }
         } catch (const Failure &e) {
             runtime->fail(e.result, e.what());
         } catch (...) {

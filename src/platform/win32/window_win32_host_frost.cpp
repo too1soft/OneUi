@@ -114,13 +114,13 @@ struct HostFrost::Surface {
         target.Root(visual);
     }
 
-    void place(HWND host, UINT& stage, bool squareCorners) {
+    bool place(HWND host, UINT& stage, bool squareCorners) {
         RECT rc{};
         POINT origin{};
         if (!IsWindowVisible(host) || IsIconic(host) || isWindowCloaked(host) || !GetClientRect(host, &rc) ||
             !ClientToScreen(host, &origin) || rc.right <= 0 || rc.bottom <= 0) {
             ShowWindow(window, SW_HIDE);
-            return;
+            return false;
         }
         stage = 6;
         using DpiQuery = UINT(WINAPI*)(HWND);
@@ -162,9 +162,10 @@ struct HostFrost::Surface {
         // permanently degrading to SystemAcrylic.
         if (GetWindow(host, GW_HWNDPREV) == window) {
             ShowWindow(window, SW_HIDE);
-            return;
+            return true;
         }
         report(host, 1, S_OK, dpi);
+        return false;
     }
 };
 
@@ -176,6 +177,7 @@ void HostFrost::configure(HWND host, int mode, bool squareCorners) noexcept {
     if (updating_) return;
     if (!host || (!requested && !surface_ && !GetPropW(host, L"OneUI.Frost.Stage"))) return;
     updating_ = true;
+    zOrderDeferred_ = false;
     surface_.reset();
     report(host, 0);
     UINT stage = 2;
@@ -185,7 +187,7 @@ void HostFrost::configure(HWND host, int mode, bool squareCorners) noexcept {
             auto surface = std::make_unique<Surface>();
             surface->styleMode = mode;
             surface->initialize(stage);
-            surface->place(host, stage, squareCorners);
+            zOrderDeferred_ = surface->place(host, stage, squareCorners);
             surface_ = std::move(surface);
         }
     } catch (...) { report(host, stage, winrt::to_hresult()); }
@@ -195,8 +197,9 @@ void HostFrost::configure(HWND host, int mode, bool squareCorners) noexcept {
 void HostFrost::reposition(HWND host, bool squareCorners) noexcept {
     if (!surface_ || updating_) return;
     updating_ = true;
+    zOrderDeferred_ = false;
     UINT stage = 7;
-    try { surface_->place(host, stage, squareCorners); }
+    try { zOrderDeferred_ = surface_->place(host, stage, squareCorners); }
     catch (...) {
         report(host, stage, winrt::to_hresult());
         surface_.reset();
@@ -212,7 +215,12 @@ bool HostFrost::visible() const noexcept {
     return surface_ && IsWindowVisible(surface_->window);
 }
 
+bool HostFrost::zOrderDeferred() const noexcept {
+    return zOrderDeferred_;
+}
+
 void HostFrost::hide() noexcept {
+    zOrderDeferred_ = false;
     if (surface_) ShowWindow(surface_->window, SW_HIDE);
 }
 } // namespace oneui::win32
@@ -226,5 +234,6 @@ void HostFrost::reposition(HWND, bool) noexcept {}
 void HostFrost::hide() noexcept {}
 bool HostFrost::ready() const noexcept { return false; }
 bool HostFrost::visible() const noexcept { return false; }
+bool HostFrost::zOrderDeferred() const noexcept { return false; }
 } // namespace oneui::win32
 #endif

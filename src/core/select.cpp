@@ -208,7 +208,18 @@ void Select::setOnChanged(std::function<void(int)> callback) {
 void Select::paint(Canvas& canvas) {
     if (const auto viewport = canvas.viewportBounds();
         viewport && viewport->width > 0.0f && viewport->height > 0.0f) {
-        popupViewport_ = viewport;
+        Rect effective = *viewport;
+        if (const auto clip = canvas.clipBounds();
+            clip && clip->width > 0.0f && clip->height > 0.0f) {
+            const float x1 = std::max(effective.x, clip->x);
+            const float y1 = std::max(effective.y, clip->y);
+            const float x2 = std::min(effective.x + effective.width, clip->x + clip->width);
+            const float y2 = std::min(effective.y + effective.height, clip->y + clip->height);
+            if (x2 > x1 && y2 > y1) {
+                effective = Rect{x1, y1, x2 - x1, y2 - y1};
+            }
+        }
+        popupViewport_ = effective;
     }
     const Rect rect = frame();
     const SelectStyle fieldStyle = resolvedFieldStyle();

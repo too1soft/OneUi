@@ -321,19 +321,22 @@ void Runtime::update(const std::shared_ptr<Instance> &instance) {
     instance->dirty = false;
     Observation observation(*this, instance);
     // Rich spans refer to the final text of this transaction, independent of
-    // authored attribute order. Resolve scalar text before its UTF-8 ranges.
-    const auto isSpanList = [&](const Binding& b) {
-        if (b.kind != BIND || instance->element.component != "Text") return false;
+    // authored attribute order, and indexed selections clamp against the final
+    // item list. Resolve text/items before spans/selectedIndex.
+    const auto isDeferredBinding = [&](const Binding& b) {
+        if (b.kind != BIND) return false;
         auto c = componentRoot(image, b.record[0]);
-        return image.components[image.records[NODE][c][1]].property(b.record[1]).name == "spans";
+        const auto& propName = image.components[image.records[NODE][c][1]].property(b.record[1]).name;
+        if (instance->element.component == "Text" && propName == "spans") return true;
+        return propName == "selectedIndex";
     };
-    bool hasSpans = false;
+    bool hasDeferred = false;
     for (auto &b : instance->bindings) {
-        if (isSpanList(b)) hasSpans = true;
+        if (isDeferredBinding(b)) hasDeferred = true;
         else apply(instance, b);
     }
-    if (hasSpans)
-        for (auto &b : instance->bindings) if (isSpanList(b)) apply(instance, b);
+    if (hasDeferred)
+        for (auto &b : instance->bindings) if (isDeferredBinding(b)) apply(instance, b);
     bool conditionVisible = true;
     for (auto &b : instance->bindings)
         if (b.kind == COND && b.previous)

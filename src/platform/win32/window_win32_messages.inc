@@ -220,6 +220,9 @@
         case kOneUiBackdropRestore:
             finishInteractiveMoveBackdropRestore();
             return 0;
+        case kOneUiFrostZOrderRetry:
+            retryDeferredFrostZOrder();
+            return 0;
         case WM_TIMER:
             if (wParam == win32::SoftwareHandoffRefresh::timer) {
                 handoffRefresh_.synchronize(hwnd_, !glWorker_.ready() || glWorker_.softwareHandoffPending());
@@ -542,6 +545,11 @@
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_ACTIVATE:
+            if (LOWORD(wParam) != WA_INACTIVE && backdrop_.frostedLayer() && !hostFrostFailed_
+                && hostFrost_.ready() && !hostFrost_.visible() && !isHwndCloaked(hwnd_) && !IsIconic(hwnd_)) {
+                frostZOrderRetries_ = 0;
+                syncHostFrost(false);
+            }
             dispatchActivationChanged(LOWORD(wParam) != WA_INACTIVE);
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_SETFOCUS:
@@ -595,6 +603,7 @@
             retireAccessibilityProvider();
             return 0;
         case WM_NCDESTROY:
+            releaseCloakEventHook();
             win32::WindowBackdrop::clearDiagnostics(hwnd_);
             startupRaster_.cancel();
             textAtlasWarmup_.cancel(hwnd_);
