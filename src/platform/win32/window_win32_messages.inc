@@ -588,6 +588,7 @@
         case WM_IME_SETCONTEXT:
             return dispatchImeSetContext(wParam, lParam);
         case WM_DESTROY:
+            releaseCloakEventHook();
             hostFrost_.configure(hwnd_, 0);
             callbackWindowAlive_->store(false, std::memory_order_release);
             deferredStartupGl_.cancel();

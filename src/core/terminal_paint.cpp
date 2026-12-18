@@ -163,8 +163,8 @@ void TerminalView::paint(Canvas& canvas) {
 
     if (lineNumbersVisible_ && firstVisibleLineNumber_ != 0) {
         const float gutterWidth = lineNumberGutterWidth(metrics);
-        const Color gutterText = dim(dim(foreground_));
-        const Color separator = dim(gutterText);
+        const Color gutterText = dim(dim(foreground_, background_), background_);
+        const Color separator = dim(gutterText, background_);
         const float numberSize = std::max(8.0f, fontSize_ * 0.78f);
         for (std::uint16_t row = firstRow; row < lastRow; ++row) {
             const auto number = std::to_wstring(firstVisibleLineNumber_ + row);
@@ -210,7 +210,8 @@ void TerminalView::paint(Canvas& canvas) {
             std::swap(style.foreground, style.background);
         }
         if (hasStyle(cell, TerminalCellDim)) {
-            style.foreground = dim(style.foreground);
+            const Color effectiveBg = style.background.a > 0 ? style.background : background_;
+            style.foreground = dim(style.foreground, effectiveBg);
         }
         if (cellSelected(row, column)) {
             style.background = selectionBackground_;

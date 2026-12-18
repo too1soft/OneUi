@@ -56,6 +56,11 @@ LRESULT CALLBACK frostWindowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, msg, wp, lp);
 }
 
+bool isWindowCloaked(HWND host) noexcept {
+    DWORD cloaked = 0;
+    return host && SUCCEEDED(DwmGetWindowAttribute(host, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
+}
+
 // DesktopWindowTarget is above a window's own WGL/GDI pixels. Use a separate
 // non-activating target immediately below the main HWND, just like its shadow.
 // Neither terminal glyphs nor text input ever pass through the blur effect.
@@ -112,7 +117,7 @@ struct HostFrost::Surface {
     void place(HWND host, UINT& stage, bool squareCorners) {
         RECT rc{};
         POINT origin{};
-        if (!IsWindowVisible(host) || IsIconic(host) || !GetClientRect(host, &rc) ||
+        if (!IsWindowVisible(host) || IsIconic(host) || isWindowCloaked(host) || !GetClientRect(host, &rc) ||
             !ClientToScreen(host, &origin) || rc.right <= 0 || rc.bottom <= 0) {
             ShowWindow(window, SW_HIDE);
             return;

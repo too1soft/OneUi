@@ -44,10 +44,83 @@ private:
             || (hwnd_ && IsZoomed(hwnd_));
     }
 
+    static bool isHwndCloaked(HWND hwnd) noexcept {
+        DWORD cloaked = 0;
+        return hwnd && SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
+    }
+
+    static std::unordered_map<HWND, Win32Window*>& cloakTrackedWindows() {
+        static thread_local std::unordered_map<HWND, Win32Window*> tracked;
+        return tracked;
+    }
+
+    static void CALLBACK handleCloakWinEvent(
+        HWINEVENTHOOK,
+        DWORD event,
+        HWND hwnd,
+        LONG idObject,
+        LONG idChild,
+        DWORD,
+        DWORD) {
+        if (!hwnd || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) {
+            return;
+        }
+        auto& tracked = cloakTrackedWindows();
+        const auto it = tracked.find(hwnd);
+        if (it == tracked.end() || !it->second) {
+            return;
+        }
+        Win32Window* self = it->second;
+        if (!self->hwnd_ || self->hwnd_ != hwnd || !self->callbackWindowAlive_->load(std::memory_order_acquire)) {
+            return;
+        }
+        if (event == EVENT_OBJECT_CLOAKED) {
+            self->hostFrost_.hide();
+            if (self->shadowHwnd_ && IsWindowVisible(self->shadowHwnd_)) {
+                ShowWindow(self->shadowHwnd_, SW_HIDE);
+            }
+        } else if (event == EVENT_OBJECT_UNCLOAKED) {
+            if (self->backdrop_.frostedLayer() && !self->hostFrostFailed_) {
+                self->syncHostFrost(!self->hostFrost_.visible());
+            }
+            self->updateShadowWindow();
+        }
+    }
+
+    void ensureCloakEventHook() {
+        if (!hwnd_) {
+            return;
+        }
+        cloakTrackedWindows()[hwnd_] = this;
+        if (!cloakEventHook_) {
+            cloakEventHook_ = SetWinEventHook(
+                EVENT_OBJECT_CLOAKED,
+                EVENT_OBJECT_UNCLOAKED,
+                nullptr,
+                &Win32Window::handleCloakWinEvent,
+                GetCurrentProcessId(),
+                GetCurrentThreadId(),
+                WINEVENT_OUTOFCONTEXT);
+        }
+    }
+
+    void releaseCloakEventHook() {
+        if (hwnd_) {
+            cloakTrackedWindows().erase(hwnd_);
+        }
+        if (cloakEventHook_) {
+            UnhookWinEvent(cloakEventHook_);
+            cloakEventHook_ = nullptr;
+        }
+    }
+
     void syncHostFrost(bool rebuild) {
         const bool before = hostFrost_.visible();
         const bool wantFrost = backdrop_.frostedLayer();
         const bool square = squareFrostCorners();
+        if (wantFrost) {
+            ensureCloakEventHook();
+        }
         if (rebuild) {
             hostFrostFailed_ = false;
             hostFrost_.configure(hwnd_, wantFrost ? backdrop_.mode() : 0, square);
@@ -56,7 +129,7 @@ private:
             hostFrost_.reposition(hwnd_, square);
         }
         const bool after = hostFrost_.visible();
-        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !after) {
+        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !isHwndCloaked(hwnd_) && !after) {
             // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
             // avoid spamming WinRT init on every move/resize and fall back from
             // bare ClientAlpha to native SystemAcrylic / Accent blur.
@@ -195,13 +268,14 @@ private:
             }
             return;
         }
-        if (!hwnd_ || !IsWindowVisible(hwnd_) || IsIconic(hwnd_) ||
+        if (!hwnd_ || !IsWindowVisible(hwnd_) || IsIconic(hwnd_) || isHwndCloaked(hwnd_) ||
             borderlessMaximized_ || options_.fullscreen || cornerRadiusLogical_ <= 0.0f) {
             if (shadowHwnd_) {
                 ShowWindow(shadowHwnd_, SW_HIDE);
             }
             return;
         }
+        ensureCloakEventHook();
         ensureShadowWindow();
         if (!shadowHwnd_) {
             return;

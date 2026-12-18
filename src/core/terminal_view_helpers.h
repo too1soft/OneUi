@@ -32,10 +32,17 @@ inline bool hasStyle(const TerminalCell& cell, TerminalCellStyle style) {
     return (cell.style & static_cast<std::uint32_t>(style)) != 0;
 }
 
-inline Color dim(Color color) {
-    color.r = static_cast<std::uint8_t>(std::lround(static_cast<float>(color.r) * 0.62f));
-    color.g = static_cast<std::uint8_t>(std::lround(static_cast<float>(color.g) * 0.62f));
-    color.b = static_cast<std::uint8_t>(std::lround(static_cast<float>(color.b) * 0.62f));
+inline Color dim(Color color, Color background) {
+    // Blend 35% toward the effective cell background so SGR 2 (dim) softens
+    // contrast naturally on both dark and light themes instead of always
+    // multiplying toward black.
+    const float mix = 0.35f;
+    color.r = static_cast<std::uint8_t>(std::lround(
+        static_cast<float>(color.r) * (1.0f - mix) + static_cast<float>(background.r) * mix));
+    color.g = static_cast<std::uint8_t>(std::lround(
+        static_cast<float>(color.g) * (1.0f - mix) + static_cast<float>(background.g) * mix));
+    color.b = static_cast<std::uint8_t>(std::lround(
+        static_cast<float>(color.b) * (1.0f - mix) + static_cast<float>(background.b) * mix));
     return color;
 }
 

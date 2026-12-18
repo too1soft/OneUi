@@ -30,6 +30,7 @@
 #include <stdexcept>
 #include <iomanip>
 #include <optional>
+#include <unordered_map>
 #include "oneui/platform/window.h"
 #include "oneui/platform/dpi.h"
 
@@ -285,6 +286,7 @@ public:
     bool deferredFullPaintPending_ = false;
     win32::WindowBackdrop backdrop_;
     win32::HostFrost hostFrost_;
+    HWINEVENTHOOK cloakEventHook_ = nullptr;
     bool hostFrostFailed_ = false;
     bool backdropMoveRestorePending_ = false;
     bool interactiveResizeActive_ = false;
