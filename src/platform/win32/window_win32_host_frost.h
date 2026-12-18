@@ -31,6 +31,7 @@ public:
     void configure(HWND host, int mode, bool squareCorners = false) noexcept;
     void reposition(HWND host, bool squareCorners = false) noexcept;
     void hide() noexcept;
+    bool ready() const noexcept;
     bool visible() const noexcept;
 private:
     struct Surface;

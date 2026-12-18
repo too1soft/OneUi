@@ -119,9 +119,10 @@ public:
         }
         if (mode == mode_ && active()) return true;
         const auto tryApply = [&](Kind kind) {
-            // A style-only switch must not tear down a working blur surface.
+            // A style-only switch must not tear down a working ClientAlpha/Accent
+            // blur surface, but should allow recovering from SystemAcrylic fallback.
             if (versionBuild() >= 22000 && kind_ == kind &&
-                (kind == Kind::Accent || kind == Kind::ClientAlpha || kind == Kind::SystemAcrylic)) {
+                (kind == Kind::Accent || kind == Kind::ClientAlpha)) {
                 return true;
             }
             return applyMaterial(window, kind);

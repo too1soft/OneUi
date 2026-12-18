@@ -63,9 +63,9 @@ inline void paintLiquidGlassSheen(SkCanvas& canvas, float width, float height, b
             SkColor4f::FromColor(SkColorSetARGB(0, 190, 215, 245)),
             SkColor4f::FromColor(SkColorSetARGB(38, 8, 10, 16))}
         : std::array<SkColor4f, 3>{
-            SkColor4f::FromColor(SkColorSetARGB(84, 255, 255, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(28, 244, 250, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(22, 185, 205, 232))};
+            SkColor4f::FromColor(SkColorSetARGB(36, 255, 255, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(12, 244, 250, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(16, 175, 194, 222))};
     const SkScalar diagPos[3] = {0.0f, 0.42f, 1.0f};
     SkPaint sheenPaint;
     sheenPaint.setShader(SkGradientShader::MakeLinear(
@@ -73,14 +73,14 @@ inline void paintLiquidGlassSheen(SkCanvas& canvas, float width, float height, b
     canvas.drawRect(SkRect::MakeWH(width, height), sheenPaint);
 
     // 2) Soft top-edge refractive caustic band (simulating light entering the top glass bevel)
-    const float causticH = std::min(height * 0.14f, dark ? 68.0f : 120.0f);
+    const float causticH = std::min(height * 0.14f, dark ? 68.0f : 96.0f);
     const SkPoint topPts[2] = {SkPoint::Make(0.0f, 0.0f), SkPoint::Make(0.0f, causticH)};
     const std::array<SkColor4f, 2> topColors = dark
         ? std::array<SkColor4f, 2>{
             SkColor4f::FromColor(SkColorSetARGB(11, 225, 238, 255)),
             SkColor4f::FromColor(SkColorSetARGB(0, 225, 238, 255))}
         : std::array<SkColor4f, 2>{
-            SkColor4f::FromColor(SkColorSetARGB(72, 255, 255, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(28, 255, 255, 255)),
             SkColor4f::FromColor(SkColorSetARGB(0, 255, 255, 255))};
     SkPaint causticPaint;
     causticPaint.setShader(SkGradientShader::MakeLinear(

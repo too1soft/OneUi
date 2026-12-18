@@ -33,6 +33,8 @@ public:
         if (!hwnd_) return false;
         const bool ok = backdrop_.setDarkMode(hwnd_, dark != 0);
         if (backdrop_.active()) {
+            SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
         return ok;
@@ -129,7 +131,7 @@ private:
             hostFrost_.reposition(hwnd_, square);
         }
         const bool after = hostFrost_.visible();
-        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !isHwndCloaked(hwnd_) && !after) {
+        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !isHwndCloaked(hwnd_) && !hostFrost_.ready()) {
             // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
             // avoid spamming WinRT init on every move/resize and fall back from
             // bare ClientAlpha to native SystemAcrylic / Accent blur.

@@ -156,9 +156,14 @@ struct HostFrost::Surface {
         }
         if (!SetWindowPos(window, host, origin.x, origin.y, rc.right, rc.bottom,
             SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER)) winrt::throw_last_error();
-        // A sibling can be inserted in the gap by the shell: only a surface
-        // unexpectedly above the host would be unsafe. Never cover client UI.
-        if (GetWindow(host, GW_HWNDPREV) == window) winrt::throw_hresult(E_UNEXPECTED);
+        // A sibling can be inserted in the gap by the shell: if the frost
+        // surface transiently lands above the host during a Z-order or focus
+        // race, hide it safely instead of destroying the WinRT surface and
+        // permanently degrading to SystemAcrylic.
+        if (GetWindow(host, GW_HWNDPREV) == window) {
+            ShowWindow(window, SW_HIDE);
+            return;
+        }
         report(host, 1, S_OK, dpi);
     }
 };
@@ -199,6 +204,10 @@ void HostFrost::reposition(HWND host, bool squareCorners) noexcept {
     updating_ = false;
 }
 
+bool HostFrost::ready() const noexcept {
+    return surface_ != nullptr;
+}
+
 bool HostFrost::visible() const noexcept {
     return surface_ && IsWindowVisible(surface_->window);
 }
@@ -215,6 +224,7 @@ HostFrost::~HostFrost() = default;
 void HostFrost::configure(HWND, int, bool) noexcept {}
 void HostFrost::reposition(HWND, bool) noexcept {}
 void HostFrost::hide() noexcept {}
+bool HostFrost::ready() const noexcept { return false; }
 bool HostFrost::visible() const noexcept { return false; }
 } // namespace oneui::win32
 #endif
