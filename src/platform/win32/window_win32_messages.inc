@@ -284,9 +284,14 @@
             presentedResizeGeneration_ = liveResizeGeneration_;
             lastLiveResizePaintMs_ = 0.0;
             backdrop_.setInteractiveMove(hwnd_, true);
+            if (animationFramePending_ && !animationTimerActive_) {
+                animationTimerActive_ =
+                    SetTimer(hwnd_, kOneUiAnimationTimer, kOneUiAnimationFrameIntervalMs, nullptr) != 0;
+            }
             return 0;
         case WM_EXITSIZEMOVE: {
             interactiveResizeActive_ = false;
+            updateShadowWindow();
             if (backdrop_.needsInteractiveMoveStepDown()) {
                 backdropMoveRestorePending_ = true;
                 if (!PostMessageW(hwnd_, kOneUiBackdropRestore, 0, 0)) {
@@ -467,8 +472,9 @@
             }
             if (wParam != SIZE_MINIMIZED) {
                 applyRoundedCorners(); // 尺寸变化后重算圆角区域，避免拉伸/露白
-                if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)) {
-                    syncHostFrost(!hostFrost_.visible() && !hostFrostFailed_);
+                if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)
+                    && !hostFrost_.ready() && !hostFrostFailed_) {
+                    syncHostFrost(true);
                 }
                 scheduleClientSizeChanged();
             }

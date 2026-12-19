@@ -230,12 +230,12 @@
         borderlessMaximized_ = false;
         if (!SetWindowPos(
                 hwnd_,
-                options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                nullptr,
                 targetLeft,
                 targetTop,
                 restoreWidth,
                 restoreHeight,
-                SWP_NOOWNERZORDER | SWP_NOACTIVATE)) {
+                SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE)) {
             borderlessMaximized_ = wasBorderlessMaximized;
             applyingWindowState_ = false;
             windowStatePaintPending_ = false;
@@ -470,12 +470,12 @@
             syncFullscreenDwmComposition(rectCoversMonitor(work, monitorInfo.rcMonitor));
             SetWindowPos(
                 hwnd_,
-                options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                nullptr,
                 work.left,
                 work.top,
                 work.right - work.left,
                 work.bottom - work.top,
-                SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+                SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
             finishWindowStateChange();
             return;
         }
@@ -484,12 +484,12 @@
         syncFullscreenDwmComposition(false);
         SetWindowPos(
             hwnd_,
-            options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+            nullptr,
             savedBorderlessRect_.left,
             savedBorderlessRect_.top,
             savedBorderlessRect_.right - savedBorderlessRect_.left,
             savedBorderlessRect_.bottom - savedBorderlessRect_.top,
-            SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
         finishWindowStateChange();
     }
 
@@ -515,6 +515,7 @@
         }
 
         windowStatePaintPending_ = false;
+        deliverClientSizeChanged();
         InvalidateRect(hwnd_, nullptr, FALSE);
         flushInteractivePaint();
         resetCursorAfterStateChange();

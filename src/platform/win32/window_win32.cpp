@@ -244,6 +244,7 @@ public:
     bool pendingMaximized_ = false;
     float cornerRadiusLogical_ = 0.0f;
     DWORD sizeIndependentCornerPreference_ = 0;
+    bool hasWindowRgn_ = false;
     bool closeToTray_ = false;
     bool trayEnabled_ = false;
     std::vector<TrayMenuItem> trayMenu_;
@@ -287,6 +288,7 @@ public:
     win32::WindowBackdrop backdrop_;
     win32::HostFrost hostFrost_;
     bool hostFrostFailed_ = false;
+    bool hostFrostBound_ = false;
     std::uint8_t frostZOrderRetries_ = 0;
     bool backdropMoveRestorePending_ = false;
     bool interactiveResizeActive_ = false;

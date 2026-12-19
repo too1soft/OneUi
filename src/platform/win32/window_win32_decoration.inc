@@ -133,16 +133,24 @@ private:
     }
 
     void syncHostFrost(bool rebuild) {
-        const bool before = hostFrost_.visible();
         const bool wantFrost = backdrop_.frostedLayer();
         const bool square = squareFrostCorners();
         if (wantFrost) {
             ensureCloakEventHook();
         }
+        if (!wantFrost) {
+            const bool wasBound = std::exchange(hostFrostBound_, false);
+            hostFrost_.configure(hwnd_, 0, square);
+            if (wasBound) {
+                backdrop_.rebindFrostSource(hwnd_);
+            }
+            return;
+        }
         if (rebuild) {
             hostFrostFailed_ = false;
+            hostFrostBound_ = false;
             frostZOrderRetries_ = 0;
-            hostFrost_.configure(hwnd_, wantFrost ? backdrop_.mode() : 0, square);
+            hostFrost_.configure(hwnd_, backdrop_.mode(), square);
         } else {
             if (hostFrostFailed_) return;
             hostFrost_.reposition(hwnd_, square);
@@ -151,24 +159,29 @@ private:
         if (after) {
             frostZOrderRetries_ = 0;
         }
-        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !isHwndCloaked(hwnd_)) {
+        if (hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !isHwndCloaked(hwnd_)) {
             if (!hostFrost_.ready()) {
                 // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
                 // avoid spamming WinRT init on every move/resize and fall back from
                 // bare ClientAlpha to native SystemAcrylic / Accent blur.
                 hostFrostFailed_ = true;
+                hostFrostBound_ = false;
                 backdrop_.fallbackWithoutFrost(hwnd_);
+                return;
             } else if (hostFrost_.zOrderDeferred()) {
                 if (frostZOrderRetries_ < 3 && PostMessageW(hwnd_, kOneUiFrostZOrderRetry, 0, 0)) {
                     ++frostZOrderRetries_;
                 } else {
                     hostFrost_.configure(hwnd_, 0);
                     hostFrostFailed_ = true;
+                    hostFrostBound_ = false;
                     backdrop_.fallbackWithoutFrost(hwnd_);
+                    return;
                 }
             }
         }
-        if ((after && (!before || rebuild)) || (before && !after)) {
+        if (after && !hostFrostBound_) {
+            hostFrostBound_ = true;
             backdrop_.rebindFrostSource(hwnd_);
         }
     }
@@ -226,7 +239,9 @@ private:
             // SetWindowRgn can dispatch messages synchronously.
             sizeIndependentCornerPreference_ =
                 dwmRounded || cornerRadiusLogical_ <= 0.0f ? pref : 0;
-            if (!SetWindowRgn(hwnd_, nullptr, TRUE)) sizeIndependentCornerPreference_ = 0;
+            if (std::exchange(hasWindowRgn_, false)) {
+                if (!SetWindowRgn(hwnd_, nullptr, TRUE)) sizeIndependentCornerPreference_ = 0;
+            }
             shadowActive_ = false;
             updateShadowWindow();
             return;
@@ -244,7 +259,9 @@ private:
         }
         const int d = logicalToPhysicalCeil(cornerRadiusLogical_ * 2.0f);
         HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
-        SetWindowRgn(hwnd_, rgn, TRUE); // 系统接管 rgn 生命周期，不需手动 DeleteObject
+        if (SetWindowRgn(hwnd_, rgn, TRUE)) { // 系统接管 rgn 生命周期，不需手动 DeleteObject
+            hasWindowRgn_ = true;
+        }
         // 区域裁剪丢掉了 DWM 投影，启用伴随分层窗口补一层柔光投影。
         shadowActive_ = true;
         updateShadowWindow();
@@ -336,6 +353,12 @@ private:
                          SWP_NOACTIVATE | SWP_NOREDRAW | SWP_SHOWWINDOW);
             return;
         }
+        if (interactiveResizeActive_) {
+            // Avoid 2M-pixel CPU SDF shadow rasterization on every mouse step
+            // while dragging Win10 borders; WM_EXITSIZEMOVE rebuilds it once.
+            ShowWindow(shadowHwnd_, SW_HIDE);
+            return;
+        }
 
         // 构建逐像素预乘 BGRA 位图：主窗圆角轮廓外用有向距离场做柔光衰减。
         const win32::RoundedWindowShadow shadow(mw, mh, radius, static_cast<float>(margin),
@@ -358,9 +381,19 @@ private:
             return;
         }
         auto* px = static_cast<uint32_t*>(bits);
+        const int rPad = static_cast<int>(std::ceil(radius)) + 2;
+        const int innerLeft = margin + rPad;
+        const int innerRight = W - margin - rPad;
+        const int innerTop = margin + rPad;
+        const int innerBottom = H - margin - rPad;
         for (int y = 0; y < H; ++y) {
             const float fy = static_cast<float>(y - margin) + 0.5f;
+            const bool insideY = y >= innerTop && y < innerBottom && innerLeft < innerRight;
             for (int x = 0; x < W; ++x) {
+                if (insideY && x >= innerLeft && x < innerRight) {
+                    px[static_cast<size_t>(y) * W + x] = 0;
+                    continue;
+                }
                 const float fx = static_cast<float>(x - margin) + 0.5f;
                 // 预乘黑色：RGB=0，仅 alpha 生效。
                 px[static_cast<size_t>(y) * W + x] = static_cast<uint32_t>(shadow.alphaAt(fx, fy)) << 24;

@@ -187,7 +187,9 @@
     // Arms the frame timer for the next display refresh, or for `notBeforeMs`
     // when that is later.
     bool armAnimationFrameTimer(double notBeforeMs = 0.0) {
-        if (!animationFrameTimer_) {
+        // USER32's modal move/size loop dispatches WM_TIMER but never waits on
+        // animationFrameTimer_; fall back to SetTimer while interactively sizing.
+        if (!animationFrameTimer_ || interactiveResizeActive_) {
             return false;
         }
 

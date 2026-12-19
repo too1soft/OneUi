@@ -86,6 +86,11 @@ struct HostFrost::Surface {
     UINT dpi = 0;
     int styleMode = 1;
     DWORD cornerPref = 0;
+    int lastX = INT_MIN;
+    int lastY = INT_MIN;
+    int lastW = -1;
+    int lastH = -1;
+    UINT reportedDpi = 0;
 
     ~Surface() {
         if (window) ShowWindow(window, SW_HIDE);
@@ -120,6 +125,8 @@ struct HostFrost::Surface {
         if (!IsWindowVisible(host) || IsIconic(host) || isWindowCloaked(host) || !GetClientRect(host, &rc) ||
             !ClientToScreen(host, &origin) || rc.right <= 0 || rc.bottom <= 0) {
             ShowWindow(window, SW_HIDE);
+            lastW = -1;
+            lastH = -1;
             return false;
         }
         stage = 6;
@@ -150,21 +157,37 @@ struct HostFrost::Surface {
         }
         // Do not change band or steal activation when the host is pinned.
         const auto hostTop = GetWindowLongPtrW(host, GWL_EXSTYLE) & WS_EX_TOPMOST;
-        if (hostTop != (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
+        const bool topChanged = hostTop != (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST);
+        if (topChanged) {
             if (!SetWindowPos(window, hostTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                     SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW)) winrt::throw_last_error();
         }
-        if (!SetWindowPos(window, host, origin.x, origin.y, rc.right, rc.bottom,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER)) winrt::throw_last_error();
+        const bool alreadyBelow = !topChanged && IsWindowVisible(window) && GetWindow(host, GW_HWNDNEXT) == window;
+        const bool sameBounds = origin.x == lastX && origin.y == lastY && rc.right == lastW && rc.bottom == lastH;
+        if (!alreadyBelow || !sameBounds) {
+            const UINT posFlags = SWP_NOACTIVATE | SWP_NOOWNERZORDER
+                | (alreadyBelow ? SWP_NOZORDER : SWP_SHOWWINDOW);
+            if (!SetWindowPos(window, alreadyBelow ? nullptr : host, origin.x, origin.y, rc.right, rc.bottom,
+                posFlags)) winrt::throw_last_error();
+            lastX = origin.x;
+            lastY = origin.y;
+            lastW = rc.right;
+            lastH = rc.bottom;
+        }
         // A sibling can be inserted in the gap by the shell: if the frost
         // surface transiently lands above the host during a Z-order or focus
         // race, hide it safely instead of destroying the WinRT surface and
         // permanently degrading to SystemAcrylic.
         if (GetWindow(host, GW_HWNDPREV) == window) {
             ShowWindow(window, SW_HIDE);
+            lastW = -1;
+            lastH = -1;
             return true;
         }
-        report(host, 1, S_OK, dpi);
+        if (reportedDpi != dpi) {
+            report(host, 1, S_OK, dpi);
+            reportedDpi = dpi;
+        }
         return false;
     }
 };
@@ -221,7 +244,11 @@ bool HostFrost::zOrderDeferred() const noexcept {
 
 void HostFrost::hide() noexcept {
     zOrderDeferred_ = false;
-    if (surface_) ShowWindow(surface_->window, SW_HIDE);
+    if (surface_) {
+        surface_->lastW = -1;
+        surface_->lastH = -1;
+        ShowWindow(surface_->window, SW_HIDE);
+    }
 }
 } // namespace oneui::win32
 #else
