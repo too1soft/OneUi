@@ -1,6 +1,8 @@
+#include "../src/platform/linux/wheel_linux.h"
 #include "internal/input_layout.h"
 #include "oneui/controls/form_field.h"
 #include "oneui/controls/popup.h"
+#include "oneui/controls/terminal_view.h"
 #include "oneui/controls/text_field.h"
 #include "oneui/view.h"
 #include <iostream>
@@ -209,6 +211,35 @@ void popupAndFormFieldForwardImeComposition() {
             "committed Chinese text lands in TextField inside Popup + FormField");
     }
 }
+void linuxMouseWheelNormalizesToSingleLogicalStep() {
+    using namespace platform::linux_wheel;
+    check(isWheelButton(4) && isWheelButton(5) && isWheelButton(6) && isWheelButton(7) &&
+              !isWheelButton(1) && !isWheelButton(3),
+          "X11 recognizes buttons 4..7 as wheel buttons without eating clicks");
+    check(x11VerticalWheelSteps(4) == 1.0f && x11VerticalWheelSteps(5) == -1.0f &&
+              x11VerticalWheelSteps(6) == 0.0f && x11VerticalWheelSteps(7) == 0.0f,
+          "X11 vertical wheel normalizes to +-1.0 logical notch instead of +-40");
+
+    WaylandWheelAccumulator wayland{};
+    wayland.addDiscreteY(1);
+    wayland.addAxisY(15.0);
+    check(wayland.consumeFrameSteps() == -1.0f,
+          "Wayland discrete physical wheel notch normalizes to -1.0 step regardless of 15px axis");
+    wayland.addAxisY(-40.0);
+    check(wayland.consumeFrameSteps() == 1.0f,
+          "Wayland continuous touchpad 40 surface points normalize to +1.0 step");
+    check(waylandLegacyAxisSteps(15.0) == -1.0f,
+          "Wayland legacy pre-v5 axis normalizes 15 surface units to -1.0 step");
+
+    TerminalView terminal;
+    terminal.setFrame({0, 0, 320, 200});
+    int scrolledRows = 0;
+    terminal.setOnScroll([&](int rows) { scrolledRows += rows; });
+    MouseWheelEvent upNotch{{20, 20}, x11VerticalWheelSteps(4)};
+    terminal.onMouseWheel(upNotch);
+    check(scrolledRows == 3,
+          "TerminalView scrolls 3 rows per Linux wheel notch (matching Win32/macOS)");
+}
 } // namespace
 int main() {
     deepMenuGeometry();
@@ -216,5 +247,6 @@ int main() {
     foreignAnchorIsNotAdopted();
     sizeObserverCanReplaceAndCloseContent();
     popupAndFormFieldForwardImeComposition();
+    linuxMouseWheelNormalizesToSingleLogicalStep();
     return failures ? 1 : 0;
 }

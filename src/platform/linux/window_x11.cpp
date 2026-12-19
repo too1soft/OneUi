@@ -1,5 +1,6 @@
 #include "internal/unicode.h"
 #include "linux_runtime.h"
+#include "wheel_linux.h"
 #include "x11_error_scope.h"
 #include "platform/shared/desktop_window.h"
 #include "platform/shared/key_mapping.h"
@@ -699,9 +700,10 @@ class X11Window final : public platform::DesktopWindow {
     void pointer(int x, int y, int action, unsigned int state, unsigned int button, Time time) {
         const auto alive = lifetime_;
         Point point{x / scale_, y / scale_};
-        if (button == 4 || button == 5) {
-            if (action == 1)
-                wheel({point, button == 4 ? 40.f : -40.f, bool(state & ShiftMask), bool(state & ControlMask),
+        if (platform::linux_wheel::isWheelButton(button)) {
+            const float steps = platform::linux_wheel::x11VerticalWheelSteps(button);
+            if (action == 1 && steps != 0.0f)
+                wheel({point, steps, bool(state & ShiftMask), bool(state & ControlMask),
                        bool(state & Mod1Mask), nowMs()});
             return;
         }

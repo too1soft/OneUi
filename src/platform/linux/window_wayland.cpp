@@ -1,6 +1,7 @@
 #include "internal/unicode.h"
 #include "linux_runtime.h"
 #include "keyboard_wayland.h"
+#include "wheel_linux.h"
 #include "oneui/controls/window_title_bar.h"
 #include "data_device_wayland.h"
 #include "platform/shared/desktop_window.h"
@@ -97,6 +98,7 @@ class WaylandConnection final : public Connection {
     WaylandWindow *pointerFocus = nullptr;
     WaylandWindow *textFocus = nullptr;
     Point pointerPosition{};
+    platform::linux_wheel::WaylandWheelAccumulator pendingWheel{};
     uint32_t serial = 0, pointerSerial = 0;
     xkb_context *xkb = nullptr;
     xkb_keymap *keymap = nullptr;
@@ -737,6 +739,7 @@ void WaylandConnection::seatCapabilities(void *data, wl_seat *seat, uint32_t cap
             },
             [](void *d, wl_pointer *, uint32_t, wl_surface *) {
                 auto &c = *static_cast<WaylandConnection *>(d);
+                c.pendingWheel.reset();
                 if (c.pointerFocus)
                     c.pointerFocus->mouse({{-1, -1}, MouseButton::None}, 0);
                 c.pointerFocus = nullptr;
@@ -759,18 +762,37 @@ void WaylandConnection::seatCapabilities(void *data, wl_seat *seat, uint32_t cap
                     c.pointerFocus->button(serial, button, state == WL_POINTER_BUTTON_STATE_PRESSED);
                 c.syncInput();
             },
-            [](void *d, wl_pointer *, uint32_t, uint32_t axis, wl_fixed_t value) {
+            [](void *d, wl_pointer *p, uint32_t, uint32_t axis, wl_fixed_t value) {
                 auto &c = *static_cast<WaylandConnection *>(d);
-                if (c.pointerFocus && axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
-                    c.pointerFocus->wheel({c.pointerPosition, -float(wl_fixed_to_double(value)), c.shift,
-                                           c.control, c.alt, platform::DesktopWindow::nowMs()});
+                if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL)
+                    return;
+                const double delta = wl_fixed_to_double(value);
+                if (wl_pointer_get_version(p) >= WL_POINTER_AXIS_FRAME_SINCE_VERSION) {
+                    c.pendingWheel.addAxisY(delta);
+                } else if (c.pointerFocus) {
+                    const float steps = platform::linux_wheel::waylandLegacyAxisSteps(delta);
+                    if (steps != 0.0f)
+                        c.pointerFocus->wheel({c.pointerPosition, steps, c.shift, c.control, c.alt,
+                                               platform::DesktopWindow::nowMs()});
+                }
             },
-            [](void *, wl_pointer *) {},
+            [](void *d, wl_pointer *) {
+                auto &c = *static_cast<WaylandConnection *>(d);
+                const float steps = c.pendingWheel.consumeFrameSteps();
+                if (steps != 0.0f && c.pointerFocus)
+                    c.pointerFocus->wheel({c.pointerPosition, steps, c.shift, c.control, c.alt,
+                                           platform::DesktopWindow::nowMs()});
+            },
             [](void *, wl_pointer *, uint32_t) {},
             [](void *, wl_pointer *, uint32_t, uint32_t) {},
-            [](void *, wl_pointer *, uint32_t, int32_t) {}};
+            [](void *d, wl_pointer *, uint32_t axis, int32_t discrete) {
+                auto &c = *static_cast<WaylandConnection *>(d);
+                if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
+                    c.pendingWheel.addDiscreteY(discrete);
+            }};
         wl_pointer_add_listener(c.pointerObject, &listener, &c);
     } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && c.pointerObject) {
+        c.pendingWheel.reset();
         releasePointer(c.pointerObject);
         c.pointerObject = nullptr;
         c.pointerFocus = nullptr;
