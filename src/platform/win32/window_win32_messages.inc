@@ -507,21 +507,24 @@
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_NCCALCSIZE:
             // 无边框窗口带着 WS_THICKFRAME(为拿 DWM 投影)，这里把非客户区尺寸清零，
-            // 使客户区铺满整个窗口——投影保留、可见边框消失。常规最大化走自定义逻辑
-            // (applyBorderlessMaximize，摆到工作区，IsZoomed 恒 false)，此时直接铺满。
-            if (wParam == TRUE && options_.borderless) {
+            // 使客户区铺满整个窗口——投影保留、可见边框消失。注意 CreateWindowExW 首次
+            // 计算客户区时发送的是 wParam == FALSE (lParam 为 RECT*)，也必须一并处理，
+            // 否则初始 GetClientRect 会比窗口小一圈 WS_THICKFRAME 边框。
+            if (options_.borderless) {
                 if (!options_.fullscreen && IsZoomed(hwnd_)) {
                     // 兜底：若经由 Aero Snap 贴顶等路径进入真·系统最大化，系统会把窗口
                     // 摆成工作区外溢一圈边框。此时必须按边框厚度内缩，否则内容被屏幕边缘
                     // 裁掉、标题栏按钮跑到屏幕外。
-                    auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
+                    auto* rect = wParam == TRUE
+                        ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0]
+                        : reinterpret_cast<RECT*>(lParam);
                     const UINT dpi = static_cast<UINT>(std::lround(normalizedDpiScale() * kDefaultDpi));
                     const int fx = frameMetricForDpi(SM_CXSIZEFRAME, dpi) + frameMetricForDpi(SM_CXPADDEDBORDER, dpi);
                     const int fy = frameMetricForDpi(SM_CYSIZEFRAME, dpi) + frameMetricForDpi(SM_CXPADDEDBORDER, dpi);
-                    p->rgrc[0].left += fx;
-                    p->rgrc[0].right -= fx;
-                    p->rgrc[0].top += fy;
-                    p->rgrc[0].bottom -= fy;
+                    rect->left += fx;
+                    rect->right -= fx;
+                    rect->top += fy;
+                    rect->bottom -= fy;
                 }
                 return 0;
             }
