@@ -767,7 +767,7 @@ void WaylandConnection::seatCapabilities(void *data, wl_seat *seat, uint32_t cap
                 if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL)
                     return;
                 const double delta = wl_fixed_to_double(value);
-                if (wl_pointer_get_version(p) >= WL_POINTER_AXIS_FRAME_SINCE_VERSION) {
+                if (wl_pointer_get_version(p) >= WL_POINTER_FRAME_SINCE_VERSION) {
                     c.pendingWheel.addAxisY(delta);
                 } else if (c.pointerFocus) {
                     const float steps = platform::linux_wheel::waylandLegacyAxisSteps(delta);
