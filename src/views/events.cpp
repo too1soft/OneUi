@@ -1,5 +1,5 @@
 #include "oneui/component_selection.h"
-#include "runtime.h"
+#include "picker_cache.h"
 #include "pointer_event_slots.h"
 #include "viewport_event_slot.h"
 #include "rich_table_events.inc"
@@ -32,6 +32,8 @@ void Runtime::wire(const std::shared_ptr<Instance> &instance) {
                         // rejects or normalizes it back to the prior model value,
                         // the next flush sees the mismatch and snaps the widget back.
                         b.previous = value;
+                        if (ONEUI_COMPONENT_IS(item->element.component, Slider) && item->pickerCache && value.tag == 3)
+                            item->pickerCache->value = value.number;
                         runtime->set(scope, b.record[2], value);
                     }
         } catch (const Failure &e) {
