@@ -14,6 +14,6 @@
     "toolsetVersion": "",
     "windowsSdkVersion": "",
     "runtimeLibrary": "MultiThreaded",
-    "architectures": ["x86", "x64"]
+    "architectures": ["x86", "x64", "arm64"]
   }
 }

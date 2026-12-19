@@ -11,6 +11,9 @@ struct WidgetHost::State {
     unsigned dispatchDepth = 0;
     bool touchScrolling = false;
     TouchScroll scroll;
+    bool hasAppliedEnv = false;
+    float appliedScale = 0.0f;
+    Rect appliedFrame{};
 };
 namespace {
 class DispatchScope {
@@ -74,6 +77,9 @@ OneUiMobileResult WidgetHost::setContent(std::shared_ptr<Widget> content) {
     state->runtime.cancelPointers();
     state->scroll.reset();
     state->runtime.setAnimating(false);
+    state->hasAppliedEnv = false;
+    state->appliedScale = 0.0f;
+    state->appliedFrame = {};
     state->content = std::move(content);
     if (state->content) {
         std::weak_ptr<State> weak = state;
@@ -141,11 +147,19 @@ OneUiMobileResult WidgetHost::paintWhenNeeded(const std::function<Canvas *()> &f
     DispatchScope scope(state->dispatchDepth);
     try {
         state->runtime.setAnimating(false);
-        content->setTextEnvironment(content->textFontFamily(), frame.scale);
+        if (!state->hasAppliedEnv || state->appliedScale != frame.scale) {
+            content->setTextEnvironment(content->textFontFamily(), frame.scale);
+            state->hasAppliedEnv = true;
+            state->appliedScale = frame.scale;
+        }
         if (!state->alive)
             return ONEUI_MOBILE_INVALID_STATE;
-        content->setFrame(
-            {frame.content_x, frame.content_y, frame.content_width, frame.content_height});
+        const Rect nextFrame{frame.content_x, frame.content_y, frame.content_width, frame.content_height};
+        if (state->appliedFrame.x != nextFrame.x || state->appliedFrame.y != nextFrame.y ||
+            state->appliedFrame.width != nextFrame.width || state->appliedFrame.height != nextFrame.height) {
+            content->setFrame(nextFrame);
+            state->appliedFrame = nextFrame;
+        }
         if (!state->alive)
             return ONEUI_MOBILE_INVALID_STATE;
         // Native display timestamps can use a different epoch. Existing widgets

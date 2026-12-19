@@ -364,8 +364,12 @@ void DesktopWindow::setFrameIntervalMs(double interval) {
     nextFrameMs_ = std::min(nextFrameMs_, nowMs() + interval);
 }
 Size DesktopWindow::clientPixelSize() const {
-    const auto client = clientSize();
-    return {std::ceil(client.width * dpiScale()), std::ceil(client.height * dpiScale())};
+    // UI zoom affects layout, never the native backing store. Dividing by
+    // contentScale_ and multiplying it back can add a pixel after ceil().
+    auto size = surfacePixelSize();
+    if (const float chrome = chromeHeight(); chrome > 0.f)
+        size.height = std::ceil(std::max(1.f, logicalSize_.height - chrome) * scale_);
+    return size;
 }
 void DesktopWindow::resize(Size size, float scale) {
     queueStateChange();

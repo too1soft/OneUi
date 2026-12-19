@@ -22,13 +22,13 @@ class PE:
         if self.data[pe:pe + 4] != b"PE\0\0":
             raise PEError("missing PE signature")
         machine, count = self.unpack(pe + 4, "HH")
-        if machine not in (0x14C, 0x8664):
+        if machine not in (0x14C, 0x8664, 0xAA64):
             raise PEError(f"unsupported machine 0x{machine:x}")
-        self.arch = {0x14C: "x86", 0x8664: "x64"}[machine]
+        self.arch = {0x14C: "x86", 0x8664: "x64", 0xAA64: "arm64"}[machine]
         optional_size = self.number(pe + 20, "H")
         opt = pe + 24
         magic = self.number(opt, "H")
-        if (magic, machine) not in ((0x10B, 0x14C), (0x20B, 0x8664)):
+        if (magic, machine) not in ((0x10B, 0x14C), (0x20B, 0x8664), (0x20B, 0xAA64)):
             raise PEError("machine and optional header disagree")
         self.width = 4 if magic == 0x10B else 8
         self.base = self.number(opt + (28 if self.width == 4 else 24), "I" if self.width == 4 else "Q")

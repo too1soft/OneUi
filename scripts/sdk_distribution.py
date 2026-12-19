@@ -38,6 +38,12 @@ def cmake_files(platform, architecture, linkage, archives, system, frameworks, v
     if platform == "windows":
         lines += ["if(NOT MSVC)", '  message(FATAL_ERROR "This OneUI SDK requires MSVC")', "endif()",
                   'set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")']
+        if architecture in ("arm64", "x86_64"):
+            expected = "ARM64" if architecture == "arm64" else "x64"
+            lines += ['set(_oneui_arch "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")',
+                      'if(NOT _oneui_arch)', '  set(_oneui_arch "${CMAKE_C_COMPILER_ARCHITECTURE_ID}")', 'endif()',
+                      'if(_oneui_arch AND NOT _oneui_arch STREQUAL "' + expected + '")',
+                      '  message(FATAL_ERROR "OneUI SDK requires MSVC target ' + expected + '")', 'endif()']
     if platform == "macos" and architecture == "arm64":
         lines += ['if(CMAKE_OSX_ARCHITECTURES AND NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")',
                   '  message(FATAL_ERROR "This OneUI SDK contains arm64 only")', "endif()"]

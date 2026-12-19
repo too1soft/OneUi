@@ -141,7 +141,7 @@ func verifyManifest(root, appKey, publicKey, product, client, installedFile stri
 	if manifest.SchemaVersion != 1 || manifest.Product != product || manifest.ClientType != client || manifest.Version == "" || !validDigest(manifest.BuildID) || len(manifest.Files) == 0 || len(manifest.Files) > 65536 {
 		return manifest, errors.New("invalid signed product identity")
 	}
-	if manifest.Profile != "legacy" && manifest.Profile != "modern" || manifest.Architecture != "x86" && manifest.Architecture != "x86_64" {
+	if manifest.Profile != "legacy" && manifest.Profile != "modern" || manifest.Architecture != "x86" && manifest.Architecture != "x86_64" && !(manifest.Profile == "modern" && manifest.Architecture == "arm64") {
 		return manifest, errors.New("unsupported build variant")
 	}
 	minimum := map[string]string{"legacy": "6.1.7601", "modern": "10.0.0"}[manifest.Profile]
@@ -185,6 +185,8 @@ func verifyManifest(root, appKey, publicKey, product, client, installedFile stri
 			want := uint16(pe.IMAGE_FILE_MACHINE_I386)
 			if manifest.Architecture == "x86_64" {
 				want = pe.IMAGE_FILE_MACHINE_AMD64
+			} else if manifest.Architecture == "arm64" {
+				want = pe.IMAGE_FILE_MACHINE_ARM64
 			}
 			if machine != want {
 				return manifest, errors.New("payload mixes architectures")
@@ -229,8 +231,8 @@ func (m BuildManifest) ValidateHost(host Identity) error {
 	if m.Architecture != host.ProcessArchitecture {
 		return errors.New("program architecture differs from package")
 	}
-	if m.Architecture == "x86_64" && host.NativeArchitecture != "x86_64" {
-		return errors.New("64-bit package requires 64-bit Windows")
+	if m.Architecture != host.NativeArchitecture && !(m.Architecture == "x86" && host.NativeArchitecture == "x86_64") {
+		return errors.New("package architecture does not match Windows")
 	}
 	if m.Profile == "modern" && host.DefaultProfile != "modern" {
 		return errors.New("this package requires Windows 10 or later")

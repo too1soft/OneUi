@@ -68,6 +68,8 @@ def prepare(packages, version, targets, published_at, output):
         raise ValueError('Packages have differing source trees')
     if not re.fullmatch('[0-9a-f]{40}', release['sourceCommit']):
         raise ValueError('Missing source revision')
+    if 'windows-modern-arm64' in targets:
+        release['notes'].insert(0, 'Windows ARM64 适用于搭载 ARM64 处理器的 Windows 10 和 Windows 11 设备。')
     release['notes'] += [
         'ABI ' + str(release['abi']) + '；头文件、Rust 包与 DLL 必须成套升级，不可混用历史版本。',
         '预编译包适用于所列目标；组件扩展需匹配 SDK ABI 和 C++ 工具链。']

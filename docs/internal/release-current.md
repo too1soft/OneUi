@@ -1,8 +1,37 @@
 # 当前发布记录
 
+## 2026-12-07 · SDK preview.7 与官网/CLI preview.9
+
+正式入口为 [下载中心](https://oneui.too1.net/downloads)。下一次发布前重新读取生产 API 和 Git 状态。
+
+| 交付 | 范围 | 来源提交 |
+| --- | --- | --- |
+| 核心 SDK 0.1.0-preview.7，ABI 47 | Windows 10+ x64、macOS 13+ arm64 动态和静态包，另有 Windows DLL | `1bf7bdade923cab1ac3909c11046bb1b3dc3dd74` |
+| 官网与 CLI 0.1.0-preview.9 | Windows x64、Linux x64、macOS arm64 | `3689345cf54c82e5b7316615c0ef276910bec97e` |
+
+四个 SDK 包均为干净提交，`sourceTreeSha256` 为 `2763b49eecd6d967ace514615104a39a87e9167491e6834a792339ae3d58ad4c`。官网构建后仅修订符号清单、旧模板兼容与测试，公开文档和官网代码相同。插件和历史下载保持原版。核心包未做正式发布签名或 Mac 公证，Win7、Windows x86 与 Linux 核心 SDK 仍使用历史版本。
+
+### 兼容性和验证
+
+- 核对 DLL 实际导出后补录 `oneui_label_set_selectable`，去除重复的指针释放回调记录。旧 Text v5 描述按完整字段匹配，保留原始二进制样本，并对 Text v6 的 selectable 属性单独做字节比较。
+- Windows Release 全量 CTest 128/128 通过。两项本地补丁测试在 CMake 子进程丢失空 Git 配置值时失败，隔离进程级 Git 覆盖后重跑通过。macOS 15.5 arm64 原生回归 14/14 通过。
+- 两端的动态和静态 ZIP 都通过 C、C++ 和 Rust 消费者编译运行。两端使用正式 CLI 从公网获取 SDK 和 Status 0.1.1，独立组件编译运行及离线恢复通过。
+- Nuxt 生成 248 条路由，Go 测试与 30 项发布脚本回归通过。Chrome 在 1440px 和 390px 下检查四组下载链接、命令和六份文档，未发现横向溢出。
+- 先切换 SDK，再以 `--site-only` 发布官网/CLI。重启时曾短暂返回 502，恢复后健康状态为 ok。服务校验 7 个 SDK 版本、73 个下载项，公网复核四个 ZIP、独立 DLL 和工具目录全部 16 个文件的完整 SHA256。
+
+### 交付和证据
+
+正式 SDK 在 `D:/oneui-sdk/dist/0.1.0-preview.7`，官网/CLI 在 `D:/oneui-sdk/src/dist/oneui-tools/0.1.0-preview.9`。证据目录为 `D:/oneui-sdk/release-current`。
+
+- `sdk-preview7-publication.json`、`portal-preview9-publication.json`、`public-preview7-verification.json`、`browser-preview9.json`。
+- `ctest-final7-summary.log`、`native-macos-final7-verification.json`、`consumer-final7-report.json`、`rust-consumer-final7-report.json`、`status-public-preview9-{windows,macos}.json`。
+- Mac 回收约 1 GiB 的验证缓存和未发布候选。Windows 自动审批返回 `blocked by policy`，保留 816,743,775 字节的本次冻结输入、未发布候选和公网测试副本，路径与占用见 `cleanup-windows-preview7.json`。下次打包先检查固定目录归属和占用。
+
+## 历史发布 · 2026-11-29
+
 2026-11-29，生产入口 `https://oneui.too1.net`。本文件记录已完成的真实交付；下一次发布应重新读取生产 API 与当前 Git 状态。
 
-## 版本与来源
+### 版本与来源
 
 | 交付 | 版本 / ABI | 明确来源提交 |
 | --- | --- | --- |
@@ -17,7 +46,7 @@
 
 主线包含 plugin-ecosystem、group-feedback-beta-4.0.4、release-preview5、最新视图/渲染开发及远程平台 SDK 工作。六个旧检出中的残留修改先提交保存，再合并；与后续实现重复的旧快照保留其原始父提交，采用当前实现，避免恢复重复定义和旧 ABI。验收时逐一核对 16 个链接工作区及额外独立检出，要求其 HEAD 都是远端 main 的祖先，且 `git status --porcelain` 为空。
 
-## 实际验证
+### 实际验证
 
 - Windows：127 项 CTest 全部通过；排队软件绘制的输入顺序用例连续 5 次通过；模板编译测试使用匹配 MSVC 环境和足够超时。
 - Mac：14 项原生回归（Cocoa、Metal、软件/GPU 绘制、视图、组件、ABI），独立 Bundle 组件、Rust ABI 布局/签名通过。
@@ -29,7 +58,7 @@
 
 Mac 原生验证机为 macOS 15.5 / arm64，SDK 部署目标为 13.0。上述验收不等于 Intel Mac、正式 Developer ID/公证、最新 Win7 或最新 Linux 核心 SDK；历史目标及版本保留。
 
-## 生产事务与证据
+### 生产事务与证据
 
 先发布核心 SDK，再以 `--site-only` 发布官网/CLI 和 Status，保留旧 SDK、插件与工具记录。生产自检返回 `OK: 6 releases, 65 verified downloads`，健康状态为 `ok`、程序 preview.8；新文件的公网完整 SHA256 与本地产物一致。
 

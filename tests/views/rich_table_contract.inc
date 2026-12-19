@@ -1,4 +1,35 @@
+static void wheelBindingRefreshContract() {
+    oneui::ui::Mount mount({},std::make_shared<oneui::ui::StyleRegistry>(),{});
+    auto check=[&](const auto& control,const char* name) {
+        oneui::ui::Element element{oneui::ui::Node{control},name};
+        control->setFrame({0,0,220,120});
+        control->setWheelStep(40);
+        oneui::MouseWheelEvent wheel{{50,70},-0.25f};
+        wheel.timestampMs=1000;
+        expect(control->onMouseWheel(wheel),"accept fractional wheel");
+        control->tickAnimations(1008);
+        mount.set(element,"scroll-offset",control->scrollOffset());
+        control->tickAnimations(2000);
+        expect(std::abs(control->scrollOffset()-10)<0.01f,"offset binding must not interrupt a wheel gesture");
+        wheel.timestampMs=3000;
+        control->onMouseWheel(wheel);
+        mount.set(element,"scroll-offset",25.0f);
+        control->tickAnimations(4000);
+        expect(control->scrollOffset()==25,"a new binding offset supersedes the wheel target");
+    };
+    auto list=std::make_shared<oneui::VirtualList>();
+    list->setItems(std::vector<oneui::ListItem>(40,{L"item",L"detail"}));
+    check(list,"VirtualList");
+    auto table=std::make_shared<oneui::Table>();
+    table->setColumns({{L"Name",0}});table->setRowHeight(30);
+    table->setRows(std::vector<std::vector<std::wstring>>(40,{L"row"}));
+    check(table,"Table");
+    auto scroll=std::make_shared<oneui::ScrollView>();
+    scroll->setContentHeight(600);
+    check(scroll,"Scroll");
+}
 void richTableContract(const char* runtimeFile) {
+    wheelBindingRefreshContract();
     const auto path=std::filesystem::path(runtimeFile).parent_path()/"Lists.oneview";
     Case c(path.string().c_str());
     c.vm.lists[id(c.image,"Root","spans")]={};
@@ -40,7 +71,23 @@ void richTableContract(const char* runtimeFile) {
     first.text(text,"Renamed");
     auto row=c.runtime->list(c.runtime->rootScope,c.rows).items[0];
     auto cell=c.runtime->list(row,cells).items[0];
+    table->setFrame({0,0,360,64});
+    table->setWheelStep(40);
+    table->setScrollOffset(0);
+    oneui::MouseWheelEvent wheel{{50,48},-0.5f};
+    wheel.timestampMs=1000;
+    expect(table->onMouseWheel(wheel),"rich table starts scrolling");
+    table->tickAnimations(1008);
     c.runtime->notify(cell,text);c.runtime->flush();
+    table->tickAnimations(2000);
+    expect(std::abs(table->scrollOffset()-20)<0.01f,"cell refresh preserves the pending wheel target");
+    wheel.timestampMs=3000;wheel.deltaY=0.5f;
+    table->onMouseWheel(wheel);table->tickAnimations(3008);
+    ++c.vm.revision;
+    c.runtime->notify(c.runtime->rootScope,c.rows);c.runtime->flush();
+    table->tickAnimations(4000);
+    expect(table->scrollOffset()==0,"reconciling the same row keys preserves reverse scrolling");
+    table->setFrame({0,0,360,240});
     expect(table->richRows()[0][0].text==L"Renamed" && table->selectedIndices().size()==2,
            "cell notification preserves multi selection");
     c.vm.items={&c.b,&c.a};++c.vm.revision;

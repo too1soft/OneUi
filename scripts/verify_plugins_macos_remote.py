@@ -107,12 +107,15 @@ class Verification:
         tests = ['oneui_component_tests', 'oneui_view_cpp_diff_tests', 'oneui_view_runtime_tests', 'oneui_view_reload_tests',
                  'oneui_control_behavior_tests', 'oneui_view_c_api_tests',
                  'oneui_macos_backend_tests', 'oneui_metal_rendering_tests',
+                 'oneui_scroll_view_behavior_tests', 'oneui_windowed_template_table_tests',
+                 'oneui_popup_input_layout_tests', 'oneui_terminal_selection_scroll_tests',
                  'oneui_overlay_host_behavior_tests', 'oneui_overlay_host_lifetime_tests',
                  'oneui_desktop_renderer_tests']
         self.run('Build native SDK and regression targets', 'cmake', '--build', build, '--parallel',
                  str(self.payload['jobs']), '--target', 'oneui', 'oneui_static', 'oneui-viewc', *tests, timeout=1800)
         pattern = '^(' + '|'.join(tests[:-1] + ['oneui_desktop_renderer_software',
-            'oneui_desktop_renderer_gpu', 'oneui_abi_sync', 'oneui_macos_configuration_tests']) + ')$'
+            'oneui_desktop_renderer_gpu', 'oneui_abi_sync', 'oneui_macos_configuration_tests',
+            'oneui_macos_wheel_units']) + ')$'
         self.run('Native regression and Cocoa Metal acceptance', 'ctest', '--test-dir', build,
                  '--output-on-failure', '-R', pattern, '--no-tests=error', timeout=180)
         self.run('Independent component and relocated Bundle consumer', 'python3', '-B',

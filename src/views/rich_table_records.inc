@@ -217,7 +217,9 @@ void Runtime::applyRichTableRows(Instance& instance,ListState& state,
         // A redundant selection setter would discard the keyboard range anchor.
         if (table->selectedIndices()!=cache->selected) table->setSelectedIndices(cache->selected);
         auto top=std::find(keys.begin(),keys.end(),topKey);
-        table->setScrollOffset(top!=keys.end()?float(top-keys.begin())*table->rowHeight()+remainder:scroll);
+        // Only restore the anchor if rows or selection actually moved it.
+        const auto restored=top!=keys.end()?float(top-keys.begin())*table->rowHeight()+remainder:scroll;
+        if(std::fabs(restored-table->scrollOffset())>0.001f)table->setScrollOffset(restored);
         cache->keys=std::move(keys);cache->serial=serial;cache->source=source;
         cache->filterActive=filter.active;cache->filterKeys=std::move(filter.keys);
         instance.richTableCache=cache;

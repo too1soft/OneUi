@@ -412,19 +412,31 @@ void Mount::set(Element &e, const std::string &key, float value) {
     if (ONEUI_COMPONENT_IS(e.component, Overlay) && (key.rfind("overlay-",0)==0 || key.rfind("inset-",0)==0)) {
         e.as<TemplateOverlay>()->setNumber(key,value); return;
     }
+    // A live model can echo the currently painted position on each refresh.
+    // Replaying that position through the imperative setter cancels motion.
+    if (key == "scroll-offset") {
+        auto apply = [value](const auto& control) {
+            if (std::fabs(control->scrollOffset() - value) > 0.001f)
+                control->setScrollOffset(value);
+        };
+        if (auto table = e.as<TemplateTable>()) apply(table);
+        else if (auto list = e.as<VirtualTemplateList>()) apply(list);
+        else if (ONEUI_COMPONENT_IS(e.component, VirtualList)) apply(e.as<VirtualList>());
+        else if (ONEUI_COMPONENT_IS(e.component, Table)) apply(e.as<Table>());
+        else apply(e.as<ScrollView>());
+        return;
+    }
     if (auto table = e.as<TemplateTable>()) {
         if (key == "minimum-width") { table->setMinimumWidth(value); return; }
         if (key == "header-height") { table->setHeaderHeight(value); return; }
     if (key == "content-height") { table->setContentHeight(value); return; }
           if (key == "content-width") { table->setContentWidth(value); return; }
         if (key == "wheel-step") { table->setWheelStep(value); return; }
-        if (key == "scroll-offset") { table->setScrollOffset(value); return; }
         if (key == "horizontal-offset") { table->setHorizontalScrollOffset(value); return; }
     }
     if (auto list = e.as<VirtualTemplateList>()) {
         if (key == "estimated-height") { list->setEstimatedHeight(value); return; }
         if (key == "overscan") { list->setOverscan(size_t(value)); return; }
-        if (key == "scroll-offset") { list->setScrollOffset(value); return; }
         if (key.rfind("inset-", 0) == 0) {
             auto insets = list->tableInsets();
             if (key == "inset-left") insets.left = value;
@@ -450,12 +462,6 @@ void Mount::set(Element &e, const std::string &key, float value) {
     if (key == "content-height") { e.as<ScrollView>()->setContentHeight(value); return; }
     if (key == "content-width") { e.as<ScrollView>()->setContentWidth(value); return; }
     if (key == "wheel-step") { e.as<ScrollView>()->setWheelStep(value); return; }
-    if (key == "scroll-offset") {
-        if (ONEUI_COMPONENT_IS(e.component, VirtualList)) e.as<VirtualList>()->setScrollOffset(value);
-        else if(ONEUI_COMPONENT_IS(e.component, Table)) e.as<Table>()->setScrollOffset(value);
-        else e.as<ScrollView>()->setScrollOffset(value);
-        return;
-    }
     if (key == "row-height") {
         if(ONEUI_COMPONENT_IS(e.component, Table))e.as<Table>()->setRowHeight(value);
         else e.as<VirtualList>()->setRowHeight(value);

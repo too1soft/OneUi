@@ -82,18 +82,25 @@ through normal layout and viewport reporting.
 
 The ABI-stable style bits are:
 
-- `TerminalCellStyleBold`
-- `TerminalCellStyleDim`
-- `TerminalCellStyleItalic`
-- `TerminalCellStyleUnderline`
-- `TerminalCellStyleInverse`
-- `TerminalCellStyleWide`
-- `TerminalCellStyleWideContinuation`
-- `TerminalCellStyleBlinkSlow`
-- `TerminalCellStyleBlinkRapid`
-- `TerminalCellStyleConceal`
-- `TerminalCellStyleStrikethrough`
-- `TerminalCellStyleOverline`
+- `TerminalCellBold`
+- `TerminalCellDim`
+- `TerminalCellItalic`
+- `TerminalCellUnderline`
+- `TerminalCellInverse`
+- `TerminalCellWide`
+- `TerminalCellWideContinuation`
+- `TerminalCellBlinkSlow`
+- `TerminalCellBlinkRapid`
+- `TerminalCellConceal`
+- `TerminalCellStrikethrough`
+- `TerminalCellOverline`
+- `TerminalCellSoftWrap`
+
+Starting with preview.7, set `TerminalCellSoftWrap` on the **last cell** of
+each physical row that continues onto the next. The C flag is
+`OneUiTerminalCellSoftWrap` and the Rust flag is `terminal_style::SOFT_WRAP`.
+Copying a selection joins marked rows, so a wrapped path or shell command
+stays on one line. Leave the flag clear at explicit line breaks.
 
 `TerminalUnderlineStyle` carries none, single, double, curly, dotted, or
 dashed underlines independently from the color. An unset underline color

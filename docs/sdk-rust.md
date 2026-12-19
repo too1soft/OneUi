@@ -49,6 +49,12 @@ x86 和 Win7 特定 Rust target 应使用对应包和经过产品验证的工具
 
 Windows 把 SDK 的 bin/oneui.dll 放到应用 EXE 旁。Linux/macOS 应用为 liboneui.so / liboneui.dylib 设置正确的运行时查找路径，并在安装包中携带对应库。构建脚本的测试 rpath 不替代最终打包配置。
 
+## 嵌入网页
+
+macOS arm64 从 preview.7 起可在 `oneui` 依赖中开启 `wkwebview`，使用 `oneui::wkwebview` 模块。请在主线程创建和销毁视图，按窗口内容区的逻辑点设置位置和大小。macOS 14 及以上可用独立配置标识隔离持久化数据，macOS 13 使用默认数据存储。
+
+Windows 的 `webview2` 特性依赖额外的导入库和宿主 DLL。请按 [WebView2 接入说明](https://oneui.too1.net/docs/webview2)准备依赖。
+
 ## API 与生命周期
 
 使用 safe oneui 包处理窗口和控件生命周期；需要尚未包装的能力时，可查看 oneui-sys 和 UTF-8 C ABI。图形窗口与跨窗口控件迁移运行在 UI 线程。不要从后台线程直接操作原生控件；使用 dispatcher 交付结果。

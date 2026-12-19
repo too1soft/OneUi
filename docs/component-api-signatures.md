@@ -23,7 +23,8 @@ Label(std::wstring text = L"")
 | `setFontSize(float)` | 设置字号。 |
 | `setFontWeight(int)` | 设置字体粗细。 |
 | `setAlign(TextAlign)` | 设置文本对齐方式。 |
-| `setTextOptions(TextOptions)` | Auto/LTR/RTL、语言标签 und 默认值、NoWrap/WordWrap。共享段落布局的完整发布验收仍在进行。 |
+| `setTextOptions(TextOptions)` | Auto/LTR/RTL、语言标签 und 默认值、NoWrap/WordWrap。 |
+| `setSelectable(bool)` | 允许选择和复制只读文本，默认关闭。 |
 | `setMaxLines(int)` | 限制可见行数，保留每个硬段落的自动文字方向。 |
 
 ```cpp
@@ -302,7 +303,8 @@ TextField(std::wstring placeholder = L"")
 | `bindText(State<std::wstring>&)` | 绑定文本状态。 |
 | `setCaretIndex(size_t) / caretIndex()` | 设置或读取光标位置。 |
 | `textPosition() / setTextPosition(TextPosition)` | 新增 UTF-8 字节偏移与亲和方向接口；旧 caretIndex 仍使用本机宽字符下标。 |
-| `setTextOptions(TextOptions)` | 方向 Auto/LTR/RTL、语言标签、换行模式；TextArea 默认不软换行，显式启用 WordWrap。 |
+| `setTextOptions(TextOptions)` | 方向 Auto/LTR/RTL、语言标签、换行模式；TextArea 默认使用 WordWrap，可显式设置 NoWrap。 |
+| `setSubmitOnEnter(bool)` | 配合 `setOnSubmitted` 让多行输入框按 Enter 提交，Shift+Enter 换行。 |
 | `setSelectionRange(size_t start, size_t end)` | 设置选择范围。 |
 | `selectionStart() / selectionEnd() / hasSelection()` | 读取选择区状态。 |
 | `selectedText() / selectAll() / clearSelection()` | 读取、全选或清空选择区。 |

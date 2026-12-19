@@ -159,6 +159,28 @@ void testWheelDuringRepeatedRedraw() {
     check(std::abs(scroll->scrollOffset() - packets * 42.f) < .01f,
           "Continuous Cocoa scrolling preserves the complete gesture distance");
 }
+// Keep this in --wheel-units so downstream bundles can exercise the actual
+// dylib without relying on an ABI number shared with older builds.
+void testWheelDuringTableRefresh() {
+    oneui::ui::Mount mount({}, std::make_shared<oneui::ui::StyleRegistry>(), {});
+    auto table = std::make_shared<oneui::Table>();
+    oneui::ui::Element element{oneui::ui::Node{table}, "Table"};
+    table->setFrame({0, 0, 320, 120});
+    table->setColumns({{L"Process", 0}});
+    table->setRowHeight(44);
+    table->setWheelStep(40);
+    table->setRows({{L"A"}, {L"B"}, {L"C"}, {L"D"}});
+    oneui::MouseWheelEvent wheel{{50, 80}, -0.5f};
+    wheel.timestampMs = 1000;
+    check(table->onMouseWheel(wheel), "Table accepts precision wheel");
+    table->tickAnimations(1008);
+    mount.set(element, "scroll-offset", table->scrollOffset());
+    check(table->reconcileRichRows({{{L"A"}}, {{L"B2"}}, {{L"C"}}, {{L"D"}}}, {0, 1, 2, 3}),
+          "Refresh rows without changing keys");
+    table->tickAnimations(2000);
+    std::cout << "Wheel distance after table refresh: " << table->scrollOffset() << "/20\n";
+    check(std::abs(table->scrollOffset() - 20.f) < .01f, "Table refresh must preserve the wheel target");
+}
 void testRecoverableContainerQuery() {
     oneui::ui::Mount mount({}, std::make_shared<oneui::ui::StyleRegistry>(), {});
     auto inner = mount.make("Column", {mount.make("Text")}, "inner");
@@ -463,6 +485,7 @@ int main(int argc, char** argv) {
             }
             testWheelUnits();
             testWheelDuringRepeatedRedraw();
+            testWheelDuringTableRefresh();
             if (argc > 1 && std::string_view(argv[1]) == "--wheel-units") return failures ? 1 : 0;
             testRecoverableContainerQuery();
             testWindowBackdrop(); testApplicationMenu(); testNativeInput(); testNativeServices(); testModalLifetimeAndScaling(); testNativeAccessibility(); testNativeAccessibleTextAndValue();
