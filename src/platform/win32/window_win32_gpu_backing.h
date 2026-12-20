@@ -12,7 +12,7 @@
 
 namespace oneui::win32 {
 
-inline constexpr int paintSurfaceAlignment = 128;
+inline constexpr int paintSurfaceAlignment = 256;
 
 struct RetainedGpuBacking {
     sk_sp<SkSurface> surface;

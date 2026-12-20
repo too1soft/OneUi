@@ -220,6 +220,7 @@ public:
     RawKeyHandler rawKeyHandler_;
     std::wstring defaultFontFamily_;
     wchar_t pendingHighSurrogate_ = 0;
+    bool suppressSysChar_ = false;
     std::array<bool, 256> trackedKeyState_{};
     std::atomic_bool acceptingPostedCallbacks_{true};
     std::shared_ptr<std::atomic_bool> callbackWindowAlive_ = std::make_shared<std::atomic_bool>(true);

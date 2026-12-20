@@ -54,6 +54,8 @@ public:
     bool finishSoftwareResize();
     bool takeSoftwareResizeResume();
     void invalidateExtent(bool duringInteractiveSizeChange = false);
+    void beginGeometryTransition();
+    void endGeometryTransition();
     void stop();
 
 private:

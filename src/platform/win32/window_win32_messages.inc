@@ -566,17 +566,26 @@
             return 0;
         case WM_KILLFOCUS:
             pendingHighSurrogate_ = 0;
+            suppressSysChar_ = false;
             resetTrackedKeyState();
             dispatchFocusChanged(false);
             return 0;
         case WM_KEYDOWN:
+            suppressSysChar_ = false;
             dispatchKeyDown(wParam, lParam);
             return 0;
         case WM_KEYUP:
             dispatchKeyUp(wParam, lParam);
             return 0;
         case WM_SYSKEYDOWN:
-            if (dispatchKeyDown(wParam, lParam)) {
+            suppressSysChar_ = dispatchKeyDown(wParam, lParam);
+            if (suppressSysChar_) {
+                return 0;
+            }
+            return DefWindowProcW(hwnd_, message, wParam, lParam);
+        case WM_SYSCHAR:
+            if (suppressSysChar_) {
+                suppressSysChar_ = false;
                 return 0;
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);

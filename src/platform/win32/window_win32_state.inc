@@ -456,6 +456,7 @@
         }
 
         beginWindowStateChange();
+        glWorker_.beginGeometryTransition();
         if (enabled) {
             GetWindowRect(hwnd_, &savedBorderlessRect_);
             HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
@@ -476,6 +477,7 @@
                 work.right - work.left,
                 work.bottom - work.top,
                 SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            glWorker_.endGeometryTransition();
             finishWindowStateChange();
             return;
         }
@@ -490,6 +492,7 @@
             savedBorderlessRect_.right - savedBorderlessRect_.left,
             savedBorderlessRect_.bottom - savedBorderlessRect_.top,
             SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+        glWorker_.endGeometryTransition();
         finishWindowStateChange();
     }
 
@@ -499,7 +502,9 @@
             windowStatePaintPending_ = false;
             return;
         }
-        PostMessageW(hwnd_, kOneUiFinishWindowStatePaint, 0, 0);
+        if (!PostMessageW(hwnd_, kOneUiFinishWindowStatePaint, 0, 0)) {
+            flushWindowStatePaint();
+        }
     }
 
     void flushWindowStatePaint() {
@@ -516,6 +521,9 @@
 
         windowStatePaintPending_ = false;
         deliverClientSizeChanged();
+        if (!callbackWindowAlive_->load(std::memory_order_acquire) || !hwnd_) {
+            return;
+        }
         InvalidateRect(hwnd_, nullptr, FALSE);
         flushInteractivePaint();
         resetCursorAfterStateChange();

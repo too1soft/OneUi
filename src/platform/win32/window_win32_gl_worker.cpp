@@ -123,6 +123,8 @@ struct GlRenderWorker::State {
     bool recordingWaiter = false;
     bool awaitingSoftwareFrame;
     bool stopping = false;
+    bool geometryTransition = false;
+    bool presenting = false;
     bool ownsLiveWindow;
     bool finished = false;
 };
@@ -353,15 +355,21 @@ bool GlRenderWorker::enqueue(sk_sp<SkPicture> picture, const Frame& frame,
 
 bool GlRenderWorker::State::claimPresent(const Scene& scene) {
     const bool startupHandoff = softwareHandoff.load(std::memory_order_relaxed);
-    if (!startupHandoff && !softwareResizeEnabled) return true;
     bool claimed;
     {
         std::lock_guard lock(mutex);
         // The window reserves a serial before recording and publishes it after
         // EndPaint. A newer reservation still owns the visible window.
-        claimed = !stopping && !drawingSoftwareResize && (!startupHandoff || latestPlan == scene.frame.serial) &&
-            extent.load(std::memory_order_relaxed) == scene.frame.extent;
-        if (claimed && startupHandoff) softwareHandoff.store(false, std::memory_order_relaxed);
+        // Also refuse to enter SwapBuffers while the UI thread is mutating HWND
+        // geometry / DWM attributes (Maximize/Restore) to prevent WGL ICD deadlock.
+        claimed = !stopping && !geometryTransition && !drawingSoftwareResize &&
+            (!startupHandoff || latestPlan == scene.frame.serial) &&
+            ((!startupHandoff && !softwareResizeEnabled && scene.frame.interactiveResize) ||
+             extent.load(std::memory_order_relaxed) == scene.frame.extent);
+        if (claimed) {
+            presenting = true;
+            if (startupHandoff) softwareHandoff.store(false, std::memory_order_relaxed);
+        }
     }
     if (startupHandoff) {
         internal::traceInteractionPaint(scene.trace, claimed ? "worker_handoff_claimed" : "worker_handoff_superseded",
@@ -423,6 +431,35 @@ void GlRenderWorker::invalidateExtent(bool duringInteractiveSizeChange) {
     }
 }
 
+void GlRenderWorker::beginGeometryTransition() {
+    if (!state_) return;
+    auto& state = *state_;
+    State::Scene obsolete;
+    {
+        std::unique_lock lock(state.mutex);
+        state.geometryTransition = true;
+        ++state.extent;
+        state.softwareResizeResumeReady = false;
+        state.presentedResizeGeneration = 0;
+        state.recordingWaiter = false;
+        obsolete = std::exchange(state.pending, {});
+        if (state.presenting && !state.finished && !state.stopping) {
+            state.changed.wait_for(lock, std::chrono::milliseconds(150),
+                                   [&] { return !state.presenting || state.finished || state.stopping; });
+        }
+    }
+}
+
+void GlRenderWorker::endGeometryTransition() {
+    if (!state_) return;
+    auto& state = *state_;
+    {
+        std::lock_guard lock(state.mutex);
+        state.geometryTransition = false;
+    }
+    state.changed.notify_one();
+}
+
 void GlRenderWorker::stop() {
     auto state = std::exchange(state_, {});
     if (!state) return;
@@ -450,14 +487,19 @@ void GlRenderWorker::State::run() noexcept {
     } catch (const std::exception&) {
         // The window resumes the existing raster path on worker failure.
     }
-    std::lock_guard lock(mutex);
-    ready.store(false, std::memory_order_release);
-    captureStartup.store(false, std::memory_order_relaxed);
-    recordingWaiter = false;
-    startup = {};
-    if (!stopping) InvalidateRect(window, nullptr, FALSE);
-    finished = true;
+    bool shouldInvalidate = false;
+    {
+        std::lock_guard lock(mutex);
+        ready.store(false, std::memory_order_release);
+        captureStartup.store(false, std::memory_order_relaxed);
+        recordingWaiter = false;
+        presenting = false;
+        startup = {};
+        shouldInvalidate = !stopping;
+        finished = true;
+    }
     changed.notify_all();
+    if (shouldInvalidate) InvalidateRect(window, nullptr, FALSE);
 }
 
 void GlRenderWorker::State::render() {
@@ -554,6 +596,7 @@ void GlRenderWorker::State::render() {
         scratch.reset();
     }
     const bool synced = renderer.enableVsync();
+    bool shouldInvalidateOnReady = false;
     {
         std::lock_guard lock(mutex);
         if (stopping) return;
@@ -569,9 +612,10 @@ void GlRenderWorker::State::render() {
             // will plan the first GPU frame and include the full client area.
             internal::traceInteractionPaint(startupTrace, "worker_wgl_wait_for_damage", "opengl-worker", 1);
         } else {
-            InvalidateRect(window, nullptr, FALSE);
+            shouldInvalidateOnReady = true;
         }
     }
+    if (shouldInvalidateOnReady) InvalidateRect(window, nullptr, FALSE);
     const bool supersede = options.presentLatest;
     bool mustPresent = false;
     for (;;) {
@@ -579,7 +623,7 @@ void GlRenderWorker::State::render() {
         bool notifyRecorder;
         {
             std::unique_lock lock(mutex);
-            changed.wait(lock, [&] { return stopping || pending.picture; });
+            changed.wait(lock, [&] { return stopping || (!geometryTransition && pending.picture); });
             if (stopping) break;
             scene = std::exchange(pending, {});
             notifyRecorder = std::exchange(recordingWaiter, false);
@@ -587,45 +631,71 @@ void GlRenderWorker::State::render() {
         if (notifyRecorder && !PostMessageW(window, glWorkerRecordingReadyMessage, 0, 0))
             InvalidateRect(window, nullptr, FALSE);
         internal::traceInteractionPaint(scene.trace, "worker_scene_taken", "opengl-worker");
-        const auto result = renderer.render(*scene.picture, scene.frame, scene.trace, extent,
-                                            queuedSerial, supersede && !mustPresent,
-                                            [&] { return claimPresent(scene); });
+        worker::RenderResult result;
+        {
+            struct PresentGuard {
+                State& s;
+                ~PresentGuard() {
+                    bool wasPresenting = false;
+                    {
+                        std::lock_guard lock(s.mutex);
+                        wasPresenting = std::exchange(s.presenting, false);
+                    }
+                    if (wasPresenting) s.changed.notify_all();
+                }
+            } presentGuard{*this};
+            result = renderer.render(*scene.picture, scene.frame, scene.trace, extent,
+                                     queuedSerial, supersede && !mustPresent,
+                                     [&] { return claimPresent(scene); });
+        }
         // Keep presenting regularly even while newer recordings keep arriving.
         if (result == worker::RenderResult::Superseded) mustPresent = true;
         if (result == worker::RenderResult::Complete) {
             mustPresent = false;
             if ((scene.frame.resizeGeneration || softwareResizeEnabled) && scene.frame.coversClient()) {
-                std::lock_guard lock(mutex);
-                if (!stopping && extent.load(std::memory_order_relaxed) == scene.frame.extent) {
-                    if (scene.frame.resizeGeneration) {
-                        presentedResizeGeneration = scene.frame.resizeGeneration;
-                        internal::traceInteractionPaint(scene.trace, "worker_resize_presented", "opengl-worker", 1);
-                    }
-                    if (resumingAfterSoftwareResize && !softwareResizeResumeReady && !drawingSoftwareResize) {
-                        softwareResizeResumeReady = true;
-                        internal::traceInteractionPaint(scene.trace, "worker_raster_resize_resume_ready", "opengl-worker", 1);
-                        if (!PostMessageW(window, glWorkerResizeResumedMessage, 0, 0))
-                            InvalidateRect(window, nullptr, FALSE);
+                bool postResizeResumed = false;
+                {
+                    std::lock_guard lock(mutex);
+                    if (!stopping && extent.load(std::memory_order_relaxed) == scene.frame.extent) {
+                        if (scene.frame.resizeGeneration) {
+                            presentedResizeGeneration = scene.frame.resizeGeneration;
+                            internal::traceInteractionPaint(scene.trace, "worker_resize_presented", "opengl-worker", 1);
+                        }
+                        if (resumingAfterSoftwareResize && !softwareResizeResumeReady && !drawingSoftwareResize) {
+                            softwareResizeResumeReady = true;
+                            internal::traceInteractionPaint(scene.trace, "worker_raster_resize_resume_ready", "opengl-worker", 1);
+                            postResizeResumed = true;
+                        }
                     }
                 }
+                if (postResizeResumed && !PostMessageW(window, glWorkerResizeResumedMessage, 0, 0))
+                    InvalidateRect(window, nullptr, FALSE);
             }
         }
         if (result == worker::RenderResult::Failed) break;
         if (result == worker::RenderResult::Scaled) {
-            std::lock_guard lock(mutex);
-            if (!stopping && !pending.picture && !IsIconic(window)) InvalidateRect(window, nullptr, FALSE);
+            bool shouldInvalidate = false;
+            {
+                std::lock_guard lock(mutex);
+                shouldInvalidate = !stopping && !pending.picture;
+            }
+            if (shouldInvalidate && !IsIconic(window)) InvalidateRect(window, nullptr, FALSE);
         }
         if (result == worker::RenderResult::Obsolete) {
             Scene obsolete;
-            std::lock_guard lock(mutex);
-            if (!stopping && extent.load(std::memory_order_relaxed) == scene.frame.extent) {
-                ++extent;
-                softwareResizeResumeReady = false;
-                presentedResizeGeneration = 0;
-                recordingWaiter = false;
-                obsolete = std::exchange(pending, {});
-                if (!IsIconic(window)) InvalidateRect(window, nullptr, FALSE);
+            bool shouldInvalidate = false;
+            {
+                std::lock_guard lock(mutex);
+                if (!stopping && extent.load(std::memory_order_relaxed) == scene.frame.extent) {
+                    ++extent;
+                    softwareResizeResumeReady = false;
+                    presentedResizeGeneration = 0;
+                    recordingWaiter = false;
+                    obsolete = std::exchange(pending, {});
+                    shouldInvalidate = true;
+                }
             }
+            if (shouldInvalidate && !IsIconic(window)) InvalidateRect(window, nullptr, FALSE);
         }
     }
 }
