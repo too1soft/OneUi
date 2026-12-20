@@ -577,23 +577,36 @@
         case WM_KEYUP:
             dispatchKeyUp(wParam, lParam);
             return 0;
-        case WM_SYSKEYDOWN:
-            suppressSysChar_ = dispatchKeyDown(wParam, lParam);
-            if (suppressSysChar_) {
+        case WM_SYSKEYDOWN: {
+            const auto alive = callbackWindowAlive_;
+            const bool handled = dispatchKeyDown(wParam, lParam);
+            if (!alive->load(std::memory_order_acquire)) {
+                return 0;
+            }
+            suppressSysChar_ = handled;
+            if (handled) {
                 return 0;
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_SYSCHAR:
             if (suppressSysChar_) {
                 suppressSysChar_ = false;
                 return 0;
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
-        case WM_SYSKEYUP:
-            if (dispatchKeyUp(wParam, lParam)) {
+        case WM_SYSKEYUP: {
+            const auto alive = callbackWindowAlive_;
+            const bool handled = dispatchKeyUp(wParam, lParam);
+            if (!alive->load(std::memory_order_acquire)) {
+                return 0;
+            }
+            suppressSysChar_ = false;
+            if (handled) {
                 return 0;
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_CHAR:
             dispatchTextInput(wParam);
             return 0;

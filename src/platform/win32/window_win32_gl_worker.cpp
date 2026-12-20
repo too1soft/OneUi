@@ -7,6 +7,7 @@
 #include "window_win32_wgl_worker_options.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <exception>
@@ -123,7 +124,7 @@ struct GlRenderWorker::State {
     bool recordingWaiter = false;
     bool awaitingSoftwareFrame;
     bool stopping = false;
-    bool geometryTransition = false;
+    int geometryTransitionDepth = 0;
     bool presenting = false;
     bool ownsLiveWindow;
     bool finished = false;
@@ -362,7 +363,7 @@ bool GlRenderWorker::State::claimPresent(const Scene& scene) {
         // EndPaint. A newer reservation still owns the visible window.
         // Also refuse to enter SwapBuffers while the UI thread is mutating HWND
         // geometry / DWM attributes (Maximize/Restore) to prevent WGL ICD deadlock.
-        claimed = !stopping && !geometryTransition && !drawingSoftwareResize &&
+        claimed = !stopping && geometryTransitionDepth == 0 && !drawingSoftwareResize &&
             (!startupHandoff || latestPlan == scene.frame.serial) &&
             ((!startupHandoff && !softwareResizeEnabled && scene.frame.interactiveResize) ||
              extent.load(std::memory_order_relaxed) == scene.frame.extent);
@@ -437,7 +438,7 @@ void GlRenderWorker::beginGeometryTransition() {
     State::Scene obsolete;
     {
         std::unique_lock lock(state.mutex);
-        state.geometryTransition = true;
+        ++state.geometryTransitionDepth;
         ++state.extent;
         state.softwareResizeResumeReady = false;
         state.presentedResizeGeneration = 0;
@@ -453,11 +454,15 @@ void GlRenderWorker::beginGeometryTransition() {
 void GlRenderWorker::endGeometryTransition() {
     if (!state_) return;
     auto& state = *state_;
+    bool resumed = false;
     {
         std::lock_guard lock(state.mutex);
-        state.geometryTransition = false;
+        if (state.geometryTransitionDepth > 0) {
+            --state.geometryTransitionDepth;
+        }
+        resumed = state.geometryTransitionDepth == 0;
     }
-    state.changed.notify_one();
+    if (resumed) state.changed.notify_one();
 }
 
 void GlRenderWorker::stop() {
@@ -623,7 +628,7 @@ void GlRenderWorker::State::render() {
         bool notifyRecorder;
         {
             std::unique_lock lock(mutex);
-            changed.wait(lock, [&] { return stopping || (!geometryTransition && pending.picture); });
+            changed.wait(lock, [&] { return stopping || (geometryTransitionDepth == 0 && pending.picture); });
             if (stopping) break;
             scene = std::exchange(pending, {});
             notifyRecorder = std::exchange(recordingWaiter, false);

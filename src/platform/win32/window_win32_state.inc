@@ -227,6 +227,11 @@
             static_cast<int>(work.bottom) - restoreHeight);
 
         beginWindowStateChange();
+        glWorker_.beginGeometryTransition();
+        struct TransitionGuard {
+            win32::GlRenderWorker& worker;
+            ~TransitionGuard() { worker.endGeometryTransition(); }
+        } transitionGuard{glWorker_};
         borderlessMaximized_ = false;
         if (!SetWindowPos(
                 hwnd_,
@@ -457,6 +462,10 @@
 
         beginWindowStateChange();
         glWorker_.beginGeometryTransition();
+        struct TransitionGuard {
+            win32::GlRenderWorker& worker;
+            ~TransitionGuard() { worker.endGeometryTransition(); }
+        } transitionGuard{glWorker_};
         if (enabled) {
             GetWindowRect(hwnd_, &savedBorderlessRect_);
             HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
@@ -477,7 +486,6 @@
                 work.right - work.left,
                 work.bottom - work.top,
                 SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
-            glWorker_.endGeometryTransition();
             finishWindowStateChange();
             return;
         }
@@ -492,7 +500,6 @@
             savedBorderlessRect_.right - savedBorderlessRect_.left,
             savedBorderlessRect_.bottom - savedBorderlessRect_.top,
             SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
-        glWorker_.endGeometryTransition();
         finishWindowStateChange();
     }
 
@@ -503,7 +510,9 @@
             return;
         }
         if (!PostMessageW(hwnd_, kOneUiFinishWindowStatePaint, 0, 0)) {
-            flushWindowStatePaint();
+            applyingWindowState_ = false;
+            windowStatePaintPending_ = false;
+            InvalidateRect(hwnd_, nullptr, FALSE);
         }
     }
 
@@ -520,12 +529,16 @@
         }
 
         windowStatePaintPending_ = false;
+        const auto alive = callbackWindowAlive_;
         deliverClientSizeChanged();
-        if (!callbackWindowAlive_->load(std::memory_order_acquire) || !hwnd_) {
+        if (!alive->load(std::memory_order_acquire) || !hwnd_ || applyingWindowState_) {
             return;
         }
         InvalidateRect(hwnd_, nullptr, FALSE);
         flushInteractivePaint();
+        if (!alive->load(std::memory_order_acquire) || !hwnd_) {
+            return;
+        }
         resetCursorAfterStateChange();
         printRenderTrace(true);
     }

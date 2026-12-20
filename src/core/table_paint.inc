@@ -253,7 +253,7 @@ void Table::paint(Canvas& canvas) {
             Color stroke = theme().primary;
             stroke.a = 170;
             canvas.fillRect(box, fill, 3.0f);
-            canvas.strokeRect(box, stroke, 1.0f, 3.0f);
+            canvas.strokeRect(box, stroke, 3.0f, 1.0f);
         }
     }
     canvas.restore();

@@ -21,7 +21,10 @@ bool Table::onMouseMove(const MouseEvent& event) {
         if (marqueeActive_) {
             marqueeCurrent_ = event.position;
             const auto style = resolvedStyle();
-            const float bodyTop = frame().y + style.headerHeight;
+            const float headerHeight = std::max(1.0f, style.headerHeight);
+            const float bodyTop = frame().y + headerHeight;
+            const float contentHeight = std::max(0.0f, frame().height - headerHeight);
+            const float rowHeight = effectiveRowHeight(contentHeight);
             const float y0 = std::min(marqueeStart_.y, marqueeCurrent_.y) - bodyTop + scrollOffset_;
             const float y1 = std::max(marqueeStart_.y, marqueeCurrent_.y) - bodyTop + scrollOffset_;
             const auto previousIndices = selection_.selectedIndices();
@@ -31,14 +34,14 @@ bool Table::onMouseMove(const MouseEvent& event) {
                 nextSelection = marqueeBaseSelection_;
             }
             const int count = static_cast<int>(rows_.size());
-            if (rowHeight_ > 0.0f && count > 0) {
-                const int first = std::clamp(static_cast<int>(std::floor(y0 / rowHeight_)), 0, count - 1);
-                const int last = std::clamp(static_cast<int>(std::floor(y1 / rowHeight_)), 0, count - 1);
-                if (y1 >= 0.0f && y0 <= static_cast<float>(count) * rowHeight_) {
+            if (rowHeight > 0.0f && count > 0) {
+                const int first = std::clamp(static_cast<int>(std::floor(y0 / rowHeight)), 0, count - 1);
+                const int last = std::clamp(static_cast<int>(std::floor(y1 / rowHeight)), 0, count - 1);
+                if (y1 > 0.0f && y0 < static_cast<float>(count) * rowHeight) {
                     for (int row = first; row <= last; ++row) {
-                        const float rowTop = static_cast<float>(row) * rowHeight_;
-                        const float rowBottom = rowTop + rowHeight_;
-                        if (rowBottom >= y0 && rowTop <= y1) {
+                        const float rowTop = static_cast<float>(row) * rowHeight;
+                        const float rowBottom = rowTop + rowHeight;
+                        if (rowBottom > y0 && rowTop < y1) {
                             if (std::find(nextSelection.begin(), nextSelection.end(), row) == nextSelection.end()) {
                                 nextSelection.push_back(row);
                             }
@@ -178,6 +181,7 @@ bool Table::onMouseUp(const MouseEvent& event) {
     if (!interactive()) return false;
     if (draggingScrollbar_) { dragScrollbar(event.position.y); draggingScrollbar_ = false; return true; }
     if (marqueeActive_) {
+        if (event.button != MouseButton::Left) return true;
         marqueeActive_ = false;
         marqueeCandidate_ = false;
         marqueeAdditive_ = false;
