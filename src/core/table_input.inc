@@ -12,6 +12,47 @@ void Table::dragScrollbar(float y) {
 bool Table::onMouseMove(const MouseEvent& event) {
     if (draggingScrollbar_) { if (interactive()) dragScrollbar(event.position.y); return true; }
     if (!interactive()) return false;
+    if (marqueeCandidate_) {
+        const float dx = event.position.x - marqueeStart_.x;
+        const float dy = event.position.y - marqueeStart_.y;
+        if (!marqueeActive_ && (dx * dx + dy * dy) >= 16.0f) {
+            marqueeActive_ = true;
+        }
+        if (marqueeActive_) {
+            marqueeCurrent_ = event.position;
+            const auto style = resolvedStyle();
+            const float bodyTop = frame().y + style.headerHeight;
+            const float y0 = std::min(marqueeStart_.y, marqueeCurrent_.y) - bodyTop + scrollOffset_;
+            const float y1 = std::max(marqueeStart_.y, marqueeCurrent_.y) - bodyTop + scrollOffset_;
+            const auto previousIndices = selection_.selectedIndices();
+            const int previousSelected = selectedIndex();
+            std::vector<int> nextSelection;
+            if (marqueeAdditive_) {
+                nextSelection = marqueeBaseSelection_;
+            }
+            const int count = static_cast<int>(rows_.size());
+            if (rowHeight_ > 0.0f && count > 0) {
+                const int first = std::clamp(static_cast<int>(std::floor(y0 / rowHeight_)), 0, count - 1);
+                const int last = std::clamp(static_cast<int>(std::floor(y1 / rowHeight_)), 0, count - 1);
+                if (y1 >= 0.0f && y0 <= static_cast<float>(count) * rowHeight_) {
+                    for (int row = first; row <= last; ++row) {
+                        const float rowTop = static_cast<float>(row) * rowHeight_;
+                        const float rowBottom = rowTop + rowHeight_;
+                        if (rowBottom >= y0 && rowTop <= y1) {
+                            if (std::find(nextSelection.begin(), nextSelection.end(), row) == nextSelection.end()) {
+                                nextSelection.push_back(row);
+                            }
+                        }
+                    }
+                }
+            }
+            selection_.setSelectedIndices(nextSelection);
+            notifySelectionChanged(previousIndices, previousSelected);
+            hoveredIndex_ = hitRowIndex(event.position);
+            invalidate();
+            return true;
+        }
+    }
     if ((reorderEnabled_ || itemDragEnabled_) && reorderSourceIndex_ >= 0) {
         if (!reordering_ && detail::exceedsReorderDragThreshold(
                 event.position.x - reorderStartPoint_.x,
@@ -93,13 +134,41 @@ bool Table::onMouseDown(const MouseEvent& event) {
         pressedIndex_ = -3; return true;
     }
     focusedHeader_ = -1;
-    if (pressedIndex_ < 0) return false;
+    marqueeCandidate_ = false;
+    marqueeActive_ = false;
+    marqueeAdditive_ = false;
+    marqueeBaseSelection_.clear();
+    if (pressedIndex_ < 0) {
+        if (event.button == MouseButton::Left
+            && selection_.mode() == SelectionMode::Multiple
+            && !reorderEnabled_
+            && contains(event.position)
+            && event.position.y >= frame().y + style.headerHeight) {
+            marqueeCandidate_ = true;
+            marqueeAdditive_ = event.control;
+            marqueeStart_ = event.position;
+            marqueeCurrent_ = event.position;
+            marqueeBaseSelection_ = selection_.selectedIndices();
+            invalidate();
+            return true;
+        }
+        return false;
+    }
     if (event.button == MouseButton::Left
         && (reorderEnabled_ || (itemDragEnabled_ && itemDragIds_.size() == rows_.size()))) {
         reorderStartPoint_ = event.position;
         reorderCurrentPoint_ = event.position;
         reorderSourceIndex_ = pressedIndex_;
         reorderTargetIndex_ = pressedIndex_;
+    } else if (event.button == MouseButton::Left
+        && selection_.mode() == SelectionMode::Multiple
+        && !reorderEnabled_
+        && !itemDragEnabled_) {
+        marqueeCandidate_ = true;
+        marqueeAdditive_ = event.control;
+        marqueeStart_ = event.position;
+        marqueeCurrent_ = event.position;
+        marqueeBaseSelection_ = selection_.selectedIndices();
     }
     invalidate();
     return true;
@@ -108,6 +177,32 @@ bool Table::onMouseDown(const MouseEvent& event) {
 bool Table::onMouseUp(const MouseEvent& event) {
     if (!interactive()) return false;
     if (draggingScrollbar_) { dragScrollbar(event.position.y); draggingScrollbar_ = false; return true; }
+    if (marqueeActive_) {
+        marqueeActive_ = false;
+        marqueeCandidate_ = false;
+        marqueeAdditive_ = false;
+        marqueeBaseSelection_.clear();
+        pressedIndex_ = -1;
+        pressedColumn_ = -1;
+        pressedClickCount_ = 1;
+        resetReorderState();
+        invalidate();
+        return true;
+    }
+    const bool wasEmptyMarquee = marqueeCandidate_ && pressedIndex_ < 0;
+    marqueeCandidate_ = false;
+    marqueeAdditive_ = false;
+    marqueeBaseSelection_.clear();
+    if (wasEmptyMarquee) {
+        if (event.button == MouseButton::Left && !event.control && !selection_.selectedIndices().empty()) {
+            const auto previousIndices = selection_.selectedIndices();
+            const int previousSelected = selectedIndex();
+            selection_.clear();
+            notifySelectionChanged(previousIndices, previousSelected);
+        }
+        invalidate();
+        return true;
+    }
     if (pressedSelection_) {
         pressedSelection_ = false;
         const int pressed = pressedIndex_;pressedIndex_ = -1;

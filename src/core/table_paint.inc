@@ -241,6 +241,21 @@ void Table::paint(Canvas& canvas) {
             theme().focusOutline,
             2.0f);
     }
+    if (marqueeActive_) {
+        const float x0 = std::clamp(std::min(marqueeStart_.x, marqueeCurrent_.x), contentRect.x, contentRect.x + contentRect.width);
+        const float y0 = std::clamp(std::min(marqueeStart_.y, marqueeCurrent_.y), contentRect.y, contentRect.y + contentRect.height);
+        const float x1 = std::clamp(std::max(marqueeStart_.x, marqueeCurrent_.x), contentRect.x, contentRect.x + contentRect.width);
+        const float y1 = std::clamp(std::max(marqueeStart_.y, marqueeCurrent_.y), contentRect.y, contentRect.y + contentRect.height);
+        if (x1 > x0 + 1.0f && y1 > y0 + 1.0f) {
+            const Rect box{x0, y0, x1 - x0, y1 - y0};
+            Color fill = theme().primary;
+            fill.a = 38;
+            Color stroke = theme().primary;
+            stroke.a = 170;
+            canvas.fillRect(box, fill, 3.0f);
+            canvas.strokeRect(box, stroke, 1.0f, 3.0f);
+        }
+    }
     canvas.restore();
 
     if (maxScrollOffset() > 0.001f) {

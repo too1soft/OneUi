@@ -291,13 +291,15 @@ bool View::onMouseWheel(const MouseWheelEvent& event) {
         return false;
     }
 
-    for (auto it = children_.rbegin(); it != children_.rend(); ++it) {
-        Widget& child = **it;
-        if (!child.visible() || child.disabled() || !child.hitTest(event.position)) {
-            continue;
-        }
-        if (child.onMouseWheel(event)) {
-            return true;
+    for (const bool above : {true, false}) {
+        for (auto it = children_.rbegin(); it != children_.rend(); ++it) {
+            Widget& child = **it;
+            if (child.paintsAboveSiblings() != above || !child.visible() || child.disabled() || !child.hitTest(event.position)) {
+                continue;
+            }
+            if (child.onMouseWheel(event)) {
+                return true;
+            }
         }
     }
 

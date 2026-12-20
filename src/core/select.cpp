@@ -388,9 +388,15 @@ bool Select::onMouseUp(const MouseEvent& event) {
 bool Select::onMouseWheel(const MouseWheelEvent& event) {
     if (!interactive() || !popup_.open || !popupSurfaceRect().contains(event.position)) { return false; }
     if (!std::isfinite(event.deltaY)) { return false; }
-    const int delta = static_cast<int>(std::round(-event.deltaY * 3.0f));
-    popup_.firstVisibleIndex = std::clamp(popup_.firstVisibleIndex + delta, 0,
-        std::max(0, static_cast<int>(items_.size()) - popupVisibleRows()));
+    const float nextRemainder = popup_.wheelRemainder + (-event.deltaY * 3.0f);
+    const int delta = static_cast<int>(std::trunc(nextRemainder));
+    popup_.wheelRemainder = nextRemainder - static_cast<float>(delta);
+    const int maxFirst = std::max(0, static_cast<int>(items_.size()) - popupVisibleRows());
+    const int nextFirst = std::clamp(popup_.firstVisibleIndex + delta, 0, maxFirst);
+    if ((nextFirst == 0 && popup_.wheelRemainder < 0.0f) || (nextFirst == maxFirst && popup_.wheelRemainder > 0.0f)) {
+        popup_.wheelRemainder = 0.0f;
+    }
+    popup_.firstVisibleIndex = nextFirst;
     popup_.hoveredIndex = hitPopupOptionIndex(event.position);
     popup_.pressedIndex = -1;
     invalidate();
