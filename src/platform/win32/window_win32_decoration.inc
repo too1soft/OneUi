@@ -11,6 +11,7 @@ public:
         if (mode < 0 || mode > 2) return false;
         backdropMoveRestorePending_ = false;
         if (backdrop_.mode() == mode) return true;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         if (mode != 0) {
             fullscreenDwmCompositionGuard_ = false;
         }
@@ -31,6 +32,7 @@ public:
 
     bool setSystemAppearance(int dark) {
         if (!hwnd_) return false;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         const bool ok = backdrop_.setDarkMode(hwnd_, dark != 0);
         if (backdrop_.active()) {
             SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
@@ -153,13 +155,14 @@ private:
             hostFrost_.configure(hwnd_, backdrop_.mode(), square);
         } else {
             if (hostFrostFailed_) return;
-            hostFrost_.reposition(hwnd_, square);
+            hostFrost_.reposition(hwnd_, square, interactiveResizeActive_);
         }
         const bool after = hostFrost_.visible();
         if (after) {
             frostZOrderRetries_ = 0;
         }
-        if (hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !isHwndCloaked(hwnd_)) {
+        const bool checkCloak = !interactiveResizeActive_ || rebuild;
+        if (hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && (!checkCloak || !isHwndCloaked(hwnd_))) {
             if (!hostFrost_.ready()) {
                 // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
                 // avoid spamming WinRT init on every move/resize and fall back from
@@ -191,6 +194,7 @@ private:
             !hwnd_ || !callbackWindowAlive_->load(std::memory_order_acquire)) {
             return;
         }
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         if (!backdrop_.setInteractiveMove(hwnd_, false)) {
             return;
         }
@@ -389,14 +393,22 @@ private:
         for (int y = 0; y < H; ++y) {
             const float fy = static_cast<float>(y - margin) + 0.5f;
             const bool insideY = y >= innerTop && y < innerBottom && innerLeft < innerRight;
-            for (int x = 0; x < W; ++x) {
-                if (insideY && x >= innerLeft && x < innerRight) {
-                    px[static_cast<size_t>(y) * W + x] = 0;
-                    continue;
+            auto* row = px + static_cast<size_t>(y) * W;
+            if (insideY) {
+                for (int x = 0; x < innerLeft; ++x) {
+                    const float fx = static_cast<float>(x - margin) + 0.5f;
+                    row[x] = static_cast<uint32_t>(shadow.alphaAt(fx, fy)) << 24;
                 }
+                for (int x = innerRight; x < W; ++x) {
+                    const float fx = static_cast<float>(x - margin) + 0.5f;
+                    row[x] = static_cast<uint32_t>(shadow.alphaAt(fx, fy)) << 24;
+                }
+                continue;
+            }
+            for (int x = 0; x < W; ++x) {
                 const float fx = static_cast<float>(x - margin) + 0.5f;
                 // 预乘黑色：RGB=0，仅 alpha 生效。
-                px[static_cast<size_t>(y) * W + x] = static_cast<uint32_t>(shadow.alphaAt(fx, fy)) << 24;
+                row[x] = static_cast<uint32_t>(shadow.alphaAt(fx, fy)) << 24;
             }
         }
 

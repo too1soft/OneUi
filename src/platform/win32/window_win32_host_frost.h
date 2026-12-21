@@ -29,7 +29,7 @@ public:
     HostFrost(const HostFrost&) = delete;
     HostFrost& operator=(const HostFrost&) = delete;
     void configure(HWND host, int mode, bool squareCorners = false) noexcept;
-    void reposition(HWND host, bool squareCorners = false) noexcept;
+    void reposition(HWND host, bool squareCorners = false, bool skipCloakCheck = false) noexcept;
     void hide() noexcept;
     bool ready() const noexcept;
     bool visible() const noexcept;

@@ -65,6 +65,21 @@ private:
     std::shared_ptr<State> state_;
 };
 
+class GlGeometryTransitionGuard {
+public:
+    explicit GlGeometryTransitionGuard(GlRenderWorker& worker) : worker_(&worker) {
+        worker_->beginGeometryTransition();
+    }
+    ~GlGeometryTransitionGuard() {
+        if (worker_) worker_->endGeometryTransition();
+    }
+    GlGeometryTransitionGuard(const GlGeometryTransitionGuard&) = delete;
+    GlGeometryTransitionGuard& operator=(const GlGeometryTransitionGuard&) = delete;
+
+private:
+    GlRenderWorker* worker_ = nullptr;
+};
+
 bool experimentalGlWorkerEnabled() noexcept;
 bool experimentalAngleWorkerEnabled() noexcept;
 bool experimentalAngleWorkerStartsEarly() noexcept;

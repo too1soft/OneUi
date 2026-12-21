@@ -119,10 +119,10 @@ struct HostFrost::Surface {
         target.Root(visual);
     }
 
-    bool place(HWND host, UINT& stage, bool squareCorners) {
+    bool place(HWND host, UINT& stage, bool squareCorners, bool skipCloakCheck = false) {
         RECT rc{};
         POINT origin{};
-        if (!IsWindowVisible(host) || IsIconic(host) || isWindowCloaked(host) || !GetClientRect(host, &rc) ||
+        if (!IsWindowVisible(host) || IsIconic(host) || (!skipCloakCheck && isWindowCloaked(host)) || !GetClientRect(host, &rc) ||
             !ClientToScreen(host, &origin) || rc.right <= 0 || rc.bottom <= 0) {
             ShowWindow(window, SW_HIDE);
             lastW = -1;
@@ -166,7 +166,7 @@ struct HostFrost::Surface {
         const bool sameBounds = origin.x == lastX && origin.y == lastY && rc.right == lastW && rc.bottom == lastH;
         if (!alreadyBelow || !sameBounds) {
             const UINT posFlags = SWP_NOACTIVATE | SWP_NOOWNERZORDER
-                | (alreadyBelow ? SWP_NOZORDER : SWP_SHOWWINDOW);
+                | (alreadyBelow ? (SWP_NOZORDER | SWP_NOREDRAW) : SWP_SHOWWINDOW);
             if (!SetWindowPos(window, alreadyBelow ? nullptr : host, origin.x, origin.y, rc.right, rc.bottom,
                 posFlags)) winrt::throw_last_error();
             lastX = origin.x;
@@ -217,12 +217,12 @@ void HostFrost::configure(HWND host, int mode, bool squareCorners) noexcept {
     updating_ = false;
 }
 
-void HostFrost::reposition(HWND host, bool squareCorners) noexcept {
+void HostFrost::reposition(HWND host, bool squareCorners, bool skipCloakCheck) noexcept {
     if (!surface_ || updating_) return;
     updating_ = true;
     zOrderDeferred_ = false;
     UINT stage = 7;
-    try { zOrderDeferred_ = surface_->place(host, stage, squareCorners); }
+    try { zOrderDeferred_ = surface_->place(host, stage, squareCorners, skipCloakCheck); }
     catch (...) {
         report(host, stage, winrt::to_hresult());
         surface_.reset();
@@ -257,7 +257,7 @@ struct HostFrost::Surface {};
 HostFrost::HostFrost() noexcept = default;
 HostFrost::~HostFrost() = default;
 void HostFrost::configure(HWND, int, bool) noexcept {}
-void HostFrost::reposition(HWND, bool) noexcept {}
+void HostFrost::reposition(HWND, bool, bool) noexcept {}
 void HostFrost::hide() noexcept {}
 bool HostFrost::ready() const noexcept { return false; }
 bool HostFrost::visible() const noexcept { return false; }

@@ -240,14 +240,35 @@
         result.topmost=(GetWindowLongPtrW(hwnd_,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
         result.resizable=options_.resizable;return result;
     }
-    bool hide() override { if(!hwnd_)return false;ShowWindow(hwnd_,SW_HIDE);return true; }
-    bool restore() override { ensureCreated();if(!hwnd_)return false;if(options_.fullscreen)setFullscreen(false);if(borderlessMaximized_)applyBorderlessMaximize(false);ShowWindow(hwnd_,SW_RESTORE);return true; }
-    bool maximize() override { ensureCreated();if(!hwnd_)return false;if(options_.borderless)applyBorderlessMaximize(true);else ShowWindow(hwnd_,SW_MAXIMIZE);return true; }
+    bool hide() override { if(!hwnd_)return false;win32::GlGeometryTransitionGuard transitionGuard(glWorker_);ShowWindow(hwnd_,SW_HIDE);return true; }
+    bool restore() override {
+        ensureCreated();
+        if(!hwnd_)return false;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+        if(options_.fullscreen)setFullscreen(false);
+        if(options_.borderless && IsZoomed(hwnd_)) {
+            beginWindowStateChange();
+            borderlessMaximized_=false;
+            ShowWindow(hwnd_,SW_RESTORE);
+            finishWindowStateChange();
+            return true;
+        }
+        if(borderlessMaximized_) {
+            applyBorderlessMaximize(false);
+            if(IsIconic(hwnd_))ShowWindow(hwnd_,SW_RESTORE);
+            return true;
+        }
+        ShowWindow(hwnd_,SW_RESTORE);
+        return true;
+    }
+    bool maximize() override { ensureCreated();if(!hwnd_)return false;win32::GlGeometryTransitionGuard transitionGuard(glWorker_);if(options_.borderless)applyBorderlessMaximize(true);else ShowWindow(hwnd_,SW_MAXIMIZE);return true; }
     bool setTopmost(bool enabled) override { ensureCreated();if(!hwnd_)return false;auto ok=SetWindowPos(hwnd_,enabled?HWND_TOPMOST:HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);if(ok)options_.topmost=enabled;return ok!=FALSE; }
     bool setResizable(bool enabled) override { if(closed())return false;options_.resizable=enabled;if(hwnd_)applyWindowState();queueStateChange();return true; }
     bool setClientSize(Size size) override {
         if(!std::isfinite(size.width)||!std::isfinite(size.height)||size.width<=0||size.height<=0||size.width>32767||size.height>32767)return false;
-        ensureCreated();if(!hwnd_)return false;RECT frame{},client{};GetWindowRect(hwnd_,&frame);GetClientRect(hwnd_,&client);
+        ensureCreated();if(!hwnd_)return false;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+        RECT frame{},client{};GetWindowRect(hwnd_,&frame);GetClientRect(hwnd_,&client);
         return SetWindowPos(hwnd_,nullptr,0,0,LONG(std::ceil(size.width*dpiScale()))+frame.right-frame.left-client.right,LONG(std::ceil(size.height*dpiScale()))+frame.bottom-frame.top-client.bottom,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE)!=FALSE;
     }
     bool setMaximumClientSize(Size size) override { if(!std::isfinite(size.width)||!std::isfinite(size.height))return false;maximumClientSize_={std::max(0.f,size.width),std::max(0.f,size.height)};return true; }
@@ -329,6 +350,7 @@
             workHeight);
         const int x = static_cast<int>(work.left) + (workWidth - width) / 2;
         const int y = static_cast<int>(work.top) + (workHeight - height) / 2;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         if (!SetWindowPos(
                 hwnd_,
                 options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,

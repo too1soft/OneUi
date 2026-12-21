@@ -227,11 +227,7 @@
             static_cast<int>(work.bottom) - restoreHeight);
 
         beginWindowStateChange();
-        glWorker_.beginGeometryTransition();
-        struct TransitionGuard {
-            win32::GlRenderWorker& worker;
-            ~TransitionGuard() { worker.endGeometryTransition(); }
-        } transitionGuard{glWorker_};
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         borderlessMaximized_ = false;
         if (!SetWindowPos(
                 hwnd_,
@@ -320,6 +316,7 @@
         }
 
         beginWindowStateChange();
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         if (options_.borderless) {
             if (options_.fullscreen) {
                 if (!fullscreenApplied_) {
@@ -461,11 +458,19 @@
         }
 
         beginWindowStateChange();
-        glWorker_.beginGeometryTransition();
-        struct TransitionGuard {
-            win32::GlRenderWorker& worker;
-            ~TransitionGuard() { worker.endGeometryTransition(); }
-        } transitionGuard{glWorker_};
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+        const bool stepDownBackdrop = backdrop_.needsInteractiveMoveStepDown();
+        if (stepDownBackdrop) {
+            backdropMoveRestorePending_ = false;
+            backdrop_.setInteractiveMove(hwnd_, true);
+        }
+        const auto scheduleBackdropRestore = [&] {
+            if (!stepDownBackdrop) return;
+            backdropMoveRestorePending_ = true;
+            if (!PostMessageW(hwnd_, kOneUiBackdropRestore, 0, 0)) {
+                finishInteractiveMoveBackdropRestore();
+            }
+        };
         if (enabled) {
             GetWindowRect(hwnd_, &savedBorderlessRect_);
             HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
@@ -486,6 +491,7 @@
                 work.right - work.left,
                 work.bottom - work.top,
                 SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            scheduleBackdropRestore();
             finishWindowStateChange();
             return;
         }
@@ -500,6 +506,7 @@
             savedBorderlessRect_.right - savedBorderlessRect_.left,
             savedBorderlessRect_.bottom - savedBorderlessRect_.top,
             SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+        scheduleBackdropRestore();
         finishWindowStateChange();
     }
 
@@ -607,6 +614,7 @@
         }
 
         if (lParam && !options_.fullscreen && !borderlessMaximized_) {
+            win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
             const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
             SetWindowPos(
                 hwnd_,

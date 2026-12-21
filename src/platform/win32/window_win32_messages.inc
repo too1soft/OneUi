@@ -276,6 +276,37 @@
         case WM_CAPTURECHANGED:
             dispatchLeftCaptureLost();
             return 0;
+        case WM_SYSCOMMAND: {
+            const UINT cmd = static_cast<UINT>(wParam & 0xFFF0u);
+            if (cmd == SC_MAXIMIZE) {
+                if (options_.borderless && !options_.fullscreen) {
+                    applyBorderlessMaximize(true);
+                    return 0;
+                }
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+                return DefWindowProcW(hwnd_, message, wParam, lParam);
+            }
+            if (cmd == SC_RESTORE) {
+                if (options_.borderless && !options_.fullscreen && !IsIconic(hwnd_)) {
+                    if (IsZoomed(hwnd_)) {
+                        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+                        borderlessMaximized_ = false;
+                        return DefWindowProcW(hwnd_, message, wParam, lParam);
+                    }
+                    if (borderlessMaximized_) {
+                        applyBorderlessMaximize(false);
+                        return 0;
+                    }
+                }
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+                return DefWindowProcW(hwnd_, message, wParam, lParam);
+            }
+            if (cmd == SC_MINIMIZE) {
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+                return DefWindowProcW(hwnd_, message, wParam, lParam);
+            }
+            return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_ENTERSIZEMOVE:
             interactiveResizeActive_ = true;
             resizeOverlayFailed_ = false;
@@ -283,6 +314,7 @@
             backdropMoveRestorePending_ = false;
             presentedResizeGeneration_ = liveResizeGeneration_;
             lastLiveResizePaintMs_ = 0.0;
+            setMainThreadSwapInterval(0);
             backdrop_.setInteractiveMove(hwnd_, true);
             if (animationFramePending_ && !animationTimerActive_) {
                 animationTimerActive_ =
@@ -291,6 +323,7 @@
             return 0;
         case WM_EXITSIZEMOVE: {
             interactiveResizeActive_ = false;
+            setMainThreadSwapInterval(1);
             updateShadowWindow();
             if (backdrop_.needsInteractiveMoveStepDown()) {
                 backdropMoveRestorePending_ = true;
