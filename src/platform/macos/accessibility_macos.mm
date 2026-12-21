@@ -356,7 +356,16 @@ public:
             NSAccessibilityPostNotification(bridge->elements[key], NSAccessibilityUIElementDestroyedNotification);
             [bridge->elements removeObjectForKey:key];
         }
-        bridge->view.accessibilityChildren = [bridge children:0];
+        if (structureChanged || previous_.empty()) {
+            NSMutableArray* rootChildren = [NSMutableArray new];
+            for (const auto& n : nodes) {
+                if (n.parent == 0) {
+                    OneUiAccessibleElement* element = [bridge element:n.id];
+                    if (element) [rootChildren addObject:element];
+                }
+            }
+            bridge->view.accessibilityChildren = rootChildren;
+        }
         if (structureChanged) NSAccessibilityPostNotification(bridge->view, NSAccessibilityLayoutChangedNotification);
         previous_ = nodes;
     }

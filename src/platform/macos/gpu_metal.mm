@@ -47,6 +47,7 @@ public:
         [view_.layer addSublayer:layer_];
     }
     SkCanvas* beginFrame(Size size, float scale) override {
+        transientSkip_ = false;
         if (!skia_ || skia_->abandoned() || size.width <= 0 || size.height <= 0 ||
             size.width > 32768 || size.height > 32768) return nullptr;
         const auto drawableSize = CGSizeMake(size.width, size.height);
@@ -60,7 +61,10 @@ public:
             [CATransaction commit];
         }
         drawable_ = [layer_ nextDrawable];
-        if (!drawable_) return nullptr;
+        if (!drawable_) {
+            transientSkip_ = true;
+            return nullptr;
+        }
         GrMtlTextureInfo info;
         info.fTexture = sk_ret_cfp((__bridge const void*)drawable_.texture);
         auto target = GrBackendRenderTargets::MakeMtl(size.width, size.height, info);
@@ -87,6 +91,7 @@ public:
             view_.layer.backgroundColor = opaque ? nil : CGColorGetConstantColor(kCGColorClear);
         }
     }
+    bool transientFrameSkip() const override { return transientSkip_; }
     RenderBackend backend() const override { return RenderBackend::Metal; }
     std::string device() const override { return device_.name.UTF8String ?: "Metal"; }
     bool vsync() const override { return layer_.displaySyncEnabled; }
@@ -109,6 +114,7 @@ private:
     id<CAMetalDrawable> drawable_ = nil;
     sk_sp<GrDirectContext> skia_;
     sk_sp<SkSurface> frame_;
+    bool transientSkip_ = false;
 };
 } // namespace
 std::unique_ptr<GpuRenderer> makeMetalRenderer(void* view, std::string& failure) {

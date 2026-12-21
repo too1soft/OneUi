@@ -33,6 +33,8 @@ public final class OneUiNativeVpnEngine implements OneUiVpnService.Engine {
     private OneUiVpnService.EngineEvents events;
     private Thread worker;
     private boolean protocolClosed;
+    private boolean deferInitialTunnel;
+    private String pendingNetwork;
 
     public OneUiNativeVpnEngine(Context context, String backendLibrary, String label, int mtu, boolean defaultRoute, Protocol protocol,
             TunnelControl tunnelControl, OneUiSecureBlobStore storage) {
@@ -47,6 +49,8 @@ public final class OneUiNativeVpnEngine implements OneUiVpnService.Engine {
             if (worker != null || active) throw new IllegalStateException("Native VPN engine is single use");
             this.events = events;
             active = true;
+            deferInitialTunnel = (fd < 0);
+            pendingNetwork = null;
             try {
                 port = new OneUiNativePacketPort(backendLibrary, label, mtu, defaultRoute, false, new OneUiNativePacketPort.Services() {
                     public int applyNetwork(String json) { return reconfigure(json); }
@@ -63,14 +67,19 @@ public final class OneUiNativeVpnEngine implements OneUiVpnService.Engine {
                     try { observed.networkChanged(); }
                     catch (IllegalStateException error) { if (active) events.failed(1); }
                 });
-                pump = new OneUiPacketPump(fd, port, code -> { if (active) events.failed(code); });
+                if (fd >= 0) {
+                    pump = new OneUiPacketPump(fd, port, code -> { if (active) events.failed(code); });
+                }
             } catch (Exception error) {
                 active = false;
                 throw error;
             }
             worker = new Thread(() -> {
-                try { protocol.start(port.handle()); if (active) events.connected(); }
-                catch (Exception error) { if (active) events.failed(1); }
+                try {
+                    protocol.start(port.handle());
+                    if (active && flushDeferredTunnel() != 0) throw new IOException("Initial VPN tunnel setup failed");
+                    if (active) events.connected();
+                } catch (Exception error) { if (active) events.failed(1); }
             }, "OneUI-VPN-protocol");
             worker.start();
         } } catch (Exception error) {
@@ -81,20 +90,42 @@ public final class OneUiNativeVpnEngine implements OneUiVpnService.Engine {
             throw error;
         }
     }
+    private int flushDeferredTunnel() {
+        synchronized (lock) {
+            if (!deferInitialTunnel) return 0;
+            deferInitialTunnel = false;
+            if (!active) return 0;
+            if (pendingNetwork == null) return -1;
+            String json = pendingNetwork;
+            pendingNetwork = null;
+            return applyImmediateLocked(json);
+        }
+    }
     private int reconfigure(String json) {
         synchronized (lock) {
             try {
                 boolean clearing = new JSONObject(json).getJSONArray("addresses").length() == 0;
                 if (!active) return clearing ? 0 : -1; // Service teardown owns the remaining OS descriptor.
-                if (pump != null) { pump.close(); pump = null; }
-                int fd = tunnelControl.apply(json);
-                if (clearing) return fd < 0 ? 0 : closeUnexpected(fd);
-                if (fd < 0) return -1;
-                try { pump = new OneUiPacketPump(fd, port, code -> { if (active) events.failed(code); }); }
-                catch (Exception error) { ParcelFileDescriptor.adoptFd(fd).close(); throw error; }
-                return 0;
+                if (deferInitialTunnel) {
+                    pendingNetwork = clearing ? null : json;
+                    return 0;
+                }
+                return applyImmediateLocked(json);
             } catch (Exception error) { return -1; }
         }
+    }
+    private int applyImmediateLocked(String json) {
+        try {
+            boolean clearing = new JSONObject(json).getJSONArray("addresses").length() == 0;
+            if (!active) return clearing ? 0 : -1;
+            if (pump != null) { pump.close(); pump = null; }
+            int fd = tunnelControl.apply(json);
+            if (clearing) return fd < 0 ? 0 : closeUnexpected(fd);
+            if (fd < 0) return -1;
+            try { pump = new OneUiPacketPump(fd, port, code -> { if (active) events.failed(code); }); }
+            catch (Exception error) { ParcelFileDescriptor.adoptFd(fd).close(); throw error; }
+            return 0;
+        } catch (Exception error) { return -1; }
     }
     private int closeUnexpected(int fd) throws IOException { ParcelFileDescriptor.adoptFd(fd).close(); return -1; }
     @Override public void stop() {

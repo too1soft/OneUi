@@ -60,8 +60,13 @@ RemoteInputRegion::RemoteInputRegion() {
 }
 
 void RemoteInputRegion::setRemoteSize(Size size) {
-    remoteSize_.width = std::max(0.0f, size.width);
-    remoteSize_.height = std::max(0.0f, size.height);
+    const float w = std::max(0.0f, size.width);
+    const float h = std::max(0.0f, size.height);
+    if (remoteSize_.width == w && remoteSize_.height == h) {
+        return;
+    }
+    remoteSize_.width = w;
+    remoteSize_.height = h;
     invalidate();
 }
 

@@ -26,10 +26,10 @@ SkImageInfo imageInfo(int width, int height, CanvasPixelFormat format) {
 void paintImage(SkCanvas& canvas, Rect rect, const sk_sp<SkImage>& image) {
     if (!image || rect.width <= 0.0f || rect.height <= 0.0f) return;
     SkPaint paint;
-    paint.setAntiAlias(true);
-    // Preserve existing pixel scaling quality for both owned and raw images.
+    paint.setAntiAlias(false);
+    // Bilinear sampling avoids 16-tap bicubic fragment pressure on 2x Retina video frames.
     canvas.drawImageRect(image, SkRect::MakeXYWH(rect.x, rect.y, rect.width, rect.height),
-                         SkSamplingOptions(SkCubicResampler::Mitchell()), &paint);
+                         SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kNone), &paint);
 }
 
 } // namespace

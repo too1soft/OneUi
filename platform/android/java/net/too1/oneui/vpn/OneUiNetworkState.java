@@ -51,14 +51,21 @@ public final class OneUiNetworkState {
             .put("underlayId", choice.identity()).put("underlayType", choice.transport);
         if (!selected.isEmpty() && selectedProperties != null) {
             JSONArray servers = new JSONArray(), domains = new JSONArray();
-            for (java.net.InetAddress server : selectedProperties.getDnsServers())
-                servers.put(server.getHostAddress());
+            for (java.net.InetAddress server : selectedProperties.getDnsServers()) {
+                if (server == null || server.isLinkLocalAddress() || server.isMulticastAddress() || server.isAnyLocalAddress()) continue;
+                String ip = server.getHostAddress();
+                int zone = ip.indexOf('%');
+                if (zone >= 0) ip = ip.substring(0, zone);
+                servers.put(ip);
+            }
             String search = selectedProperties.getDomains();
             if (search != null) for (String domain : search.trim().split("\\s+"))
                 if (!domain.isEmpty()) domains.put(domain);
             // Read the selected NOT_VPN network, even after our VPN becomes the
             // active network. Reading the VPN itself would create a DNS loop.
-            result.put("baseDNS", new JSONObject().put("servers", servers).put("searchDomains", domains));
+            if (servers.length() > 0) {
+                result.put("baseDNS", new JSONObject().put("servers", servers).put("searchDomains", domains));
+            }
         }
         return result.toString().getBytes(StandardCharsets.UTF_8);
     }

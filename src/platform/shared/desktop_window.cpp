@@ -321,7 +321,7 @@ void DesktopWindow::dispatchWork() {
         std::lock_guard<std::mutex> lock(queueMutex_);
         animateContent_ = true;
     }
-    if (accessibility_) accessibility_->sync();
+    if (accessibility_ && !needsPaint()) accessibility_->sync();
 }
 std::shared_ptr<AccessibilityContext> DesktopWindow::accessibilityContext() {
     assertUiThread();
@@ -483,6 +483,10 @@ bool DesktopWindow::paintGpu() {
 #endif
             return true;
         }
+    } else if (gpu_->transientFrameSkip()) {
+        // Transient swapchain backpressure / occlusion (e.g. CAMetalLayer
+        // nextDrawable == nil): keep Metal alive and retry on the next tick.
+        return true;
     }
     gpu_.reset();
     rendererInfo_.backend = RenderBackend::Software;

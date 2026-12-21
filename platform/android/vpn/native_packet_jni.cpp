@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <fcntl.h>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -204,4 +205,11 @@ extern "C" JNIEXPORT jint JNICALL
 Java_net_too1_oneui_vpn_OneUiNativePacketPort_nativeNetworkChanged(JNIEnv *, jclass, jlong host) {
     const auto *backend = oneui::vpn::android::currentBackend();
     return backend ? backend->changed(static_cast<uint64_t>(host)) : -1;
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_net_too1_oneui_vpn_OneUiNativePacketPort_nativeSetNonBlocking(JNIEnv *, jclass, jint fd) {
+    if (fd < 0) return -1;
+    const int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0) return -1;
+    return fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 ? 0 : -1;
 }

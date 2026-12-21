@@ -18,6 +18,8 @@ public abstract class OneUiVpnService extends VpnService {
     public static final int AUTHORIZED = 1, DENIED = 2, TUNNEL_READY = 3,
         ENGINE_CONNECTED = 4, FAILED = 5, STOPPED = 6, REVOKED = 7;
     private ParcelFileDescriptor tunnel;
+    private VpnConfiguration appliedConfig;
+    private boolean tunnelReadyReported;
     private Engine engine;
     private long attempt;
     private String configuration;
@@ -54,6 +56,7 @@ public abstract class OneUiVpnService extends VpnService {
         }
         attempt = requested;
         active = true;
+        tunnelReadyReported = false;
         cleanupRetries = 0;
         try {
             configuration = intent.getStringExtra(EXTRA_CONFIGURATION);
@@ -64,21 +67,12 @@ public abstract class OneUiVpnService extends VpnService {
                 return Service.START_NOT_STICKY;
             }
             report(attempt, AUTHORIZED, 0);
-            synchronized (tunnelLock) { tunnel = config.apply(new Builder()).establish(); }
-            if (tunnel == null) throw new IOException("VPN permission unavailable");
-            report(attempt, TUNNEL_READY, 0);
             engine = createEngine();
             final long generation = attempt;
-            int fd = ParcelFileDescriptor.dup(tunnel.getFileDescriptor()).detachFd();
-            try {
-                engine.start(fd, this::protect, new EngineEvents() {
-                    public void connected() { onEngineEvent(generation, ENGINE_CONNECTED, 0); }
-                    public void failed(int code) { onEngineEvent(generation, FAILED, code); }
-                });
-            } catch (Exception error) {
-                ParcelFileDescriptor.adoptFd(fd).close();
-                throw error;
-            }
+            engine.start(-1, this::protect, new EngineEvents() {
+                public void connected() { onEngineEvent(generation, ENGINE_CONNECTED, 0); }
+                public void failed(int code) { onEngineEvent(generation, FAILED, code); }
+            });
         } catch (Exception error) {
             // Products receive a stable code, never a raw exception containing keys.
             report(attempt, FAILED, 1); if (closeTunnel()) stopSelf(startId);
@@ -86,7 +80,7 @@ public abstract class OneUiVpnService extends VpnService {
         return Service.START_NOT_STICKY;
     }
     private void onEngineEvent(long generation, int event, int code) {
-        new android.os.Handler(getMainLooper()).post(() -> {
+        owner.post(() -> {
             if (!active || generation != attempt) return;
             report(generation, event, code);
             if (event == FAILED && closeTunnel()) stopSelf();
@@ -103,19 +97,61 @@ public abstract class OneUiVpnService extends VpnService {
                 throw new IOException("VPN session stopped");
             }
             if (value.getJSONArray("addresses").length() == 0) {
-                if (tunnel != null) tunnel.close();
-                tunnel = null;
+                if (tunnel != null) { tunnel.close(); tunnel = null; appliedConfig = null; }
                 return -1;
             }
-            ParcelFileDescriptor replacement = VpnConfiguration.parseNetworkSettings(json).apply(new Builder()).establish();
+            VpnConfiguration next = VpnConfiguration.parseNetworkSettings(json);
+            if (tunnel != null && appliedConfig != null && appliedConfig.sameSettings(next)) {
+                return ParcelFileDescriptor.dup(tunnel.getFileDescriptor()).detachFd();
+            }
+            // Close any existing descriptor BEFORE establish() so the kernel and
+            // container VPN bridges (HarmonyOS Anco) reuse tun0 cleanly instead of
+            // silently allocating tun1 while leaving host forwarding bound to tun0.
+            if (tunnel != null) {
+                tunnel.close();
+                tunnel = null;
+                appliedConfig = null;
+            }
+            ParcelFileDescriptor replacement = configureBuilder(next).establish();
             if (replacement == null) throw new IOException("VPN replacement unavailable");
             try {
                 int fd = ParcelFileDescriptor.dup(replacement.getFileDescriptor()).detachFd();
-                if (tunnel != null) tunnel.close();
                 tunnel = replacement;
+                appliedConfig = next;
+                if (!tunnelReadyReported) {
+                    tunnelReadyReported = true;
+                    onEngineEvent(attempt, TUNNEL_READY, 0);
+                }
                 return fd;
             } catch (Exception error) { replacement.close(); throw error; }
         }
+    }
+    private Builder configureBuilder(VpnConfiguration config) throws Exception {
+        Builder builder = config.apply(new Builder());
+        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (launch != null) {
+            builder.setConfigureIntent(android.app.PendingIntent.getActivity(
+                this, 0, launch, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE));
+        }
+        OneUiUnderlay.Selection underlay = OneUiUnderlay.select(this);
+        android.net.Network[] nets = underlay.network != null
+            ? new android.net.Network[]{underlay.network}
+            : new android.net.Network[0];
+        builder.setUnderlyingNetworks(nets);
+        if (!config.hasDnsServers()) {
+            boolean added = false;
+            android.net.LinkProperties lp = underlay.properties;
+            if (lp != null) {
+                for (java.net.InetAddress dns : lp.getDnsServers()) {
+                    if (dns instanceof java.net.Inet4Address) {
+                        builder.addDnsServer(dns);
+                        added = true;
+                    }
+                }
+            }
+            if (!added) builder.addDnsServer("223.5.5.5");
+        }
+        return builder;
     }
     private boolean closeTunnel() {
         if (!active && engine == null && tunnel == null) return true;
@@ -127,6 +163,7 @@ public abstract class OneUiVpnService extends VpnService {
             synchronized (tunnelLock) {
                 try { if (tunnel != null) tunnel.close(); } catch (IOException ignored) { }
                 tunnel = null;
+                appliedConfig = null;
             }
         }
         if (!complete) {
