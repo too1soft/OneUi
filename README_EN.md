@@ -2,14 +2,14 @@
 
 # OneUI
 
-**A native, high-performance desktop UI engine you can drive from any language**
+**A native, high-performance cross-platform UI engine you can drive from any language**
 
 Declare the interface in `.one` templates; write the logic in C++, Rust, or anything that can call C.<br>
 Rendered natively with Skia — no WebView, no JavaScript, no browser runtime.
 
 [Website](https://oneui.too1.net/) · [Component docs](https://oneui.too1.net/docs/14-component-reference) · [Get started](docs/sdk-quick-start.md) · [简体中文](README.md)
 
-`MIT` · `C++17` · `Rust` · `C ABI` · `Windows / macOS / Linux` · `0.1 preview`
+`MIT` · `C++17` · `Rust` · `C ABI 47` · `Windows / macOS / Linux / Android / iOS / HarmonyOS` · `v0.1.0-preview.11`
 
 </div>
 
@@ -26,7 +26,7 @@ Rendered natively with Skia — no WebView, no JavaScript, no browser runtime.
 | 🎨 **Themes, density, live CSS** | Light and dark themes and two densities are built in, styled with CSS. Edit CSS during development and see it instantly — input, focus and scroll positions are kept. |
 | 🪟 **Rich desktop interaction included** | Split grids, drag-to-dock, floating panels, tab drag-out, directional navigation and container queries — the workspace features terminals, IDEs and consoles need. |
 | 🔍 **Built-in performance diagnostics** | Press F12 to see slow paints, animation stalls and expensive controls, mapped back to `.one` source lines. Off by default with zero overhead. |
-| 📦 **Prebuilt SDK** | Packages for Windows, macOS arm64 and Linux x64. Link through CMake or Rust **without building Skia**. |
+| 📦 **Prebuilt SDK** | Packages for Windows (x64 / ARM64), macOS arm64, Linux x64 and Android. Link through CMake or Rust **without building Skia**. |
 
 ## See it running
 
@@ -118,7 +118,7 @@ model Settings {
 
 ### 2. Implement the ViewModel in your language
 
-> **SDK version:** `0.1.0-preview.7` includes shared/static SDKs for Windows modern x86_64 and macOS arm64, with `oneui-viewc`, `.oneschema` contracts, the view C ABI and matching Rust bindings. Core ABI 47 requires updating headers, bindings and libraries together. See the [platform matrix](docs/sdk-platforms.md) for other targets.
+> **Current release:** Desktop core SDK `0.1.0-preview.10` (Windows modern x86_64 and macOS arm64 shared/static packages, plus `0.1.0-preview.9` Windows ARM64 Beta), portal/CLI `0.1.0-preview.11`, core ABI 47; mobile provides prebuilt Android 9+ (API 28+, arm64-v8a / x86_64) application host and VPN SDK plus iOS / HarmonyOS host layers. Update headers, bindings and libraries together. See the [platform matrix](docs/sdk-platforms.md) for details.
 
 - **Rust**: `viewc --emit rust` generates a typed trait for you to implement. See [examples/language_neutral_views](examples/language_neutral_views) — a pure-Rust ViewModel with no C++ glue.
 - **C++**: use `State`, `Computed` and `VmCommand` with the same template. See [examples/declarative](examples/declarative).
@@ -216,11 +216,14 @@ Samples use local simulated data only. More in the [lab guide](examples/performa
 
 | Platform | Status |
 |---|---|
-| Windows 10+ x64 | preview.7 / ABI 47, shared and static SDKs |
-| Linux x64 (X11 / Wayland) | preview.1 / ABI 43, Ubuntu 24.04 |
-| macOS 13+ arm64 | preview.7 / ABI 47, shared and static SDKs |
+| Windows 10+ x64 | `0.1.0-preview.10` / ABI 47, shared and static SDKs |
+| Windows 11 ARM64 (Beta) | `0.1.0-preview.9` / ABI 47, shared and static SDKs |
+| macOS 13+ arm64 | `0.1.0-preview.10` / ABI 47, shared and static SDKs |
+| Linux x64 (X11 / Wayland) | `0.1.0-preview.1` / ABI 43, Ubuntu 24.04 |
+| Android 9+ (API 28+) | `arm64-v8a / x86_64` prebuilt application host & VPN SDK (used in production) |
+| iOS / HarmonyOS | Native UIKit / ArkTS host and VPN extension layers |
 
-OneUI is a **0.1 preview**. Declarative authoring, the any-language view protocol and workspace components are delivered with regression tests; the API is still evolving. 125% / 150% DPI on real systems, multi-monitor and IME candidate windows are still being validated. See the [platform matrix](docs/37-native-desktop-backends.md).
+OneUI is currently in the **0.1.0-preview series (core ABI 47)**. Declarative authoring, the language-neutral view protocol, workspace components, independent plugins, and the Android application host are delivered with automated regression coverage; core APIs continue to evolve by ABI version prior to 1.0. See the [platform matrix](docs/37-native-desktop-backends.md) and [release notes](docs/internal/release-current.md).
 
 ## License
 

@@ -2,14 +2,14 @@
 
 # OneUI
 
-**原生、高性能、任何语言都能驱动的桌面 UI 引擎**
+**原生、高性能、任何语言都能驱动的跨平台 UI 引擎**
 
 用 `.one` 模板声明界面，用 C++、Rust 或任何能调用 C 的语言编写业务逻辑。<br>
 Skia 原生绘制，不需要 WebView，不需要 JavaScript，没有浏览器运行时。
 
 [官网](https://oneui.too1.net/) · [组件文档](https://oneui.too1.net/docs/14-component-reference) · [快速接入](docs/sdk-quick-start.md) · [English](README_EN.md)
 
-`MIT` · `C++17` · `Rust` · `C ABI` · `Windows / macOS / Linux` · `0.1 开发版`
+`MIT` · `C++17` · `Rust` · `C ABI 47` · `Windows / macOS / Linux / Android / iOS / HarmonyOS` · `v0.1.0-preview.11`
 
 </div>
 
@@ -26,7 +26,7 @@ Skia 原生绘制，不需要 WebView，不需要 JavaScript，没有浏览器�
 | 🎨 **主题、密度、CSS 热更新** | 内置浅色、深色主题和两档密度，样式用 CSS 编写。开发时修改 CSS 即时生效，输入、焦点、滚动位置都不丢失。 |
 | 🪟 **复杂桌面交互开箱即用** | 分屏网格、可拖拽停靠、浮动面板、标签拖出合并、方向键导航、容器查询……终端、IDE、运维控制台需要的工作区能力都已内置。 |
 | 🔍 **内置性能诊断** | 按 F12 即可看到慢绘制、动画卡顿和耗时控件，并直接定位到 `.one` 源码行。默认关闭，零开销。 |
-| 📦 **预编译 SDK** | 提供 Windows、macOS arm64、Linux x64 预编译包，业务项目通过 CMake 或 Rust 直接链接，**不必编译 Skia**。 |
+| 📦 **预编译 SDK** | 提供 Windows（x64 / ARM64）、macOS arm64、Linux x64 及 Android 预编译包，业务项目通过 CMake 或 Rust 直接链接，**不必编译 Skia**。 |
 
 ## 实际运行效果
 
@@ -118,7 +118,7 @@ model Settings {
 
 ### 2. 用你熟悉的语言实现 ViewModel
 
-> **SDK 版本**：`0.1.0-preview.7` 提供 Windows modern x86_64 与 macOS arm64 的动态/静态包，包含 `oneui-viewc`、`.oneschema` 契约、视图 C ABI 和匹配 Rust 绑定。核心 ABI 为 47，头文件、绑定与运行库请成套升级；其他目标见[平台矩阵](docs/sdk-platforms.md)。
+> **当前版本**：桌面核心 SDK 为 `0.1.0-preview.10`（Windows modern x86_64 与 macOS arm64 动态/静态包，另提供 `0.1.0-preview.9` Windows ARM64 Beta），官网与 CLI 为 `0.1.0-preview.11`，核心 ABI 47；移动端提供 Android 9+（API 28+，arm64-v8a / x86_64）预编译应用宿主与 VPN SDK，以及 iOS / HarmonyOS 宿主接入层。头文件、绑定与运行库请成套升级；其他目标见[平台矩阵](docs/sdk-platforms.md)。
 
 - **Rust**：`viewc --emit rust` 生成类型安全的 trait，你只需实现它。完整示例见 [examples/language_neutral_views](examples/language_neutral_views)：纯 Rust ViewModel，不需要任何 C++ 胶水代码。
 - **C++**：使用 `State`、`Computed`、`VmCommand`，同一份模板同样适用。见 [examples/declarative](examples/declarative)。
@@ -228,11 +228,14 @@ $sdk = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots'
 
 | 平台 | 状态 |
 |---|---|
-| Windows 10+ x64 | preview.7 / ABI 47，动态与静态 SDK |
-| Linux x64（X11 / Wayland） | preview.1 / ABI 43，Ubuntu 24.04 |
-| macOS 13+ arm64 | preview.7 / ABI 47，动态与静态 SDK |
+| Windows 10+ x64 | `0.1.0-preview.10` / ABI 47，动态与静态 SDK |
+| Windows 11 ARM64（Beta） | `0.1.0-preview.9` / ABI 47，动态与静态 SDK |
+| macOS 13+ arm64 | `0.1.0-preview.10` / ABI 47，动态与静态 SDK |
+| Linux x64（X11 / Wayland） | `0.1.0-preview.1` / ABI 43，Ubuntu 24.04 |
+| Android 9+（API 28+） | `arm64-v8a / x86_64` 预编译应用宿主与 VPN SDK（已用于生产发布） |
+| iOS / HarmonyOS | 原生 UIKit / ArkTS 应用宿主与 VPN 扩展接入层 |
 
-OneUI 目前是 **0.1 开发版**：声明式开发、多语言视图协议、工作区组件均已交付并有回归测试，API 仍在演进，暂不承诺稳定性。真实系统下 125% / 150% DPI、跨屏、中文输入法候选窗口等场景仍在验收中。详见[平台支持矩阵](docs/37-native-desktop-backends.md)。
+OneUI 当前处于 **0.1.0-preview 系列（核心 ABI 47）**：声明式模板、语言无关视图协议、工作区组件、独立插件体系与 Android 生产应用宿主均已交付并持续通过自动化回归验证；核心 API 在 1.0 稳定前仍按 ABI 版本演进，升级时请成套更新头文件、绑定与预编译库。详见[平台支持矩阵](docs/37-native-desktop-backends.md)与[当前发布记录](docs/internal/release-current.md)。
 
 ## 文档导航
 
