@@ -2,18 +2,13 @@ package net.too1.oneui.mobile;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.Context;
 import android.content.res.Configuration;
-import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
-import android.view.SurfaceView;
-import android.view.View;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import net.too1.oneui.SystemAppearance;
@@ -27,7 +22,7 @@ public abstract class OneUiActivity extends Activity implements SurfaceHolder.Ca
     private long host;
     private EditorSurface surface;
     private NativeAccessibility accessibility;
-    private TextView error;
+    private boolean drawSucceeded;
     private SystemAppearance chrome;
     private boolean started, resumed, pending, available;
     private int editorInset;
@@ -36,6 +31,7 @@ public abstract class OneUiActivity extends Activity implements SurfaceHolder.Ca
     private final Runnable timedWakeup = this::requestFrame;
     private Object backCallback;
     private final android.os.Handler servicesOwner = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final SurfaceRecovery recovery = new SurfaceRecovery(this, servicesOwner, this::retrySurface);
     private final java.util.Map<Long, NativeRequest> inFlight = new java.util.HashMap<>();
     // Keep API 33 classes out of Activity initialization on older Android.
     private static final class BackApi33 {
@@ -216,11 +212,6 @@ public abstract class OneUiActivity extends Activity implements SurfaceHolder.Ca
         root.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         surface.getHolder().addCallback(this);
         surface.setOnTouchListener((view, event) -> touch(event));
-        error = new TextView(this);
-        error.setTextSize(16); error.setTextColor(Color.rgb(160, 43, 36));
-        error.setBackgroundColor(Color.WHITE); error.setPadding(24, 24, 24, 24);
-        error.setVisibility(View.GONE);
-        root.addView(error, new FrameLayout.LayoutParams(-1, -2));
         setContentView(chrome);
         observeSystem();
         if (Build.VERSION.SDK_INT >= 33)
@@ -264,12 +255,19 @@ public abstract class OneUiActivity extends Activity implements SurfaceHolder.Ca
         servicesOwner.removeCallbacks(timedWakeup);
         Choreographer.getInstance().removeFrameCallback(this); pending = false;
     }
+    /** Outcome of the latest host draw, not a system compositor fence. */
+    protected final boolean lastFrameSucceeded() { return drawSucceeded; }
+
     @Override public void doFrame(long time) {
+        drawSucceeded = false;
         pending = false;
         if (host == 0 || !available || !resumed) return;
         if (!NativeApplication.draw(host, time)) {
-            available = false; error.setText("页面暂时无法显示，请返回后重试。"); error.setVisibility(View.VISIBLE); return;
+            renderFailed("draw");
+            return;
         }
+        drawSucceeded = true;
+        recovery.drawn();
         long[] appearance = NativeApplication.appearance(host);
         if (appearance[0] != appearance[1]) syncAppearance();
         surface.sync(false); drainRequests(); requestFrame();
@@ -281,6 +279,7 @@ public abstract class OneUiActivity extends Activity implements SurfaceHolder.Ca
         if(chrome!=null)chrome.reapplyImmersive();
         if (host != 0) observeSystem();
         syncAppearance(); activate();
+        recovery.resume();
     }
     private void activate() {
         if (host != 0) {
@@ -297,7 +296,7 @@ public abstract class OneUiActivity extends Activity implements SurfaceHolder.Ca
         syncAppearance(); activate();
     }
     @Override protected void onPause() {
-        resumed = false; surface.suspend(); stopFrame();
+        resumed = false; recovery.pause(); surface.suspend(); stopFrame();
         if (host != 0) { NativeApplication.lifecycle(host, 2); drainRequests(); }
         super.onPause();
     }
@@ -305,6 +304,7 @@ public abstract class OneUiActivity extends Activity implements SurfaceHolder.Ca
         started = false; if (host != 0) { NativeApplication.lifecycle(host, 3); drainRequests(); } super.onStop();
     }
     @Override protected void onDestroy() {
+        recovery.reset();
         stopFrame(); surface.suspend();
         if (host != 0) { NativeApplication.lifecycle(host, 2); drainRequests(); }
         servicesDetached();
@@ -331,17 +331,45 @@ public abstract class OneUiActivity extends Activity implements SurfaceHolder.Ca
         }
     }
     @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        if (host == 0 || holder != surface.getHolder()) return;
         surface.cancelSelectionGesture();
+        bindSurface(holder, width, height);
+    }
+
+    private void retrySurface() {
+        if (host == 0 || !resumed || available) return;
+        SurfaceHolder holder = surface.getHolder();
+        android.graphics.Rect bounds = holder.getSurfaceFrame();
+        bindSurface(holder, bounds.width(), bounds.height());
+    }
+
+    private void bindSurface(SurfaceHolder holder, int width, int height) {
+        recovery.binding();
         stopFrame();
-        available = host != 0 && NativeApplication.attach(host, holder.getSurface(), width, height,
-            getResources().getDisplayMetrics().density);
-        if (available) NativeApplication.editorInset(host, editorInset);
-        error.setVisibility(available ? View.GONE : View.VISIBLE);
-        if (!available) error.setText("页面暂时无法显示，请返回后重试。");
+        android.view.Surface window = holder.getSurface();
+        available = width > 0 && height > 0 && window != null && window.isValid()
+            && NativeApplication.attach(host, window, width, height, getResources().getDisplayMetrics().density);
+        if (!available) {
+            // A zero-size or invalid window skips JNI attach. Retire the old
+            // target as well, so a same-size retry invalidates the native frame.
+            NativeApplication.detach(host);
+            renderFailed("attach");
+            return;
+        }
+        NativeApplication.editorInset(host, editorInset);
         syncAppearance();
         requestFrame();
     }
+
+    private void renderFailed(String stage) {
+        available = false;
+        stopFrame();
+        recovery.failed(stage);
+    }
+
     @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        if (surface == null || holder != surface.getHolder()) return;
+        recovery.reset();
         available = false; stopFrame(); if (host != 0) NativeApplication.detach(host);
     }
     private boolean touch(MotionEvent event) {

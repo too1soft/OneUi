@@ -23,6 +23,7 @@ public final class OneUiNativePacketPort implements OneUiPacketPump.Port, Closea
     }
     public synchronized long handle() { return handle; }
     public int networkChanged() { return nativeNetworkChanged(handle()); }
+    static boolean setNonBlocking(int fd) { return fd >= 0 && nativeSetNonBlocking(fd) == 0; }
     @Override public int inject(byte[] packet, int length, int timeoutMs) { return nativeInject(handle(), packet, length, timeoutMs); }
     @Override public int receive(byte[] destination, int timeoutMs) { return nativeReceive(handle(), destination, timeoutMs); }
     @Override public synchronized void close() throws IOException {
@@ -35,4 +36,5 @@ public final class OneUiNativePacketPort implements OneUiPacketPump.Port, Closea
     private static native int nativeReceive(long host, byte[] buffer, int timeoutMs);
     private static native int nativeDestroy(long host);
     private static native int nativeNetworkChanged(long host);
+    private static native int nativeSetNonBlocking(int fd);
 }

@@ -37,7 +37,9 @@ public final class VpnConfiguration {
         if (size < min || size > max) throw new JSONException("VPN configuration count");
     }
     public VpnService.Builder apply(VpnService.Builder builder) throws JSONException {
-        builder.setSession(label).setMtu(value.getInt("mtu")).setBlocking(true);
+        builder.setSession(label).setMtu(value.getInt("mtu"))
+            .allowFamily(OsConstants.AF_INET)
+            .allowFamily(OsConstants.AF_INET6);
         JSONArray addresses = value.getJSONArray("addresses");
         for (int i = 0; i < addresses.length(); ++i) {
             JSONObject p = addresses.getJSONObject(i);
@@ -59,11 +61,38 @@ public final class VpnConfiguration {
         for (int i = 0; i < dns.length(); ++i) builder.addDnsServer(dns.getString(i));
         JSONArray domains = value.getJSONArray("dnsDomains");
         for (int i = 0; i < domains.length(); ++i) builder.addSearchDomain(domains.getString(i));
-        if (!value.getBoolean("allowDefaultRoute")) {
-            // Families without overlay routes must retain normal Internet access.
-            builder.allowFamily(OsConstants.AF_INET).allowFamily(OsConstants.AF_INET6);
-        }
+        if (android.os.Build.VERSION.SDK_INT >= 29) builder.setMetered(false);
         return builder;
+    }
+    public boolean hasDnsServers() {
+        JSONArray dns = value.optJSONArray("dnsServers");
+        return dns != null && dns.length() > 0;
+    }
+    public boolean sameSettings(VpnConfiguration other) {
+        if (other == null) return false;
+        return value.optInt("mtu") == other.value.optInt("mtu")
+            && value.optBoolean("allowDefaultRoute") == other.value.optBoolean("allowDefaultRoute")
+            && canonicalPrefixes(value.optJSONArray("addresses")).equals(canonicalPrefixes(other.value.optJSONArray("addresses")))
+            && canonicalPrefixes(value.optJSONArray("routes")).equals(canonicalPrefixes(other.value.optJSONArray("routes")))
+            && canonicalPrefixes(value.optJSONArray("excludedRoutes")).equals(canonicalPrefixes(other.value.optJSONArray("excludedRoutes")))
+            && canonicalStrings(value.optJSONArray("dnsServers")).equals(canonicalStrings(other.value.optJSONArray("dnsServers")))
+            && canonicalStrings(value.optJSONArray("dnsDomains")).equals(canonicalStrings(other.value.optJSONArray("dnsDomains")))
+            && canonicalStrings(value.optJSONArray("dnsMatchDomains")).equals(canonicalStrings(other.value.optJSONArray("dnsMatchDomains")));
+    }
+    private static java.util.List<String> canonicalPrefixes(JSONArray array) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (array == null) return out;
+        for (int i = 0; i < array.length(); ++i) {
+            JSONObject p = array.optJSONObject(i);
+            if (p != null) out.add(p.optString("address") + "/" + p.optInt("prefix"));
+        }
+        return out;
+    }
+    private static java.util.List<String> canonicalStrings(JSONArray array) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (array == null) return out;
+        for (int i = 0; i < array.length(); ++i) out.add(array.optString(i));
+        return out;
     }
     private static final class Api33 {
         static void exclude(VpnService.Builder builder, JSONArray values) throws JSONException {

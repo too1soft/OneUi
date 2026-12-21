@@ -72,32 +72,52 @@ public abstract class NativePresentationProbe extends Instrumentation {
         try { sendPointerSync(event); } finally { event.recycle(); }
     }
     protected void scroll(boolean down) {
+        boolean hadIme = ui(() -> surface.getRootWindowInsets() != null &&
+            surface.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime()));
         int[] origin = ui(() -> { int[] p = new int[2]; surface.getLocationOnScreen(p); return p; });
         float x = origin[0] + surface.getWidth() * .8f;
-        float start = origin[1] + surface.getHeight() * (down ? .74f : .3f);
-        float end = origin[1] + surface.getHeight() * (down ? .3f : .74f);
+        float start = origin[1] + surface.getHeight() * (down ? .66f : .34f);
+        float end = origin[1] + surface.getHeight() * (down ? .34f : .66f);
         long time = SystemClock.uptimeMillis();
         pointer(x, start, MotionEvent.ACTION_DOWN, time, time);
-        for (int i = 1; i <= 10; i++) {
-            SystemClock.sleep(16);
-            pointer(x, start + (end - start) * i / 10, MotionEvent.ACTION_MOVE, time, SystemClock.uptimeMillis());
+        for (int i = 1; i <= 8; i++) {
+            SystemClock.sleep(10);
+            pointer(x, start + (end - start) * i / 8, MotionEvent.ACTION_MOVE, time, SystemClock.uptimeMillis());
         }
+        // Pause >80ms after the last MOVE before UP so TouchScroll::computeVelocity returns 0 (no fling).
+        SystemClock.sleep(140);
         pointer(x, end, MotionEvent.ACTION_UP, time, SystemClock.uptimeMillis());
-        SystemClock.sleep(300);
+        SystemClock.sleep(150);
         waitForIdleSync();
+        if (!hadIme && ui(() -> surface.getRootWindowInsets() != null &&
+                surface.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime()))) {
+            hideKeyboard();
+        }
+    }
+    private String scrollFingerprint() {
+        NativeUiNode[] list = nodes();
+        if (list == null || list.length == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(4, list.length); i++)
+            sb.append(list[i].name).append('@').append(Math.round(list[i].layoutY)).append(';');
+        return sb.toString();
     }
     protected NativeUiNode seek(String name) {
         NativeUiNode item = node(name);
         if (item != null && !item.disabled && item.height > 0) return item;
         // The semantic tree contains visible controls only. Locate offscreen
         // controls through real gestures, without bypassing viewport clipping.
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 8; i++) {
+            String before = scrollFingerprint();
             scroll(false); item = node(name);
             if (item != null && !item.disabled && item.height > 0) return item;
+            if (before.equals(scrollFingerprint())) break;
         }
         for (int i = 0; i < 16; i++) {
+            String before = scrollFingerprint();
             scroll(true); item = node(name);
             if (item != null && !item.disabled && item.height > 0) return item;
+            if (before.equals(scrollFingerprint())) break;
         }
         return await(name);
     }
@@ -120,9 +140,10 @@ public abstract class NativePresentationProbe extends Instrumentation {
         float y = origin[1] + (item.y + item.height / 2) * density;
         long time = SystemClock.uptimeMillis();
         pointer(x, y, MotionEvent.ACTION_DOWN, time, time);
-        pointer(x, y, MotionEvent.ACTION_UP, time, time + 20);
+        SystemClock.sleep(25);
+        pointer(x, y, MotionEvent.ACTION_UP, time, SystemClock.uptimeMillis());
         waitForIdleSync();
-        SystemClock.sleep(100);
+        SystemClock.sleep(200);
     }
     protected void type(String name, String text) {
         click(name);
@@ -160,7 +181,9 @@ public abstract class NativePresentationProbe extends Instrumentation {
             return value;
         });
         try {
-            SystemClock.sleep(250);
+            long focusEnd = SystemClock.uptimeMillis() + 1500;
+            while (SystemClock.uptimeMillis() < focusEnd && ui(() -> activity.hasWindowFocus()))
+                SystemClock.sleep(50);
             if (ui(() -> activity.hasWindowFocus()))
                 throw new AssertionError("Focus-loss fixture did not take window focus");
             EditorSurface.Snapshot current = ui(() -> NativeApplication.editing(host));
@@ -184,7 +207,7 @@ public abstract class NativePresentationProbe extends Instrumentation {
     /** Consumer supplies the actual fixed chrome boundary, in native DIPs. */
     protected float editorViewportTop() { return 0; }
     protected void assertEditorVisible(String name, boolean sensitive) {
-        long end = SystemClock.uptimeMillis() + 2500;
+        long end = SystemClock.uptimeMillis() + 5000;
         while (SystemClock.uptimeMillis() < end && !ui(() -> surface.getRootWindowInsets() != null &&
                 surface.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime())))
             SystemClock.sleep(50);

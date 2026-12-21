@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -108,5 +109,34 @@ func TestMacToolDownloadValidatesTargetAndIntegrity(t *testing.T) {
 				t.Fatal("Mac CLI download differs", response.Code)
 			}
 		})
+	}
+}
+
+func TestToolHistoryBeyondSixteenDownloads(t *testing.T) {
+	dir, _ := fixture(t)
+	list := ToolCatalog{SchemaVersion: 1}
+	data := []byte("cli")
+	for i := 1; i <= 19; i++ {
+		version := fmt.Sprintf("0.1.%d", i)
+		name := "oneui-site-" + version + "-linux-amd64"
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		list.Tools = append(list.Tools, ToolDownload{Platform: "linux", Architecture: "x86_64", Version: version, File: name, Size: int64(len(data)), SHA256: hashBytes(data)})
+	}
+	content, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "tools.json"), content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := loadCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catalog.root.Close()
+	if len(catalog.tools.Tools) != len(list.Tools) {
+		t.Fatal("truncated tool history")
 	}
 }

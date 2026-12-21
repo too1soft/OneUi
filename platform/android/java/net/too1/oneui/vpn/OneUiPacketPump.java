@@ -32,12 +32,11 @@ public final class OneUiPacketPump implements Closeable {
         this.port = port;
         this.failure = failure;
         descriptor = ParcelFileDescriptor.adoptFd(fd);
-        try {
-            int flags = Os.fcntlInt(descriptor.getFileDescriptor(), OsConstants.F_GETFL, 0);
-            Os.fcntlInt(descriptor.getFileDescriptor(), OsConstants.F_SETFL, flags | OsConstants.O_NONBLOCK);
-        } catch (ErrnoException error) {
+        // Use POSIX fcntl via JNI instead of android.system.Os.fcntlInt (API 30+ only)
+        // so Android 9/10 (API 28-29) devices do not crash with NoSuchMethodError.
+        if (!OneUiNativePacketPort.setNonBlocking(descriptor.getFd())) {
             descriptor.detachFd(); // Ownership remains with the caller on failure.
-            throw new IOException("Packet descriptor setup failed", error);
+            throw new IOException("Packet descriptor setup failed");
         }
         reader = new Thread(this::readLoop, "OneUI-VPN-read");
         writer = new Thread(this::writeLoop, "OneUI-VPN-write");
