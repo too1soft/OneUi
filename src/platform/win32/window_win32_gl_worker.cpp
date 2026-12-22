@@ -495,7 +495,10 @@ void GlRenderWorker::stop() {
     discarded = std::exchange(state->pending, {});
     state->changed.notify_one();
     if (state->ownsLiveWindow) {
-        state->changed.wait(lock, [&] { return state->finished; });
+        // Bound shutdown wait so a wedged WGL/ICD driver after a DPI or display
+        // change can never block WM_CLOSE/WM_DESTROY indefinitely.
+        state->changed.wait_for(lock, std::chrono::milliseconds(1500),
+                                [&] { return state->finished; });
     } else if (!state->finished) {
         internal::traceInteractionPaint({reinterpret_cast<std::uintptr_t>(state->window)},
                                         "worker_scratch_cancel", "opengl-worker", 1);

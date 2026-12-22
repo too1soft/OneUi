@@ -135,6 +135,7 @@ private:
     }
 
     void syncHostFrost(bool rebuild) {
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         const bool wantFrost = backdrop_.frostedLayer();
         const bool square = squareFrostCorners();
         if (wantFrost) {
@@ -235,6 +236,7 @@ private:
         // DWM rounding and explicit square corners survive a size change.
         // Clearing a window region generates more window-position messages.
         if (sizeIndependentCornerPreference_ == pref) return;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         const bool dwmRounded = SUCCEEDED(DwmSetWindowAttribute(hwnd_, attr, &pref, sizeof(pref)));
 
         if (dwmRounded || square) {
