@@ -607,24 +607,46 @@
         const bool changed = std::abs(nextScale - dpiScale_) > 0.001f;
         dpiScale_ = nextScale;
         if (content_) content_->setTextEnvironment(defaultFontFamily_, dpiScale());
-        if (changed) {
-            paintSurface_.reset();
-            paintSurfaceWidth_ = 0;
-            paintSurfaceHeight_ = 0;
-        }
-
-        if (lParam && !options_.fullscreen && !borderlessMaximized_) {
+        {
             win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
-            const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
-            SetWindowPos(
-                hwnd_,
-                nullptr,
-                suggested->left,
-                suggested->top,
-                suggested->right - suggested->left,
-                suggested->bottom - suggested->top,
-                SWP_NOZORDER | SWP_NOACTIVATE);
+            if (changed) {
+                paintSurface_.reset();
+                paintSurfaceWidth_ = 0;
+                paintSurfaceHeight_ = 0;
+            }
+
+            if (lParam && !options_.fullscreen && !borderlessMaximized_) {
+                const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
+                SetWindowPos(
+                    hwnd_,
+                    nullptr,
+                    suggested->left,
+                    suggested->top,
+                    suggested->right - suggested->left,
+                    suggested->bottom - suggested->top,
+                    SWP_NOZORDER | SWP_NOACTIVATE);
+            } else if (borderlessMaximized_ && !options_.fullscreen) {
+                HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+                MONITORINFO info{};
+                info.cbSize = sizeof(info);
+                if (monitor && GetMonitorInfoW(monitor, &info)) {
+                    const RECT& work = info.rcWork;
+                    SetWindowPos(
+                        hwnd_,
+                        nullptr,
+                        work.left,
+                        work.top,
+                        work.right - work.left,
+                        work.bottom - work.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            }
+            if (changed && backdrop_.active()) {
+                backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) syncHostFrost(false);
+            }
         }
 
+        scheduleClientSizeChanged();
         requestDeferredFullPaint();
     }

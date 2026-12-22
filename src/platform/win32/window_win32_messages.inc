@@ -410,15 +410,20 @@
             return r;
         }
         case WM_DISPLAYCHANGE:
+        {
             animationFrameMonitor_ = nullptr;
             animationFrameIntervalMs_ = 1000.0 / 60.0;
             if (backdrop_.active()) {
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
                 backdrop_.restore(hwnd_);
                 if (backdrop_.frostedLayer()) syncHostFrost(true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return 0;
+        }
         case WM_DWMCOMPOSITIONCHANGED:
+        {
+            win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
                 if (backdrop_.frostedLayer()) syncHostFrost(true);
@@ -427,18 +432,22 @@
             sizeIndependentCornerPreference_ = 0;
             applyRoundedCorners();
             return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_SHOWWINDOW:
+        {
 #if ONEUI_DEVELOPER_TOOLS
             if(developerTools_)developerTools_->resetCadence();
 #endif
             if (!wParam) hostFrost_.hide();
             if (wParam && backdrop_.active()) {
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
                 backdrop_.restore(hwnd_);
                 if (backdrop_.frostedLayer()) syncHostFrost(!hostFrost_.visible() && !hostFrostFailed_);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             updateShadowWindow(); // 显隐（含托盘还原/隐藏）时同步投影窗显隐
             return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_GETMINMAXINFO:
         {
             auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
@@ -504,10 +513,13 @@
                 ShowWindow(shadowHwnd_, SW_HIDE); // 最小化立刻收起投影
             }
             if (wParam != SIZE_MINIMIZED) {
-                applyRoundedCorners(); // 尺寸变化后重算圆角区域，避免拉伸/露白
-                if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)
-                    && !hostFrost_.ready() && !hostFrostFailed_) {
-                    syncHostFrost(true);
+                {
+                    win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+                    applyRoundedCorners(); // 尺寸变化后重算圆角区域，避免拉伸/露白
+                    if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)
+                        && !hostFrost_.ready() && !hostFrostFailed_) {
+                        syncHostFrost(true);
+                    }
                 }
                 scheduleClientSizeChanged();
             }
