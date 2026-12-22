@@ -143,6 +143,19 @@ void oneui_realtime_frame_view_set_scale_mode(OneUiWidget* frame_view, OneUiVide
     nativeFrameView->setScaleMode(toScaleMode(scale_mode));
 }
 
+void oneui_realtime_frame_view_set_source_rect(
+    OneUiWidget* frame_view,
+    float x,
+    float y,
+    float width,
+    float height) {
+    auto* nativeFrameView = asWidget<oneui::RealtimeFrameView>(frame_view);
+    if (!nativeFrameView) {
+        return;
+    }
+    nativeFrameView->setSourceRect(oneui::Rect{x, y, width, height});
+}
+
 void oneui_realtime_frame_view_set_content_alignment(
     OneUiWidget* frame_view,
     int horizontal_alignment,
@@ -279,6 +292,17 @@ void oneui_remote_input_region_set_remote_size(OneUiWidget* region, float width,
 void oneui_remote_input_region_set_scale_mode(OneUiWidget* region, OneUiVideoScaleMode scale_mode) {
     if (auto* nativeRegion = asWidget<oneui::RemoteInputRegion>(region)) {
         nativeRegion->setScaleMode(toRemoteInputScaleMode(scale_mode));
+    }
+}
+
+void oneui_remote_input_region_set_source_rect(
+    OneUiWidget* region,
+    float x,
+    float y,
+    float width,
+    float height) {
+    if (auto* nativeRegion = asWidget<oneui::RemoteInputRegion>(region)) {
+        nativeRegion->setSourceRect(oneui::Rect{x, y, width, height});
     }
 }
 

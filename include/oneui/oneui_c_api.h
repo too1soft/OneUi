@@ -1605,6 +1605,12 @@ ONEUI_API void oneui_interactive_surface_set_on_context_menu_requested(
 
 ONEUI_API OneUiWidget* oneui_realtime_frame_view_create(void);
 ONEUI_API void oneui_realtime_frame_view_set_scale_mode(OneUiWidget* frame_view, OneUiVideoScaleMode scale_mode);
+ONEUI_API void oneui_realtime_frame_view_set_source_rect(
+    OneUiWidget* frame_view,
+    float x,
+    float y,
+    float width,
+    float height);
 ONEUI_API void oneui_realtime_frame_view_set_content_alignment(
     OneUiWidget* frame_view,
     int horizontal_alignment,
@@ -1651,6 +1657,12 @@ ONEUI_API int oneui_realtime_frame_view_submit_damage(
 ONEUI_API OneUiWidget* oneui_remote_input_region_create(void);
 ONEUI_API void oneui_remote_input_region_set_remote_size(OneUiWidget* region, float width, float height);
 ONEUI_API void oneui_remote_input_region_set_scale_mode(OneUiWidget* region, OneUiVideoScaleMode scale_mode);
+ONEUI_API void oneui_remote_input_region_set_source_rect(
+    OneUiWidget* region,
+    float x,
+    float y,
+    float width,
+    float height);
 ONEUI_API void oneui_remote_input_region_set_cursor_mode(OneUiWidget* region, OneUiRemoteCursorMode cursor_mode);
 ONEUI_API void oneui_remote_input_region_set_cursor_position(OneUiWidget* region, float remote_x, float remote_y);
 ONEUI_API int oneui_remote_input_region_set_cursor_bitmap_rgba(

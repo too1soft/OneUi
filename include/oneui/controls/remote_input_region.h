@@ -67,6 +67,8 @@ public:
     Size remoteSize() const;
     void setScaleMode(RemoteInputScaleMode mode);
     RemoteInputScaleMode scaleMode() const;
+    void setSourceRect(Rect normalizedRect);
+    Rect sourceRect() const;
     Rect contentRect() const;
 
     void setRemoteCursorMode(RemoteCursorMode mode);
@@ -130,6 +132,7 @@ private:
 
     Size remoteSize_{0.0f, 0.0f};
     RemoteInputScaleMode scaleMode_ = RemoteInputScaleMode::Fit;
+    Rect sourceRect_{0.0f, 0.0f, 1.0f, 1.0f};
     PointerCallback onPointer_;
     RawKeyCallback onRawKey_;
     TextInputCallback onTextInput_;

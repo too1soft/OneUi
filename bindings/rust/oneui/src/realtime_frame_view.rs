@@ -263,6 +263,18 @@ impl RealtimeFrameView {
         };
     }
 
+    pub fn set_source_rect(&self, x: f32, y: f32, width: f32, height: f32) {
+        unsafe {
+            sys::oneui_realtime_frame_view_set_source_rect(
+                self.widget.as_raw(),
+                x,
+                y,
+                width,
+                height,
+            )
+        };
+    }
+
     pub fn set_content_alignment(
         &self,
         horizontal: ImageContentAlignment,

@@ -33,6 +33,13 @@ extern "C" {
         frame_view: *mut OneUiWidget,
         scale_mode: OneUiVideoScaleMode,
     );
+    pub fn oneui_realtime_frame_view_set_source_rect(
+        frame_view: *mut OneUiWidget,
+        x: c_float,
+        y: c_float,
+        width: c_float,
+        height: c_float,
+    );
     pub fn oneui_realtime_frame_view_set_content_alignment(
         frame_view: *mut OneUiWidget,
         horizontal_alignment: c_int,
@@ -87,6 +94,13 @@ extern "C" {
     pub fn oneui_remote_input_region_set_scale_mode(
         region: *mut OneUiWidget,
         scale_mode: OneUiVideoScaleMode,
+    );
+    pub fn oneui_remote_input_region_set_source_rect(
+        region: *mut OneUiWidget,
+        x: c_float,
+        y: c_float,
+        width: c_float,
+        height: c_float,
     );
     pub fn oneui_remote_input_region_set_cursor_mode(
         region: *mut OneUiWidget,
