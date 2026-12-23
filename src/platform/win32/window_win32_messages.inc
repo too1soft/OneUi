@@ -513,13 +513,14 @@
                 ShowWindow(shadowHwnd_, SW_HIDE); // 最小化立刻收起投影
             }
             if (wParam != SIZE_MINIMIZED) {
-                {
-                    win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
-                    applyRoundedCorners(); // 尺寸变化后重算圆角区域，避免拉伸/露白
-                    if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)
-                        && !hostFrost_.ready() && !hostFrostFailed_) {
-                        syncHostFrost(true);
-                    }
+                // applyRoundedCorners() and syncHostFrost() each acquire
+                // GlGeometryTransitionGuard internally only after their
+                // early-return checks, so avoid stalling the UI thread on
+                // every WM_SIZE pixel when neither decoration needs updating.
+                applyRoundedCorners(); // 尺寸变化后重算圆角区域，避免拉伸/露白
+                if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)
+                    && !hostFrost_.ready() && !hostFrostFailed_) {
+                    syncHostFrost(true);
                 }
                 scheduleClientSizeChanged();
             }

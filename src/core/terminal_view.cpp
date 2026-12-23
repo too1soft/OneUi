@@ -306,6 +306,35 @@ std::uint64_t TerminalView::firstVisibleLineNumber() const {
     return firstVisibleLineNumber_;
 }
 
+void TerminalView::setRowLineNumbers(const std::uint64_t* numbers, std::size_t count) {
+    const bool same =
+        rowLineNumbers_.size() == count &&
+        (count == 0 || (numbers != nullptr &&
+                        std::equal(rowLineNumbers_.begin(), rowLineNumbers_.end(), numbers)));
+    if (same) {
+        return;
+    }
+    const float previousGutter =
+        (lineNumbersVisible_ && hasGridMetrics_) ? lineNumberGutterWidth(lastMetrics_) : -1.0f;
+    if (numbers == nullptr || count == 0) {
+        rowLineNumbers_.clear();
+    } else {
+        rowLineNumbers_.assign(numbers, numbers + count);
+    }
+    if (!lineNumbersVisible_) {
+        return;
+    }
+    const float nextGutter = hasGridMetrics_ ? lineNumberGutterWidth(lastMetrics_) : -1.0f;
+    if (!hasGridMetrics_ || previousGutter != nextGutter) {
+        viewport_ = {};
+        invalidate();
+        return;
+    }
+    const Rect bounds = frame();
+    const detail::PaintInvalidationScope paintOnly(true);
+    invalidateRect(Rect{bounds.x, bounds.y, nextGutter, bounds.height});
+}
+
 void TerminalView::setPalette(Color background, Color foreground, Color cursor) {
     background_ = background;
     foreground_ = foreground;

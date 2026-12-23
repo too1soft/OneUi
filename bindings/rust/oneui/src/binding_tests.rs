@@ -1649,6 +1649,7 @@ fn terminal_dirty_ranges_preserve_sparse_updates() {
         first_visible_line_number: 1,
         history_rows: 0,
         scrollback_offset: 0,
+        row_line_numbers: Vec::new(),
     };
     let mut current = previous.clone();
     assert_eq!(
@@ -1713,6 +1714,7 @@ fn terminal_dirty_ranges_collapse_pathological_fragmentation() {
         first_visible_line_number: 1,
         history_rows: 0,
         scrollback_offset: 0,
+        row_line_numbers: Vec::new(),
     };
     let mut current = previous.clone();
     for index in (0..80).step_by(2) {
@@ -1825,6 +1827,7 @@ fn terminal_handle_submits_a_worker_frame_on_the_window_thread() {
                 first_visible_line_number: 1,
         history_rows: 0,
         scrollback_offset: 0,
+        row_line_numbers: Vec::new(),
             })
             .expect("worker should submit a terminal frame");
     });
@@ -1862,6 +1865,7 @@ fn terminal_handle_rejects_updates_after_the_view_is_destroyed() {
             first_visible_line_number: 1,
         history_rows: 0,
         scrollback_offset: 0,
+        row_line_numbers: Vec::new(),
         }),
         Err(Error::WidgetDestroyed)
     ));

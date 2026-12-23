@@ -155,6 +155,11 @@ extern "C" {
         view: *mut OneUiWidget,
         line_number: u64,
     );
+    pub fn oneui_terminal_view_set_row_line_numbers(
+        view: *mut OneUiWidget,
+        numbers: *const u64,
+        count: usize,
+    );
     pub fn oneui_terminal_view_set_cursor_style(
         view: *mut OneUiWidget,
         style: OneUiTerminalCursorStyle,

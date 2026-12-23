@@ -152,6 +152,7 @@ public:
     bool lineNumbersVisible() const;
     void setFirstVisibleLineNumber(std::uint64_t lineNumber);
     std::uint64_t firstVisibleLineNumber() const;
+    void setRowLineNumbers(const std::uint64_t* numbers, std::size_t count);
     void setPalette(Color background, Color foreground, Color cursor);
     void setSelectionBackground(Color color);
     void setStyleBox(const StyleBox& style);
@@ -325,6 +326,7 @@ private:
     float letterSpacing_ = 0.0f;
     bool lineNumbersVisible_ = false;
     std::uint64_t firstVisibleLineNumber_ = 1;
+    std::vector<std::uint64_t> rowLineNumbers_;
     Color background_{20, 24, 36, 255};
     Color foreground_{220, 226, 240, 255};
     Color cursorColor_{196, 181, 253, 255};

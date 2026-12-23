@@ -146,6 +146,9 @@ pub struct TerminalFrame<T = String> {
     /// Retained history rows above the live viewport, and distance from live output.
     pub history_rows: u64,
     pub scrollback_offset: u64,
+    /// Optional per-visible-row one-based logical output line numbers (`0` = blank).
+    /// When empty, the renderer falls back to `first_visible_line_number + row`.
+    pub row_line_numbers: Vec<u64>,
 }
 
 /// Updates the selection in the same window turn as a queued terminal frame.

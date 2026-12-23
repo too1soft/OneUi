@@ -181,6 +181,17 @@ void oneui_terminal_view_set_first_visible_line_number(
     }
 }
 
+void oneui_terminal_view_set_row_line_numbers(
+    OneUiWidget* view,
+    const unsigned long long* numbers,
+    size_t count) {
+    if (auto* nativeView = asWidget<oneui::TerminalView>(view)) {
+        static_assert(sizeof(unsigned long long) == sizeof(std::uint64_t));
+        nativeView->setRowLineNumbers(
+            reinterpret_cast<const std::uint64_t*>(numbers), count);
+    }
+}
+
 void oneui_terminal_view_set_cursor_style(OneUiWidget* view, OneUiTerminalCursorStyle style) {
     if (auto* nativeView = asWidget<oneui::TerminalView>(view)) {
         const auto nativeStyle = style == OneUiTerminalCursorStyleBar

@@ -1702,6 +1702,10 @@ ONEUI_API void oneui_terminal_view_set_scrollback(OneUiWidget* view, unsigned lo
 ONEUI_API void oneui_terminal_view_set_first_visible_line_number(
     OneUiWidget* view,
     unsigned long long line_number);
+ONEUI_API void oneui_terminal_view_set_row_line_numbers(
+    OneUiWidget* view,
+    const unsigned long long* numbers,
+    size_t count);
 ONEUI_API void oneui_terminal_view_set_cursor_style(
     OneUiWidget* view,
     OneUiTerminalCursorStyle style);

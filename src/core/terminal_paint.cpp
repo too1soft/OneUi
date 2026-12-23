@@ -166,8 +166,15 @@ void TerminalView::paint(Canvas& canvas) {
         const Color gutterText = dim(dim(foreground_, background_), background_);
         const Color separator = dim(gutterText, background_);
         const float numberSize = std::max(8.0f, fontSize_ * 0.78f);
+        const bool hasPerRowNumbers = !rowLineNumbers_.empty();
         for (std::uint16_t row = firstRow; row < lastRow; ++row) {
-            const auto number = std::to_wstring(firstVisibleLineNumber_ + row);
+            const std::uint64_t lineValue = hasPerRowNumbers
+                ? (row < rowLineNumbers_.size() ? rowLineNumbers_[row] : 0)
+                : (firstVisibleLineNumber_ + row);
+            if (lineValue == 0) {
+                continue;
+            }
+            const auto number = std::to_wstring(lineValue);
             canvas.drawTextCells(
                 number,
                 Rect{

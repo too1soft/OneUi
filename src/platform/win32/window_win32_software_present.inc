@@ -19,17 +19,13 @@
                 pixmap.addr(), &bitmapInfo, DIB_RGB_COLORS, SRCCOPY);
             succeeded = copied != 0 && copied != GDI_ERROR;
         } else {
-            blitScratch_.resize(static_cast<std::size_t>(width) * height);
-            const std::size_t rowBytes = static_cast<std::size_t>(width) * 4;
-            auto* dst = reinterpret_cast<unsigned char*>(blitScratch_.data());
-            for (int row = 0; row < height; ++row) {
-                std::memcpy(dst + static_cast<std::size_t>(row) * rowBytes,
-                            pixmap.addr(dirty.left, dirty.top + row), rowBytes);
-            }
-            bitmapInfo.bmiHeader.biWidth = width;
+            // Blit directly from the dirty row band of the raster pixmap
+            // without staging a per-frame CPU memcpy into blitScratch_.
+            bitmapInfo.bmiHeader.biWidth = pixmap.width();
             bitmapInfo.bmiHeader.biHeight = -height;
-            succeeded = SetDIBitsToDevice(dc, dirty.left, dirty.top, width, height, 0, 0, 0, height,
-                blitScratch_.data(), &bitmapInfo, DIB_RGB_COLORS) != 0;
+            succeeded = SetDIBitsToDevice(dc, dirty.left, dirty.top, width, height,
+                dirty.left, 0, 0, height,
+                pixmap.addr(0, dirty.top), &bitmapInfo, DIB_RGB_COLORS) != 0;
         }
         internal::traceInteractionPaint(trace, "blit_return", "software", succeeded ? 1 : 0);
         recordBlit(currentTimeMs() - started);

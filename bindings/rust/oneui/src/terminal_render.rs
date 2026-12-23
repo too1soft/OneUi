@@ -10,7 +10,16 @@ pub(super) fn apply_terminal_frame<T: AsRef<str> + PartialEq>(
     honor_application_cursor_style: bool,
 ) {
     unsafe {
-        sys::oneui_terminal_view_set_first_visible_line_number(raw, frame.first_visible_line_number)
+        sys::oneui_terminal_view_set_first_visible_line_number(raw, frame.first_visible_line_number);
+        sys::oneui_terminal_view_set_row_line_numbers(
+            raw,
+            if frame.row_line_numbers.is_empty() {
+                std::ptr::null()
+            } else {
+                frame.row_line_numbers.as_ptr()
+            },
+            frame.row_line_numbers.len(),
+        );
     };
     unsafe {
         sys::oneui_terminal_view_set_scrollback(raw, frame.history_rows, frame.scrollback_offset);
