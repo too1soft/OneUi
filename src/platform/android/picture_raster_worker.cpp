@@ -132,6 +132,11 @@ void PictureRasterWorker::rendered(const RecordedFrame& frame, bool success, std
 }
 
 void PictureRasterWorker::run(std::unique_ptr<PictureRasterBackend> backend) {
+    // The last presented frame is retained until the next one is presented.
+    // eglSwapBuffers only queues GPU work, so releasing a picture right after
+    // its swap could hand an externally owned buffer (e.g. a decoder output
+    // slot) back to its producer while the GPU may still be sampling it.
+    std::unique_ptr<RecordedFrame> presented;
     for (;;) {
         std::unique_ptr<RecordedFrame> frame;
         std::function<void(PictureRasterBackend&)> operation;
@@ -142,14 +147,20 @@ void PictureRasterWorker::run(std::unique_ptr<PictureRasterBackend> backend) {
             operation = std::exchange(control_, {});
             if (!operation) frame = std::move(pending_);
         }
-        if (operation) { operation(*backend); continue; }
+        if (operation) {
+            presented.reset();
+            operation(*backend);
+            continue;
+        }
         if (frame) {
             const auto started = nowNs();
             bool success = false;
             try { success = backend->render(*frame->picture); } catch (...) { }
             rendered(*frame, success, (nowNs() - started) / 1000, *backend);
+            presented = success ? std::move(frame) : nullptr;
         }
     }
+    presented.reset();
     backend->reset();
     backend.reset();
 }

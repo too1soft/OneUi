@@ -62,6 +62,12 @@
             requestRedraw();
             return clientPreedit ? 0 : DefWindowProcW(window, WM_IME_COMPOSITION, wParam, flags);
         }
+        const bool startedImplicitly = !imeActive_;
+        if (startedImplicitly) {
+            const auto state = content_ ? content_->textInputState() : TextInputState{};
+            if (!state.editable) return 0;
+            beginImeComposition();
+        }
         if (!imeTargetCurrent()) { cancelImeComposition(); return 0; }
         const auto window = hwnd_;
         const auto context = ImmGetContext(window);
@@ -89,6 +95,7 @@
         if (flags & GCS_RESULTSTR) content->onTextCommitted(committed);
         if (!alive->load(std::memory_order_acquire)) return 0;
         if ((flags & GCS_COMPSTR) && imeTargetCurrent()) content->setTextComposition(preedit, compositionCaret);
+        if (startedImplicitly && (flags & GCS_COMPSTR) == 0) imeActive_ = false;
         if (!alive->load(std::memory_order_acquire)) return 0;
         updateImePosition();
         if (!alive->load(std::memory_order_acquire)) return 0;

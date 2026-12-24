@@ -72,6 +72,16 @@ public:
         const VideoFrame& frame,
         std::size_t pixelBytes,
         std::shared_ptr<const void> owner);
+    // Transfers an immutable GPU hardware buffer (e.g. Android AHardwareBuffer*)
+    // into the view with zero CPU copies. `owner` keeps the buffer alive until
+    // the frame is replaced or the view is destroyed.
+    bool submitHardwareBufferFrame(
+        void* hardwareBuffer,
+        int width,
+        int height,
+        std::uint64_t frameId,
+        std::uint64_t timestampUs,
+        std::shared_ptr<const void> owner);
     // Applies up to 64 dirty rectangles to the current frame without replacing
     // the full backing allocation. Returns false when there is no compatible
     // base frame or any patch metadata is invalid.

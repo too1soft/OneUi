@@ -15,6 +15,8 @@ class FrameMailbox final {
         std::shared_ptr<std::vector<uint8_t>> pixels;
         int width = 0, height = 0, stride = 0;
         uint64_t sequence = 0;
+        void *hardwareBuffer = nullptr;
+        std::shared_ptr<const void> hardwareOwner;
     };
     bool submit(const void *data, size_t bytes, int width, int height, int stride) {
         if (!data || !validFrameDimensions(width,height) ||
@@ -48,7 +50,14 @@ class FrameMailbox final {
             stride > maxFrameSide * 4 || size_t(stride) * height > pixels->size())
             return false;
         std::lock_guard<std::mutex> lock(mutex_);
-        latest_ = {std::move(pixels), width, height, stride, ++sequence_};
+        latest_ = {std::move(pixels), width, height, stride, ++sequence_, nullptr, {}};
+        return true;
+    }
+    bool submitHardwareBuffer(void *hardwareBuffer, std::shared_ptr<const void> owner, int width, int height) {
+        if (!hardwareBuffer || !owner || !validFrameDimensions(width, height))
+            return false;
+        std::lock_guard<std::mutex> lock(mutex_);
+        latest_ = {{}, width, height, 0, ++sequence_, hardwareBuffer, std::move(owner)};
         return true;
     }
     Frame take() {

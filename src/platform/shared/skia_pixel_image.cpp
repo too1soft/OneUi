@@ -6,6 +6,16 @@
 #include "include/core/SkPaint.h"
 #include "include/core/SkPixmap.h"
 #include "include/core/SkSamplingOptions.h"
+#if defined(__ANDROID__) && defined(__ANDROID_API__) && __ANDROID_API__ >= 26
+#include "include/core/SkColorSpace.h"
+#include "include/gpu/GpuTypes.h"
+#include "include/gpu/ganesh/GrExternalTextureGenerator.h"
+#include "include/private/gpu/ganesh/GrTextureGenerator.h"
+#include "include/private/gpu/ganesh/GrTypesPriv.h"
+#include "src/gpu/ganesh/GrAHardwareBufferImageGenerator.h"
+#include "src/gpu/ganesh/GrSurfaceProxyView.h"
+#include <android/hardware_buffer.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +30,34 @@ struct SkiaPixelResource final : PixelImageResource {
     explicit SkiaPixelResource(sk_sp<SkImage> value) : image(std::move(value)) {}
     sk_sp<SkImage> image;
 };
+
+#if defined(__ANDROID__) && defined(__ANDROID_API__) && __ANDROID_API__ >= 26
+// The application owner (for example an android.media.Image lease) must live as
+// long as any SkImage/SkPicture that can still sample the buffer. Holding only an
+// AHardwareBuffer reference keeps the memory alive but lets the producer queue
+// reuse and overwrite the same buffer while the raster thread is reading it.
+class OwnedHardwareBufferGenerator final : public GrTextureGenerator {
+public:
+    OwnedHardwareBufferGenerator(std::unique_ptr<GrTextureGenerator> inner,
+                                 std::shared_ptr<const void> owner)
+        : GrTextureGenerator(inner->getInfo()), owner_(std::move(owner)), inner_(std::move(inner)) {}
+
+    GrSurfaceProxyView onGenerateTexture(GrRecordingContext* context, const SkImageInfo& info,
+                                         skgpu::Mipmapped mipmapped,
+                                         GrImageTexGenPolicy policy) override {
+        return inner_->generateTexture(context, info, mipmapped, policy);
+    }
+    GrSurfaceOrigin origin() const override { return inner_->origin(); }
+
+protected:
+    bool onIsValid(SkRecorder* recorder) const override { return inner_->isValid(recorder); }
+
+private:
+    // Declared first so it is destroyed last, after inner_ drops its buffer reference.
+    std::shared_ptr<const void> owner_;
+    std::unique_ptr<GrTextureGenerator> inner_;
+};
+#endif
 
 SkImageInfo imageInfo(int width, int height, CanvasPixelFormat format) {
     return SkImageInfo::Make(width, height,
@@ -37,15 +75,24 @@ SkSamplingOptions samplingFor(int width, int height, bool isLiveRaw) {
     return SkSamplingOptions(SkCubicResampler::Mitchell());
 }
 
-void paintImage(SkCanvas& canvas, Rect rect, const sk_sp<SkImage>& image, bool isLiveRaw) {
+void paintImage(SkCanvas& canvas, Rect rect, const sk_sp<SkImage>& image, bool isLiveRaw,
+                int logicalWidth = 0, int logicalHeight = 0) {
     if (!image || rect.width <= 0.0f || rect.height <= 0.0f) return;
     SkPaint paint;
     paint.setAntiAlias(true);
-    canvas.drawImageRect(
-        image,
-        SkRect::MakeXYWH(rect.x, rect.y, rect.width, rect.height),
-        samplingFor(image->width(), image->height(), isLiveRaw),
-        &paint);
+    const SkRect dstRect = SkRect::MakeXYWH(rect.x, rect.y, rect.width, rect.height);
+    const auto sampling = samplingFor(image->width(), image->height(), isLiveRaw);
+    if (logicalWidth > 0 && logicalHeight > 0 &&
+        (logicalWidth < image->width() || logicalHeight < image->height())) {
+        // Hardware decoder buffers are often 16px-aligned (e.g. 1920x1088 for 1080p);
+        // crop to the logical frame extent so padding rows/columns never bleed in.
+        const SkRect srcRect = SkRect::MakeXYWH(
+            0.0f, 0.0f, static_cast<float>(logicalWidth), static_cast<float>(logicalHeight));
+        canvas.drawImageRect(image, srcRect, dstRect, sampling, &paint,
+                             SkCanvas::kStrict_SrcRectConstraint);
+        return;
+    }
+    canvas.drawImageRect(image, dstRect, sampling, &paint);
 }
 
 } // namespace
@@ -53,6 +100,18 @@ void paintImage(SkCanvas& canvas, Rect rect, const sk_sp<SkImage>& image, bool i
 sk_sp<SkImage> skiaPixelImage(const std::shared_ptr<const PixelImage>& image) {
     if (!image) return {};
     auto resource = image->rendererResource(&skiaBackendKey, [&]() -> std::shared_ptr<PixelImageResource> {
+#if defined(__ANDROID__) && defined(__ANDROID_API__) && __ANDROID_API__ >= 26
+        if (auto* ahb = static_cast<AHardwareBuffer*>(image->nativeHardwareBuffer())) {
+            auto inner = GrAHardwareBufferImageGenerator::Make(
+                ahb, kOpaque_SkAlphaType, nullptr, kTopLeft_GrSurfaceOrigin);
+            if (!inner) return {};
+            auto hw = SkImages::DeferredFromTextureGenerator(
+                std::make_unique<OwnedHardwareBufferGenerator>(std::move(inner), image->pixelOwner()));
+            if (!hw) return {};
+            return std::make_shared<SkiaPixelResource>(std::move(hw));
+        }
+#endif
+        if (!image->pixels()) return {};
         // Retain only the original pixels, not PixelImage (which owns this cache).
         auto owner = std::make_unique<std::shared_ptr<const void>>(image->pixelOwner());
         auto data = SkData::MakeWithProc(image->pixels(), image->pixelBytes(),
@@ -72,7 +131,10 @@ sk_sp<SkImage> skiaPixelImage(const std::shared_ptr<const PixelImage>& image) {
 
 void drawSkiaPixelImage(SkCanvas& canvas, Rect rect,
                         const std::shared_ptr<const PixelImage>& image) {
-    paintImage(canvas, rect, skiaPixelImage(image), false);
+    if (!image) return;
+    const bool isHw = image->nativeHardwareBuffer() != nullptr;
+    paintImage(canvas, rect, skiaPixelImage(image), isHw,
+               isHw ? image->width() : 0, isHw ? image->height() : 0);
 }
 
 void drawSkiaPixels(SkCanvas& canvas, Rect rect, const std::uint8_t* pixels,

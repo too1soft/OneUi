@@ -243,6 +243,37 @@ bool RealtimeFrameView::submitOwnedFrame(
     return true;
 }
 
+bool RealtimeFrameView::submitHardwareBufferFrame(
+    void* hardwareBuffer,
+    int width,
+    int height,
+    std::uint64_t frameId,
+    std::uint64_t timestampUs,
+    std::shared_ptr<const void> owner) {
+    if (!hardwareBuffer || !owner || width <= 0 || height <= 0) {
+        return false;
+    }
+    auto stored = std::make_shared<StoredVideoFrame>();
+    stored->image = PixelImage::makeNativeHardwareBuffer(hardwareBuffer, width, height, owner);
+    if (!stored->image) return false;
+    stored->owner = std::move(owner);
+    stored->width = width;
+    stored->height = height;
+    stored->format = PixelFormat::Rgba8888;
+    stored->frameId = frameId;
+    stored->timestampUs = timestampUs;
+
+    std::shared_ptr<StoredVideoFrame> previous;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        stored->sourceId = latestFrame_ ? latestFrame_->sourceId : nextFramePaintSource();
+        previous = std::exchange(latestFrame_, std::move(stored));
+    }
+    previous.reset();
+    invalidate();
+    return true;
+}
+
 bool RealtimeFrameView::submitDamage(
     int frameWidth,
     int frameHeight,
@@ -293,8 +324,8 @@ bool RealtimeFrameView::submitDamage(
     ImageContentAlignment verticalAlignment = ImageContentAlignment::Center;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!latestFrame_ || latestFrame_->width != frameWidth || latestFrame_->height != frameHeight ||
-            latestFrame_->format != format) {
+        if (!latestFrame_ || !latestFrame_->pixels || latestFrame_->width != frameWidth ||
+            latestFrame_->height != frameHeight || latestFrame_->format != format) {
             return false;
         }
 
@@ -420,7 +451,7 @@ Rect RealtimeFrameView::contentRect() const {
 std::optional<VideoFrameSnapshot> RealtimeFrameView::latestFrame() const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto& stored = latestFrame_;
-    if (!stored) {
+    if (!stored || !stored->pixels) {
         return std::nullopt;
     }
 
@@ -466,7 +497,8 @@ void RealtimeFrameView::paint(Canvas& canvas) {
         bounds, videoSize, mode, horizontalAlignment, verticalAlignment);
 
     CanvasPixelFormat canvasFormat = CanvasPixelFormat::Bgra8888;
-    if (snapshot && snapshot->pixels && toCanvasPixelFormat(snapshot->format, canvasFormat)) {
+    const bool hasHardware = snapshot && snapshot->image && snapshot->image->nativeHardwareBuffer() != nullptr;
+    if (hasHardware || (snapshot && snapshot->pixels && toCanvasPixelFormat(snapshot->format, canvasFormat))) {
         if (snapshot->image) {
             drawPixelImage(canvas, content, snapshot->image);
         } else {

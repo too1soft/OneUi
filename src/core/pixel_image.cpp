@@ -7,9 +7,20 @@ namespace oneui {
 
 PixelImage::PixelImage(const std::uint8_t* pixels, std::size_t pixelBytes,
                        int width, int height, int stride, CanvasPixelFormat format,
-                       std::shared_ptr<const void> owner)
-    : pixels_(pixels), pixelBytes_(pixelBytes), width_(width), height_(height),
-      stride_(stride), format_(format), owner_(std::move(owner)) {}
+                       std::shared_ptr<const void> owner, void* nativeHardwareBuffer)
+    : pixels_(pixels), pixelBytes_(pixelBytes),
+      width_(width), height_(height), stride_(stride), format_(format), owner_(std::move(owner)),
+      nativeHardwareBuffer_(nativeHardwareBuffer) {}
+
+std::shared_ptr<const PixelImage> PixelImage::makeNativeHardwareBuffer(
+    void* hardwareBuffer, int width, int height, std::shared_ptr<const void> owner) {
+    if (!hardwareBuffer || !owner || width <= 0 || height <= 0) {
+        return {};
+    }
+    return std::shared_ptr<const PixelImage>(new PixelImage(
+        nullptr, 0, width, height, 0, CanvasPixelFormat::Rgba8888,
+        std::move(owner), hardwareBuffer));
+}
 
 std::shared_ptr<const PixelImage> PixelImage::makeOwned(
     const std::uint8_t* pixels, std::size_t pixelBytes,
@@ -59,7 +70,7 @@ void drawPixelImage(Canvas& canvas, Rect rect, const std::shared_ptr<const Pixel
     if (!image) return;
     if (auto* renderer = dynamic_cast<PixelImageCanvas*>(&canvas)) {
         renderer->drawPixelImage(rect, image);
-    } else {
+    } else if (image->pixels()) {
         canvas.drawPixels(rect, image->pixels(), image->width(), image->height(),
                           image->stride(), image->format());
     }

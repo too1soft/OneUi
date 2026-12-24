@@ -22,6 +22,14 @@ class ZoomableFrameView final : public Widget {
         invalidate();
         return true;
     }
+    bool submitHardwareBufferFrame(void *hardwareBuffer, int width, int height,
+                                   std::uint64_t frameId, std::uint64_t timestampUs,
+                                   std::shared_ptr<const void> owner) {
+        if (!renderer_.submitHardwareBufferFrame(hardwareBuffer, width, height, frameId, timestampUs, std::move(owner)))
+            return false;
+        invalidate();
+        return true;
+    }
     void viewportChanged() { invalidate(); }
     bool submitCursorFrame(const VideoFrame &frame, std::size_t bytes, std::shared_ptr<const void> owner,
                            RemotePoint hotspot) {

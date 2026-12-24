@@ -23,9 +23,13 @@ public:
         const std::uint8_t* pixels, std::size_t pixelBytes,
         int width, int height, int stride, CanvasPixelFormat format,
         std::shared_ptr<const void> owner);
+    static std::shared_ptr<const PixelImage> makeNativeHardwareBuffer(
+        void* hardwareBuffer, int width, int height,
+        std::shared_ptr<const void> owner);
 
     const std::uint8_t* pixels() const { return pixels_; }
     std::size_t pixelBytes() const { return pixelBytes_; }
+    void* nativeHardwareBuffer() const { return nativeHardwareBuffer_; }
     int width() const { return width_; }
     int height() const { return height_; }
     int stride() const { return stride_; }
@@ -42,7 +46,7 @@ public:
 private:
     PixelImage(const std::uint8_t* pixels, std::size_t pixelBytes,
                int width, int height, int stride, CanvasPixelFormat format,
-               std::shared_ptr<const void> owner);
+               std::shared_ptr<const void> owner, void* nativeHardwareBuffer = nullptr);
 
     const std::uint8_t* pixels_;
     std::size_t pixelBytes_;
@@ -54,6 +58,8 @@ private:
     mutable std::mutex resourceMutex_;
     mutable const void* resourceKey_ = nullptr;
     mutable std::shared_ptr<PixelImageResource> resource_;
+    // Appended last so existing inline accessor offsets stay unchanged.
+    void* nativeHardwareBuffer_ = nullptr;
 };
 
 /// Optional extension keeps the existing Canvas vtable and custom backends
