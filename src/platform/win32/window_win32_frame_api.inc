@@ -145,7 +145,7 @@
             return false;
         }
 
-        if (!hwnd_ && GetCurrentThreadId() == menuUiThread_) {
+        if (GetCurrentThreadId() == menuUiThread_ && !hwnd_) {
             ensureCreated();
         }
         bool posted = true;
