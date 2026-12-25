@@ -445,23 +445,23 @@ pub struct Window {
 }
 
 struct WindowRawKeyCallback {
-    handler: Box<dyn FnMut(RawKeyEvent) -> bool + 'static>,
+    handler: std::cell::RefCell<Box<dyn FnMut(RawKeyEvent) -> bool + 'static>>,
 }
 
 struct WindowClientSizeChangedCallback {
-    handler: Box<dyn FnMut(f32, f32) + 'static>,
+    handler: std::cell::RefCell<Box<dyn FnMut(f32, f32) + 'static>>,
 }
 
 struct WindowActivationChangedCallback {
-    handler: Box<dyn FnMut(bool) + 'static>,
+    handler: std::cell::RefCell<Box<dyn FnMut(bool) + 'static>>,
 }
 
 struct WindowFileDropCallback {
-    handler: Box<dyn FnMut(FileDropEvent) + 'static>,
+    handler: std::cell::RefCell<Box<dyn FnMut(FileDropEvent) + 'static>>,
 }
 
 struct WindowCloseRequestedCallback {
-    handler: Box<dyn FnMut(bool) + 'static>,
+    handler: std::cell::RefCell<Box<dyn FnMut(bool) + 'static>>,
 }
 
 impl UiDispatcher {
@@ -1070,8 +1070,11 @@ unsafe extern "C" fn run_window_raw_key_callback(
         return 0;
     }
     let event = RawKeyEvent::from(unsafe { *event });
-    let callback = unsafe { &mut *user_data.cast::<WindowRawKeyCallback>() };
-    i32::from(run_callback_guarded("window.raw_key", || (callback.handler)(event)).unwrap_or(false))
+    let callback = unsafe { &*user_data.cast::<WindowRawKeyCallback>() };
+    let Ok(mut handler) = callback.handler.try_borrow_mut() else {
+        return 0;
+    };
+    i32::from(run_callback_guarded("window.raw_key", || (handler)(event)).unwrap_or(false))
 }
 
 unsafe extern "C" fn run_window_client_size_changed_callback(
@@ -1082,10 +1085,11 @@ unsafe extern "C" fn run_window_client_size_changed_callback(
     if user_data.is_null() {
         return;
     }
-    let callback = unsafe { &mut *user_data.cast::<WindowClientSizeChangedCallback>() };
-    run_callback_guarded("window.client_size_changed", || {
-        (callback.handler)(width, height)
-    });
+    let callback = unsafe { &*user_data.cast::<WindowClientSizeChangedCallback>() };
+    let Ok(mut handler) = callback.handler.try_borrow_mut() else {
+        return;
+    };
+    run_callback_guarded("window.client_size_changed", || (handler)(width, height));
 }
 
 unsafe extern "C" fn run_window_activation_changed_callback(
@@ -1095,10 +1099,11 @@ unsafe extern "C" fn run_window_activation_changed_callback(
     if user_data.is_null() {
         return;
     }
-    let callback = unsafe { &mut *user_data.cast::<WindowActivationChangedCallback>() };
-    run_callback_guarded("window.activation_changed", || {
-        (callback.handler)(active != 0)
-    });
+    let callback = unsafe { &*user_data.cast::<WindowActivationChangedCallback>() };
+    let Ok(mut handler) = callback.handler.try_borrow_mut() else {
+        return;
+    };
+    run_callback_guarded("window.activation_changed", || (handler)(active != 0));
 }
 
 unsafe extern "C" fn run_window_file_drop_callback(
@@ -1130,9 +1135,12 @@ unsafe extern "C" fn run_window_file_drop_callback(
             Some(String::from_utf8_lossy(bytes).into_owned())
         })
         .collect();
-    let callback = unsafe { &mut *user_data.cast::<WindowFileDropCallback>() };
+    let callback = unsafe { &*user_data.cast::<WindowFileDropCallback>() };
+    let Ok(mut handler) = callback.handler.try_borrow_mut() else {
+        return;
+    };
     run_callback_guarded("window.file_drop", || {
-        (callback.handler)(FileDropEvent { paths, x, y })
+        (handler)(FileDropEvent { paths, x, y })
     });
 }
 
@@ -1143,10 +1151,11 @@ unsafe extern "C" fn run_window_close_requested_callback(
     if user_data.is_null() {
         return;
     }
-    let callback = unsafe { &mut *user_data.cast::<WindowCloseRequestedCallback>() };
-    run_callback_guarded("window.close_requested", || {
-        (callback.handler)(force_exit != 0)
-    });
+    let callback = unsafe { &*user_data.cast::<WindowCloseRequestedCallback>() };
+    let Ok(mut handler) = callback.handler.try_borrow_mut() else {
+        return;
+    };
+    run_callback_guarded("window.close_requested", || (handler)(force_exit != 0));
 }
 
 impl Drop for Window {

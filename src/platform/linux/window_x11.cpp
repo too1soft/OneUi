@@ -595,10 +595,12 @@ class X11Window final : public platform::DesktopWindow {
             return;
         std::wstring text;
         if (draw->text) {
-            if (draw->text->encoding_is_wchar)
-                text.assign(draw->text->string.wide_char, draw->text->length);
-            else if (draw->text->string.multi_byte)
+            if (draw->text->encoding_is_wchar) {
+                if (draw->text->string.wide_char && draw->text->length > 0)
+                    text.assign(draw->text->string.wide_char, draw->text->length);
+            } else if (draw->text->string.multi_byte) {
                 text = unicode::fromUtf8(draw->text->string.multi_byte);
+            }
         }
         auto start = std::min<std::size_t>(draw->chg_first, self->preedit_.size());
         self->preedit_.replace(start, std::min<std::size_t>(draw->chg_length, self->preedit_.size() - start),

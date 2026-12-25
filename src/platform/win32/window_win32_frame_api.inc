@@ -145,14 +145,13 @@
             return false;
         }
 
-        ensureCreated();
-        if (!hwnd_ || !acceptingPostedCallbacks_.load(std::memory_order_acquire)) {
-            return false;
+        if (!hwnd_ && GetCurrentThreadId() == menuUiThread_) {
+            ensureCreated();
         }
         bool posted = true;
         {
             std::lock_guard<std::mutex> lock(postedCallbacksMutex_);
-            if (!acceptingPostedCallbacks_.load(std::memory_order_relaxed)) {
+            if (!hwnd_ || !acceptingPostedCallbacks_.load(std::memory_order_relaxed)) {
                 return false;
             }
             postedCallbacks_.push(std::move(callback));

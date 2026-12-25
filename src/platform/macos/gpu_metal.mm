@@ -66,7 +66,11 @@ public:
         auto target = GrBackendRenderTargets::MakeMtl(size.width, size.height, info);
         frame_ = SkSurfaces::WrapBackendRenderTarget(skia_.get(), target, kTopLeft_GrSurfaceOrigin,
             kBGRA_8888_SkColorType, nullptr, nullptr);
-        return frame_ ? frame_->getCanvas() : nullptr;
+        if (!frame_) {
+            drawable_ = nil;
+            return nullptr;
+        }
+        return frame_->getCanvas();
     }
     bool present() override {
         if (!frame_ || !drawable_) return false;

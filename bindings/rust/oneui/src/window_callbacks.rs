@@ -12,7 +12,7 @@ impl Window {
         let trace = InteractionTrace::at("Window", "raw_key", std::panic::Location::caller());
         self.clear_raw_key_callback();
         self.raw_key_callback = Some(Box::new(WindowRawKeyCallback {
-            handler: Box::new(traced_value_result_callback(trace, callback)),
+            handler: std::cell::RefCell::new(Box::new(traced_value_result_callback(trace, callback))),
         }));
         let user_data = (self
             .raw_key_callback
@@ -41,7 +41,7 @@ impl Window {
     {
         self.clear_client_size_changed_callback();
         self.client_size_changed_callback = Some(Box::new(WindowClientSizeChangedCallback {
-            handler: Box::new(callback),
+            handler: std::cell::RefCell::new(Box::new(callback)),
         }));
         let user_data = (self
             .client_size_changed_callback
@@ -74,7 +74,7 @@ impl Window {
     {
         self.clear_activation_changed_callback();
         self.activation_changed_callback = Some(Box::new(WindowActivationChangedCallback {
-            handler: Box::new(callback),
+            handler: std::cell::RefCell::new(Box::new(callback)),
         }));
         let user_data = (self
             .activation_changed_callback
@@ -107,7 +107,7 @@ impl Window {
     {
         self.clear_file_drop_callback();
         self.file_drop_callback = Some(Box::new(WindowFileDropCallback {
-            handler: Box::new(callback),
+            handler: std::cell::RefCell::new(Box::new(callback)),
         }));
         let user_data = (self
             .file_drop_callback
@@ -140,7 +140,7 @@ impl Window {
     {
         self.clear_close_requested_callback();
         self.close_requested_callback = Some(Box::new(WindowCloseRequestedCallback {
-            handler: Box::new(callback),
+            handler: std::cell::RefCell::new(Box::new(callback)),
         }));
         let user_data = (self
             .close_requested_callback

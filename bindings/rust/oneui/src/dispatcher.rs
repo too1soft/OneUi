@@ -150,7 +150,11 @@ unsafe extern "C" fn run_dispatched_task(user_data: *mut std::ffi::c_void) {
 }
 
 unsafe extern "C" fn drop_dispatched_task(user_data: *mut std::ffi::c_void) {
-    drop(unsafe { Box::from_raw(user_data.cast::<DispatchedTask>()) });
+    if !user_data.is_null() {
+        run_callback_guarded("dispatcher.drop_task", || {
+            drop(unsafe { Box::from_raw(user_data.cast::<DispatchedTask>()) });
+        });
+    }
 }
 
 unsafe extern "C" fn run_local_dispatched_task(user_data: *mut std::ffi::c_void) {
@@ -161,7 +165,11 @@ unsafe extern "C" fn run_local_dispatched_task(user_data: *mut std::ffi::c_void)
 }
 
 unsafe extern "C" fn drop_local_dispatched_task(user_data: *mut std::ffi::c_void) {
-    drop(unsafe { Box::from_raw(user_data.cast::<LocalDispatchedTask>()) });
+    if !user_data.is_null() {
+        run_callback_guarded("dispatcher.drop_local_task", || {
+            drop(unsafe { Box::from_raw(user_data.cast::<LocalDispatchedTask>()) });
+        });
+    }
 }
 
 unsafe extern "C" fn run_animation_frame_task(now_ms: f64, user_data: *mut std::ffi::c_void) {

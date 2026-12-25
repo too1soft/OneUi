@@ -135,11 +135,12 @@ bool OverlayHost::removeOverlay(const Widget *child) {
         return false;
     }
 
-    const bool restoreFocus = focusedOverlay_ == it->child.get();
-    const bool restoreFocusVisible = restoreFocus && it->child->focusVisible();
-    clearOverlayReferences(it->child.get(), false);
-    it->child->detachFromOwner(this);
+    auto removed = std::move(it->child);
     overlays_.erase(it);
+    const bool restoreFocus = focusedOverlay_ == removed.get();
+    const bool restoreFocusVisible = restoreFocus && removed->focusVisible();
+    clearOverlayReferences(removed.get(), false);
+    removed->detachFromOwner(this);
     if (restoreFocus) {
         if (!restorePreviousOverlayFocus()) {
             focusNextOverlay(false, restoreFocusVisible);

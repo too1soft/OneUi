@@ -196,6 +196,7 @@
                     hideInternalTrayIcon();
                     if (hwnd_) {
                         callbackWindowAlive_->store(false, std::memory_order_release);
+                        glWorker_.stop();
                         DestroyWindow(hwnd_);
                     }
                     return 0;
@@ -673,6 +674,7 @@
         case WM_IME_SETCONTEXT:
             return dispatchImeSetContext(wParam, lParam);
         case WM_DESTROY:
+            glWorker_.stop();
             releaseCloakEventHook();
             hostFrost_.configure(hwnd_, 0);
             callbackWindowAlive_->store(false, std::memory_order_release);
@@ -699,7 +701,10 @@
             HWND destroyedHwnd = hwnd_;
             internal::forgetInteractionWindow(reinterpret_cast<std::uintptr_t>(destroyedHwnd));
             SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
-            hwnd_ = nullptr;
+            {
+                std::lock_guard<std::mutex> lock(postedCallbacksMutex_);
+                hwnd_ = nullptr;
+            }
             sizeIndependentCornerPreference_ = 0;
             win32::unregisterNativeWindow();
             publishClosed();

@@ -77,29 +77,57 @@ void oneui_window_show(OneUiWindow *window) {
     if (!window || !window->window) {
         return;
     }
-    window->window->show();
+    try {
+        window->window->show();
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }
 
 int oneui_window_center_on_active_monitor(OneUiWindow *window) {
-    return window && window->window && window->window->centerOnActiveMonitor() ? 1 : 0;
+    if (!window || !window->window) {
+        return 0;
+    }
+    try {
+        return window->window->centerOnActiveMonitor() ? 1 : 0;
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+        return 0;
+    }
 }
 
 void oneui_window_show_with_fade(OneUiWindow *window, unsigned int duration_ms) {
     if (!window || !window->window) {
         return;
     }
-    window->window->showWithFade(duration_ms);
+    try {
+        window->window->showWithFade(duration_ms);
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }
 
 int oneui_window_client_area_animations_enabled(OneUiWindow *window) {
-    return window && window->window && window->window->clientAreaAnimationsEnabled() ? 1 : 0;
+    if (!window || !window->window) {
+        return 0;
+    }
+    try {
+        return window->window->clientAreaAnimationsEnabled() ? 1 : 0;
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+        return 0;
+    }
 }
 
 void oneui_window_activate(OneUiWindow *window) {
     if (!window || !window->window) {
         return;
     }
-    window->window->activate();
+    try {
+        window->window->activate();
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }
 
 int oneui_window_run(OneUiWindow *window) {
@@ -118,66 +146,96 @@ void oneui_window_close(OneUiWindow *window) {
     if (!window || !window->window) {
         return;
     }
-    window->window->close();
+    try {
+        window->window->close();
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }
 
 void oneui_window_request_close(OneUiWindow *window) {
     if (!window || !window->window) {
         return;
     }
-    window->window->post([window] {
-        if (window->window) {
-            window->window->requestClose();
-        }
-    });
+    try {
+        window->window->post([window] {
+            if (window->window) {
+                window->window->requestClose();
+            }
+        });
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }
 
 void oneui_window_minimize(OneUiWindow *window) {
     if (!window || !window->window) {
         return;
     }
-    window->window->minimize();
+    try {
+        window->window->minimize();
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }
 
 void oneui_window_toggle_maximize(OneUiWindow *window) {
     if (!window || !window->window) {
         return;
     }
-    window->window->toggleMaximize();
+    try {
+        window->window->toggleMaximize();
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }
 
 int oneui_window_get_placement(OneUiWindow *window, OneUiWindowPlacement *placement) {
     if (!window || !window->window || !placement) {
         return 0;
     }
-    oneui::WindowPlacement nativePlacement;
-    if (!window->window->getWindowPlacement(nativePlacement)) {
+    try {
+        oneui::WindowPlacement nativePlacement;
+        if (!window->window->getWindowPlacement(nativePlacement)) {
+            return 0;
+        }
+        placement->x = nativePlacement.x;
+        placement->y = nativePlacement.y;
+        placement->width = nativePlacement.width;
+        placement->height = nativePlacement.height;
+        placement->maximized = nativePlacement.maximized ? 1 : 0;
+        return 1;
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
         return 0;
     }
-    placement->x = nativePlacement.x;
-    placement->y = nativePlacement.y;
-    placement->width = nativePlacement.width;
-    placement->height = nativePlacement.height;
-    placement->maximized = nativePlacement.maximized ? 1 : 0;
-    return 1;
 }
 
 int oneui_window_set_placement(OneUiWindow *window, const OneUiWindowPlacement *placement) {
     if (!window || !window->window || !placement) {
         return 0;
     }
-    return window->window->setWindowPlacement(
-               oneui::WindowPlacement{placement->x, placement->y, placement->width,
-                                      placement->height, placement->maximized != 0})
-               ? 1
-               : 0;
+    try {
+        return window->window->setWindowPlacement(
+                   oneui::WindowPlacement{placement->x, placement->y, placement->width,
+                                          placement->height, placement->maximized != 0})
+                   ? 1
+                   : 0;
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+        return 0;
+    }
 }
 
 void oneui_window_set_borderless(OneUiWindow *window, int borderless) {
     if (!window || !window->window) {
         return;
     }
-    window->window->setBorderless(borderless != 0);
+    try {
+        window->window->setBorderless(borderless != 0);
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }
 
 void oneui_window_set_title_bar_drag_metrics(OneUiWindow *window, float title_bar_height,
@@ -185,7 +243,11 @@ void oneui_window_set_title_bar_drag_metrics(OneUiWindow *window, float title_ba
     if (!window || !window->window) {
         return;
     }
-    window->window->setTitleBarDragMetrics(title_bar_height, reserved_button_width);
+    try {
+        window->window->setTitleBarDragMetrics(title_bar_height, reserved_button_width);
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }
 
 void oneui_window_set_title_bar_interactive_insets(OneUiWindow *window, float leading_width,
@@ -193,5 +255,9 @@ void oneui_window_set_title_bar_interactive_insets(OneUiWindow *window, float le
     if (!window || !window->window) {
         return;
     }
-    window->window->setTitleBarInteractiveInsets(leading_width, trailing_width);
+    try {
+        window->window->setTitleBarInteractiveInsets(leading_width, trailing_width);
+    } catch (...) {
+        oneui::capi::recordCurrentException(__func__);
+    }
 }

@@ -51,6 +51,7 @@
         hideInternalTrayIcon();
         if (trayCustomIcon_) DestroyIcon(trayCustomIcon_);
         if (hwnd_) {
+            glWorker_.stop();
             DestroyWindow(hwnd_);
         }
         if (accessibilityProvider_) retireAccessibilityProvider();
@@ -420,13 +421,19 @@
         if (!hwnd_) { publishClosed(); return; }
         // 开启“关闭到托盘”时，点击关闭仅隐藏窗口，程序继续在托盘后台运行。
         if (closeToTray_) {
-            if (showInternalTrayIcon()) ShowWindow(hwnd_, SW_HIDE);
-            else restoreFromTray(); // Never leave a window without a recovery path.
+            if (showInternalTrayIcon()) {
+                win32::GlGeometryTransitionGuard guard(glWorker_);
+                ShowWindow(hwnd_, SW_HIDE);
+            } else {
+                restoreFromTray(); // Never leave a window without a recovery path.
+            }
             return;
         }
         // DestroyWindow can reenter COM through accessibility hooks before
-        // WM_NCDESTROY. Retained providers must already reject those calls.
+        // WM_NCDESTROY, and win32k/DWM teardown can deadlock if the GL worker
+        // is still calling SwapBuffers on the live HWND.
         callbackWindowAlive_->store(false, std::memory_order_release);
+        glWorker_.stop();
         DestroyWindow(hwnd_);
     }
 

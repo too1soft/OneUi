@@ -259,7 +259,9 @@ void OverlayHost::focusOverlay(Widget *child, bool focusVisible) {
         if (content_ && content_->focused()) content_->onFocusChanged(false);
     }
     if (focusedOverlay_) {
-        focusedOverlay_->onFocusChanged(false);
+        Widget *previous = focusedOverlay_;
+        focusedOverlay_ = nullptr;
+        previous->onFocusChanged(false);
     }
     focusedOverlay_ = child;
     if (focusedOverlay_) {
@@ -354,8 +356,9 @@ void OverlayHost::clearOverlayReferences(Widget *child, bool restorePreviousFocu
         if (restorePreviousFocus) {
             focusOverlay(nullptr);
         } else {
-            focusedOverlay_->onFocusChanged(false);
+            Widget *previous = focusedOverlay_;
             focusedOverlay_ = nullptr;
+            previous->onFocusChanged(false);
         }
     }
     if (pressedOverlay_ == child) {
