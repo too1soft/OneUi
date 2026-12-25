@@ -65,14 +65,21 @@ SkImageInfo imageInfo(int width, int height, CanvasPixelFormat format) {
         kPremul_SkAlphaType);
 }
 
-SkSamplingOptions samplingFor(int width, int height, bool isLiveRaw) {
+SkSamplingOptions samplingFor(int srcWidth, int srcHeight, float dstWidth, float dstHeight, bool isLiveRaw) {
     // High-resolution remote desktop / video frames (VNC, RDP) draw at 30-60 FPS;
     // 16-tap Mitchell bicubic resampling stalls both CPU raster and GPU upload on
-    // Retina desktops, whereas bilinear filtering is 4-8x faster with crisp output.
-    if (isLiveRaw || static_cast<std::int64_t>(width) * static_cast<std::int64_t>(height) >= kRealtimeLinearPixelThreshold) {
-        return SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kNone);
+    // Retina desktops. When downscaling onto a smaller viewport (e.g. 1080p/2K
+    // desktop on a phone screen), enable linear mipmaps (trilinear filtering) so
+    // thin text strokes and window borders stay crisp without jagged aliasing.
+    const bool downscaling = (dstWidth > 0.0f && dstWidth < static_cast<float>(srcWidth) * 0.95f) ||
+                             (dstHeight > 0.0f && dstHeight < static_cast<float>(srcHeight) * 0.95f);
+    if (isLiveRaw || static_cast<std::int64_t>(srcWidth) * static_cast<std::int64_t>(srcHeight) >= kRealtimeLinearPixelThreshold) {
+        return SkSamplingOptions(SkFilterMode::kLinear,
+                                 downscaling ? SkMipmapMode::kLinear : SkMipmapMode::kNone);
     }
-    return SkSamplingOptions(SkCubicResampler::Mitchell());
+    return downscaling
+        ? SkSamplingOptions(SkFilterMode::kLinear, SkMipmapMode::kLinear)
+        : SkSamplingOptions(SkCubicResampler::Mitchell());
 }
 
 void paintImage(SkCanvas& canvas, Rect rect, const sk_sp<SkImage>& image, bool isLiveRaw,
@@ -81,7 +88,16 @@ void paintImage(SkCanvas& canvas, Rect rect, const sk_sp<SkImage>& image, bool i
     SkPaint paint;
     paint.setAntiAlias(true);
     const SkRect dstRect = SkRect::MakeXYWH(rect.x, rect.y, rect.width, rect.height);
-    const auto sampling = samplingFor(image->width(), image->height(), isLiveRaw);
+    // Compute physical pixel destination size using the canvas total matrix scale
+    // so HiDPI / Retina mobile screens detect downscaling accurately.
+    const SkMatrix& mat = canvas.getTotalMatrix();
+    const float sx = std::hypot(mat.getScaleX(), mat.getSkewY());
+    const float sy = std::hypot(mat.getSkewX(), mat.getScaleY());
+    const float physDstW = rect.width * (sx > 0.0f ? sx : 1.0f);
+    const float physDstH = rect.height * (sy > 0.0f ? sy : 1.0f);
+    const int srcW = (logicalWidth > 0 && logicalWidth < image->width()) ? logicalWidth : image->width();
+    const int srcH = (logicalHeight > 0 && logicalHeight < image->height()) ? logicalHeight : image->height();
+    const auto sampling = samplingFor(srcW, srcH, physDstW, physDstH, isLiveRaw);
     if (logicalWidth > 0 && logicalHeight > 0 &&
         (logicalWidth < image->width() || logicalHeight < image->height())) {
         // Hardware decoder buffers are often 16px-aligned (e.g. 1920x1088 for 1080p);
