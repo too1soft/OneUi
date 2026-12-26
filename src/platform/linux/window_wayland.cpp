@@ -206,7 +206,8 @@ class WaylandWindow final : public platform::DesktopWindow {
             },
             [](void *d, xdg_toplevel *) { static_cast<WaylandWindow *>(d)->requestClose(); }};
         xdg_toplevel_add_listener(toplevel_, &topListener, this);
-        xdg_toplevel_set_app_id(toplevel_, "org.oneui.application");
+        const char* envAppId = std::getenv("ONEUI_APP_ID");
+        xdg_toplevel_set_app_id(toplevel_, (envAppId && *envAppId) ? envAppId : "org.oneui.application");
         if (c_.exporter) {
             exported_ = zxdg_exporter_v2_export_toplevel(c_.exporter, surface_);
             static const zxdg_exported_v2_listener listener{[](void* data, zxdg_exported_v2*, const char* handle) {

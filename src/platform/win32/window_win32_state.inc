@@ -491,8 +491,13 @@
                 work.right - work.left,
                 work.bottom - work.top,
                 SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            transitionGuard.release();
             scheduleBackdropRestore();
-            finishWindowStateChange();
+            if (!clientContentPainting_) {
+                flushWindowStatePaint();
+            } else {
+                finishWindowStateChange();
+            }
             return;
         }
 
@@ -506,8 +511,13 @@
             savedBorderlessRect_.right - savedBorderlessRect_.left,
             savedBorderlessRect_.bottom - savedBorderlessRect_.top,
             SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+        transitionGuard.release();
         scheduleBackdropRestore();
-        finishWindowStateChange();
+        if (!clientContentPainting_) {
+            flushWindowStatePaint();
+        } else {
+            finishWindowStateChange();
+        }
     }
 
     void finishWindowStateChange() {
@@ -542,10 +552,12 @@
             return;
         }
         InvalidateRect(hwnd_, nullptr, FALSE);
+        if (!interactiveResizeActive_) setMainThreadSwapInterval(0);
         flushInteractivePaint();
         if (!alive->load(std::memory_order_acquire) || !hwnd_) {
             return;
         }
+        if (!interactiveResizeActive_) setMainThreadSwapInterval(1);
         resetCursorAfterStateChange();
         printRenderTrace(true);
     }

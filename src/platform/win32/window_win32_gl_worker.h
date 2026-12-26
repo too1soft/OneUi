@@ -71,7 +71,13 @@ public:
         worker_->beginGeometryTransition();
     }
     ~GlGeometryTransitionGuard() {
-        if (worker_) worker_->endGeometryTransition();
+        release();
+    }
+    void release() {
+        if (worker_) {
+            worker_->endGeometryTransition();
+            worker_ = nullptr;
+        }
     }
     GlGeometryTransitionGuard(const GlGeometryTransitionGuard&) = delete;
     GlGeometryTransitionGuard& operator=(const GlGeometryTransitionGuard&) = delete;
