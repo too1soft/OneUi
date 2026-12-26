@@ -816,6 +816,17 @@ ONEUI_API void oneui_window_set_content(OneUiWindow* window, OneUiWidget* widget
 /* Explicit renderer capture for opt-in QA builds. Call on the UI thread.
  * Returns 0 when ONEUI_ENABLE_TEST_FRAME_CAPTURE is disabled. No screen capture. */
 ONEUI_API int oneui_window_capture_frame_png_utf8(OneUiWindow* window, const char* path_utf8);
+/* Captures the composed client surface as opaque RGBA8888 pixels on the UI thread
+ * without invoking OS screen capture. Returns 1 on success, -2 when buffer is
+ * null or buffer_len < *required_len (populating *required_len, *out_width, and
+ * *out_height), or 0 when unavailable. */
+ONEUI_API int oneui_window_capture_client_rgba(
+    OneUiWindow* window,
+    uint8_t* buffer,
+    size_t buffer_len,
+    size_t* required_len,
+    uint32_t* out_width,
+    uint32_t* out_height);
 /* Opt-in renderer QA input. UI thread only, coordinates in the root's space.
  * Dispatches to the supplied widget tree; never sends OS input. Returns 0 in
  * builds without ONEUI_ENABLE_TEST_FRAME_CAPTURE or for unhandled input. */

@@ -630,6 +630,36 @@ void DesktopWindow::prepareLayoutSnapshot() {
     render();
     requestRedraw(); // Layout snapshots must not consume the pending presentation.
 }
+bool DesktopWindow::captureClientRgba(
+    std::vector<std::uint8_t>& rgba,
+    std::uint32_t& width,
+    std::uint32_t& height) {
+    assertUiThread();
+    if (isClosed()) {
+        return false;
+    }
+    requestRedraw();
+    const auto& pixels = render();
+    requestRedraw();
+    const auto size = surfacePixelSize();
+    const int w = static_cast<int>(size.width);
+    const int h = static_cast<int>(size.height);
+    if (w <= 0 || h <= 0 || pixels.size() < static_cast<std::size_t>(w) * static_cast<std::size_t>(h)) {
+        return false;
+    }
+    width = static_cast<std::uint32_t>(w);
+    height = static_cast<std::uint32_t>(h);
+    rgba.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
+    const auto* src = reinterpret_cast<const std::uint8_t*>(pixels.data());
+    const std::size_t count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    for (std::size_t i = 0; i < count; ++i) {
+        rgba[i * 4 + 0] = src[i * 4 + 2];
+        rgba[i * 4 + 1] = src[i * 4 + 1];
+        rgba[i * 4 + 2] = src[i * 4 + 0];
+        rgba[i * 4 + 3] = 255;
+    }
+    return true;
+}
 #ifdef ONEUI_ENABLE_TEST_FRAME_CAPTURE
 bool DesktopWindow::captureFramePng(const std::wstring &path) {
     if (isClosed())
