@@ -29,12 +29,15 @@ public:
     HostFrost(const HostFrost&) = delete;
     HostFrost& operator=(const HostFrost&) = delete;
     void configure(HWND host, int mode, bool squareCorners = false) noexcept;
-    void reposition(HWND host, bool squareCorners = false) noexcept;
+    void reposition(HWND host, bool squareCorners = false, bool skipCloakCheck = false) noexcept;
     void hide() noexcept;
+    bool ready() const noexcept;
     bool visible() const noexcept;
+    bool zOrderDeferred() const noexcept;
 private:
     struct Surface;
     std::unique_ptr<Surface> surface_;
     bool updating_ = false;
+    bool zOrderDeferred_ = false;
 };
 } // namespace oneui::win32

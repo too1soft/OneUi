@@ -276,6 +276,17 @@ public:
     // Query on the owning UI thread. Separate opt-in cache query; unavailable
     // backends return false availability flags, not a measured zero usage.
     virtual RendererMemoryInfo rendererMemoryInfo() const { return {}; }
+    // Captures the composed client surface in physical pixels as opaque RGBA8888
+    // on the owning UI thread without invoking OS screen capture permissions.
+    virtual bool captureClientRgba(
+        std::vector<std::uint8_t>& rgba,
+        std::uint32_t& width,
+        std::uint32_t& height) {
+        (void)rgba;
+        (void)width;
+        (void)height;
+        return false;
+    }
 protected:
     void queueStateChange();
     bool dispatchCloseRequest(bool forced=false);

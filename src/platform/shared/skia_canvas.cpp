@@ -258,11 +258,13 @@ class SkiaCanvasImpl final : public Canvas, public RasterImageCanvas, public Pix
         }
 
         const double traceStartMs = currentTimeMs();
-        if (auto cached = gradientImage(rect.width, rect.height, radius, start, end, angleDegrees)) {
-            canvas_.drawImage(cached, rect.x, rect.y);
-            ++g_primitivePaintTrace.gradientCalls;
-            g_primitivePaintTrace.gradientMs += currentTimeMs() - traceStartMs;
-            return;
+        if (!canvas_.recordingContext() && rect.width * rect.height <= 65536.0f) {
+            if (auto cached = gradientImage(rect.width, rect.height, radius, start, end, angleDegrees)) {
+                canvas_.drawImage(cached, rect.x, rect.y);
+                ++g_primitivePaintTrace.gradientCalls;
+                g_primitivePaintTrace.gradientMs += currentTimeMs() - traceStartMs;
+                return;
+            }
         }
 
         SkPaint paint;
@@ -468,8 +470,7 @@ class SkiaCanvasImpl final : public Canvas, public RasterImageCanvas, public Pix
             const int patchSize = edge * 2 + 1;
             // The raster center is a constant color; avoid its costly stretched
             // image sampler and draw only the eight shadow edge/corner patches.
-            bool patch = edge > 0 && patchSize < 4096 && shadowRect.width > patchSize && shadowRect.height > patchSize
-                && shadowRect.width == std::floor(shadowRect.width) && shadowRect.height == std::floor(shadowRect.height);
+            bool patch = edge > 0 && patchSize < 4096 && shadowRect.width > patchSize && shadowRect.height > patchSize;
 #if defined(ONEUI_LAB_RENDER_TESTS)
             if (std::getenv("ONEUI_SHADOW_REFERENCE")) patch = false;
 #endif
@@ -477,7 +478,9 @@ class SkiaCanvasImpl final : public Canvas, public RasterImageCanvas, public Pix
                                             patch ? float(patchSize) : shadowRect.height, shadowRadius,
                                             shadow.blurRadius, shadow.spreadRadius, shadow.color);
             if (cached.image) {
-                if(patch && !canvas_.recordingContext()) {
+                if(patch && !canvas_.recordingContext()
+                   && shadowRect.width == std::floor(shadowRect.width)
+                   && shadowRect.height == std::floor(shadowRect.height)) {
                     SkPixmap pixels;
                     if(cached.image->peekPixels(&pixels)) {
                         const float border=float(cached.pad+edge);

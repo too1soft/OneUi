@@ -942,6 +942,50 @@ void testDoubleClickWordTripleClickLineAndCopyOnSelect() {
         "terminal double click selects full docker image reference",
         dockerTerminal.selectedText() == L"ghcr.io/org/app-name:v1.2.3" ? 1 : 0,
         1);
+
+    // Key=Value assignments split at `=` so double-clicking an IP or path after `=` selects only the value.
+    oneui::TerminalView envTerminal;
+    envTerminal.setFrame(oneui::Rect{0.0f, 0.0f, 640.0f, 80.0f});
+    envTerminal.setFontSize(20.0f);
+    const std::wstring envLine = L"HOST=192.168.1.1";
+    std::vector<oneui::TerminalCell> envCells;
+    for (wchar_t ch : envLine) {
+        envCells.push_back(oneui::TerminalCell{std::wstring(1, ch)});
+    }
+    const auto envColumns = static_cast<std::uint16_t>(envCells.size());
+    envTerminal.setGrid(1, envColumns, std::move(envCells));
+    envTerminal.paint(canvas);
+    const oneui::MouseEvent ipClick{{100.0f, 8.0f}, oneui::MouseButton::Left};
+    envTerminal.onMouseDown(ipClick);
+    envTerminal.onMouseUp(ipClick);
+    envTerminal.onMouseDown(ipClick);
+    envTerminal.onMouseUp(ipClick);
+    expectEqual(
+        "terminal double click splits key=value assignment on equals",
+        envTerminal.selectedText() == L"192.168.1.1" ? 1 : 0,
+        1);
+
+    // Triple-click on a soft-wrapped logical line selects across all wrapped visual rows.
+    oneui::TerminalView wrappedLineTerminal;
+    wrappedLineTerminal.setFrame(oneui::Rect{0.0f, 0.0f, 240.0f, 120.0f});
+    wrappedLineTerminal.setFontSize(20.0f);
+    std::vector<oneui::TerminalCell> wrappedCells;
+    for (wchar_t ch : std::wstring(L"abcdefghijkl")) {
+        wrappedCells.push_back(oneui::TerminalCell{std::wstring(1, ch)});
+    }
+    wrappedCells[3].style |= oneui::TerminalCellSoftWrap;
+    wrappedCells[7].style |= oneui::TerminalCellSoftWrap;
+    wrappedLineTerminal.setGrid(3, 4, std::move(wrappedCells));
+    wrappedLineTerminal.paint(canvas);
+    const oneui::MouseEvent middleRowClick{{16.0f, 34.0f}, oneui::MouseButton::Left};
+    for (int i = 0; i < 3; ++i) {
+        wrappedLineTerminal.onMouseDown(middleRowClick);
+        wrappedLineTerminal.onMouseUp(middleRowClick);
+    }
+    expectEqual(
+        "terminal triple click selects full soft-wrapped logical line",
+        wrappedLineTerminal.selectedText() == L"abcdefghijkl" ? 1 : 0,
+        1);
 }
 
 void testPowerlineSeparatorsPaintSeamlessVectorGeometry() {
@@ -1036,6 +1080,13 @@ void testAuxiliaryButtonPoliciesRespectRemoteMouseOwnership() {
     terminal.onMouseDown(oneui::MouseEvent{{6.0f, 8.0f}, oneui::MouseButton::Right});
     expectEqual("terminal right-button paste wins over remote mouse reporting", pasted == L"vim-paste" ? 1 : 0, 1);
     expectEqual("terminal right-button paste does not leak to remote mouse reporting", static_cast<int>(pointers.size()), 1);
+
+    oneui::MouseEvent shiftedRight{{6.0f, 8.0f}, oneui::MouseButton::Right};
+    shiftedRight.shift = true;
+    terminal.onMouseDown(shiftedRight);
+    terminal.onMouseUp(shiftedRight);
+    expectEqual("terminal shift right-click forwards press and release to remote mouse reporting", static_cast<int>(pointers.size()), 3);
+    expectEqual("terminal shift right-click clears shift modifier for remote TUI", pointers[1].shift ? 1 : 0, 0);
 }
 
 void testProgrammaticSelectionUsesHalfOpenCellRanges() {

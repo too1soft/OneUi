@@ -61,6 +61,30 @@ int main(int argc, char** argv) {
     second->setContentScale(2);
     check(std::abs(second->clientSize().width * 2 - sizeBeforeZoom.width) < 1 &&
         second->clientPixelSize().width == pixelsBeforeZoom.width, "Content zoom changed the native backing size");
+    // A 1920-point Mac window at 90% zoom used to report 3841 pixels
+    // for a 3840-pixel backing store. Test both axes and monitor scales
+    // independently of the actual screen size on the test machine.
+    auto* probe = dynamic_cast<oneui::platform::DesktopWindow*>(first.get());
+    if (!probe) return 1;
+    first->setBorderless(true);
+    for (float density : {1.f, 2.f}) {
+        for (float zoom : {0.9f, 1.1f, 1.f, 1.25f}) {
+            first->setContentScale(zoom);
+            for (int edge : {924, 929, 1919, 1920, 1921, 1932}) {
+                probe->resize({float(edge), float(edge)}, density);
+                const auto actual = first->clientPixelSize();
+                const auto expected = edge * density;
+                check(actual.width == expected, "Content zoom changed the native pixel width");
+                check(actual.height == expected, "Content zoom changed the native pixel height");
+            }
+        }
+    }
+    first->setContentScale(0.9f);
+    probe->resize({1920.f, 200.f}, 2.f);
+    const auto pixels = first->clientPixelSize();
+    check(probe->render().size() == static_cast<size_t>(pixels.width * pixels.height),
+          "Raster buffer does not match the advertised client pixels");
+    std::cout << "Native backing at 90%: " << pixels.width << 'x' << pixels.height << '\n';
     first->close(); first.reset();
     second->requestRedraw();
     waitForPaint(before.paints);

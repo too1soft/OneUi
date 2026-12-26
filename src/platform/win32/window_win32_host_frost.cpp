@@ -56,6 +56,11 @@ LRESULT CALLBACK frostWindowProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(h, msg, wp, lp);
 }
 
+bool isWindowCloaked(HWND host) noexcept {
+    DWORD cloaked = 0;
+    return host && SUCCEEDED(DwmGetWindowAttribute(host, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
+}
+
 // DesktopWindowTarget is above a window's own WGL/GDI pixels. Use a separate
 // non-activating target immediately below the main HWND, just like its shadow.
 // Neither terminal glyphs nor text input ever pass through the blur effect.
@@ -81,6 +86,11 @@ struct HostFrost::Surface {
     UINT dpi = 0;
     int styleMode = 1;
     DWORD cornerPref = 0;
+    int lastX = INT_MIN;
+    int lastY = INT_MIN;
+    int lastW = -1;
+    int lastH = -1;
+    UINT reportedDpi = 0;
 
     ~Surface() {
         if (window) ShowWindow(window, SW_HIDE);
@@ -109,13 +119,15 @@ struct HostFrost::Surface {
         target.Root(visual);
     }
 
-    void place(HWND host, UINT& stage, bool squareCorners) {
+    bool place(HWND host, UINT& stage, bool squareCorners, bool skipCloakCheck = false) {
         RECT rc{};
         POINT origin{};
-        if (!IsWindowVisible(host) || IsIconic(host) || !GetClientRect(host, &rc) ||
+        if (!IsWindowVisible(host) || IsIconic(host) || (!skipCloakCheck && isWindowCloaked(host)) || !GetClientRect(host, &rc) ||
             !ClientToScreen(host, &origin) || rc.right <= 0 || rc.bottom <= 0) {
             ShowWindow(window, SW_HIDE);
-            return;
+            lastW = -1;
+            lastH = -1;
+            return false;
         }
         stage = 6;
         using DpiQuery = UINT(WINAPI*)(HWND);
@@ -145,16 +157,38 @@ struct HostFrost::Surface {
         }
         // Do not change band or steal activation when the host is pinned.
         const auto hostTop = GetWindowLongPtrW(host, GWL_EXSTYLE) & WS_EX_TOPMOST;
-        if (hostTop != (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
+        const bool topChanged = hostTop != (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST);
+        if (topChanged) {
             if (!SetWindowPos(window, hostTop ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                     SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW)) winrt::throw_last_error();
         }
-        if (!SetWindowPos(window, host, origin.x, origin.y, rc.right, rc.bottom,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER)) winrt::throw_last_error();
-        // A sibling can be inserted in the gap by the shell: only a surface
-        // unexpectedly above the host would be unsafe. Never cover client UI.
-        if (GetWindow(host, GW_HWNDPREV) == window) winrt::throw_hresult(E_UNEXPECTED);
-        report(host, 1, S_OK, dpi);
+        const bool alreadyBelow = !topChanged && IsWindowVisible(window) && GetWindow(host, GW_HWNDNEXT) == window;
+        const bool sameBounds = origin.x == lastX && origin.y == lastY && rc.right == lastW && rc.bottom == lastH;
+        if (!alreadyBelow || !sameBounds) {
+            const UINT posFlags = SWP_NOACTIVATE | SWP_NOOWNERZORDER
+                | (alreadyBelow ? (SWP_NOZORDER | SWP_NOREDRAW) : SWP_SHOWWINDOW);
+            if (!SetWindowPos(window, alreadyBelow ? nullptr : host, origin.x, origin.y, rc.right, rc.bottom,
+                posFlags)) winrt::throw_last_error();
+            lastX = origin.x;
+            lastY = origin.y;
+            lastW = rc.right;
+            lastH = rc.bottom;
+        }
+        // A sibling can be inserted in the gap by the shell: if the frost
+        // surface transiently lands above the host during a Z-order or focus
+        // race, hide it safely instead of destroying the WinRT surface and
+        // permanently degrading to SystemAcrylic.
+        if (GetWindow(host, GW_HWNDPREV) == window) {
+            ShowWindow(window, SW_HIDE);
+            lastW = -1;
+            lastH = -1;
+            return true;
+        }
+        if (reportedDpi != dpi) {
+            report(host, 1, S_OK, dpi);
+            reportedDpi = dpi;
+        }
+        return false;
     }
 };
 
@@ -166,6 +200,7 @@ void HostFrost::configure(HWND host, int mode, bool squareCorners) noexcept {
     if (updating_) return;
     if (!host || (!requested && !surface_ && !GetPropW(host, L"OneUI.Frost.Stage"))) return;
     updating_ = true;
+    zOrderDeferred_ = false;
     surface_.reset();
     report(host, 0);
     UINT stage = 2;
@@ -175,18 +210,19 @@ void HostFrost::configure(HWND host, int mode, bool squareCorners) noexcept {
             auto surface = std::make_unique<Surface>();
             surface->styleMode = mode;
             surface->initialize(stage);
-            surface->place(host, stage, squareCorners);
+            zOrderDeferred_ = surface->place(host, stage, squareCorners);
             surface_ = std::move(surface);
         }
     } catch (...) { report(host, stage, winrt::to_hresult()); }
     updating_ = false;
 }
 
-void HostFrost::reposition(HWND host, bool squareCorners) noexcept {
+void HostFrost::reposition(HWND host, bool squareCorners, bool skipCloakCheck) noexcept {
     if (!surface_ || updating_) return;
     updating_ = true;
+    zOrderDeferred_ = false;
     UINT stage = 7;
-    try { surface_->place(host, stage, squareCorners); }
+    try { zOrderDeferred_ = surface_->place(host, stage, squareCorners, skipCloakCheck); }
     catch (...) {
         report(host, stage, winrt::to_hresult());
         surface_.reset();
@@ -194,12 +230,25 @@ void HostFrost::reposition(HWND host, bool squareCorners) noexcept {
     updating_ = false;
 }
 
+bool HostFrost::ready() const noexcept {
+    return surface_ != nullptr;
+}
+
 bool HostFrost::visible() const noexcept {
     return surface_ && IsWindowVisible(surface_->window);
 }
 
+bool HostFrost::zOrderDeferred() const noexcept {
+    return zOrderDeferred_;
+}
+
 void HostFrost::hide() noexcept {
-    if (surface_) ShowWindow(surface_->window, SW_HIDE);
+    zOrderDeferred_ = false;
+    if (surface_) {
+        surface_->lastW = -1;
+        surface_->lastH = -1;
+        ShowWindow(surface_->window, SW_HIDE);
+    }
 }
 } // namespace oneui::win32
 #else
@@ -208,8 +257,10 @@ struct HostFrost::Surface {};
 HostFrost::HostFrost() noexcept = default;
 HostFrost::~HostFrost() = default;
 void HostFrost::configure(HWND, int, bool) noexcept {}
-void HostFrost::reposition(HWND, bool) noexcept {}
+void HostFrost::reposition(HWND, bool, bool) noexcept {}
 void HostFrost::hide() noexcept {}
+bool HostFrost::ready() const noexcept { return false; }
 bool HostFrost::visible() const noexcept { return false; }
+bool HostFrost::zOrderDeferred() const noexcept { return false; }
 } // namespace oneui::win32
 #endif

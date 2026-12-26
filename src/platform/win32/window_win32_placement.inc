@@ -58,7 +58,17 @@
         }
 
         if (!options_.borderless) {
+            win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
             ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
+            return;
+        }
+
+        if (IsZoomed(hwnd_)) {
+            beginWindowStateChange();
+            win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+            borderlessMaximized_ = false;
+            ShowWindow(hwnd_, SW_RESTORE);
+            finishWindowStateChange();
             return;
         }
 
@@ -116,6 +126,7 @@
             static_cast<int>(work.bottom) - height);
 
         const bool visible = IsWindowVisible(hwnd_) != FALSE;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         if (borderlessMaximized_) {
             applyBorderlessMaximize(false);
         } else if (visible && IsZoomed(hwnd_)) {
@@ -150,6 +161,7 @@
 
 private:
     void showWithPlacementState(bool restoreIconic) {
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         if (!placementStatePending_) {
             ShowWindow(hwnd_, restoreIconic && IsIconic(hwnd_) ? SW_RESTORE : SW_SHOW);
             return;

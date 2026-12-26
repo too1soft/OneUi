@@ -543,6 +543,51 @@ int oneui_window_capture_frame_png_utf8(OneUiWindow* window, const char* path_ut
     return window->window->captureFramePng(utf8OrEmpty({path_utf8, std::strlen(path_utf8)})) ? 1 : 0;
 }
 
+int oneui_window_capture_client_rgba(
+    OneUiWindow* window,
+    uint8_t* buffer,
+    size_t buffer_len,
+    size_t* required_len,
+    uint32_t* out_width,
+    uint32_t* out_height) {
+    if (!window || !window->window) {
+        if (required_len) *required_len = 0;
+        if (out_width) *out_width = 0;
+        if (out_height) *out_height = 0;
+        return 0;
+    }
+    if (!buffer || !window->hasPendingClientRgba) {
+        window->pendingClientRgba.clear();
+        window->pendingClientWidth = 0;
+        window->pendingClientHeight = 0;
+        if (!window->window->captureClientRgba(
+                window->pendingClientRgba,
+                window->pendingClientWidth,
+                window->pendingClientHeight)) {
+            window->hasPendingClientRgba = false;
+            if (required_len) *required_len = 0;
+            if (out_width) *out_width = 0;
+            if (out_height) *out_height = 0;
+            return 0;
+        }
+        window->hasPendingClientRgba = true;
+    }
+    const size_t required = window->pendingClientRgba.size();
+    if (required_len) *required_len = required;
+    if (out_width) *out_width = window->pendingClientWidth;
+    if (out_height) *out_height = window->pendingClientHeight;
+    if (!buffer || buffer_len < required) {
+        return -2;
+    }
+    if (required > 0) {
+        std::memcpy(buffer, window->pendingClientRgba.data(), required);
+    }
+    window->pendingClientRgba.clear();
+    window->pendingClientRgba.shrink_to_fit();
+    window->hasPendingClientRgba = false;
+    return 1;
+}
+
 int oneui_window_export_developer_report_utf8(OneUiWindow* window, const char* path_utf8) {
     if (!window || !window->window || !path_utf8 || !*path_utf8) return 0;
     return window->window->exportDeveloperReport(utf8OrEmpty({path_utf8, std::strlen(path_utf8)})) ? 1 : 0;

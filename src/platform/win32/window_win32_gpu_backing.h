@@ -36,16 +36,20 @@ inline int alignedGpuPaintExtent(int requested, int limit) {
 
 inline RetainedGpuBacking resizeGpuBacking(GrDirectContext& context, SkSurface* previous,
                                            int width, int height, bool interactive) {
-    const bool liveReuse = interactive && resizeBackingReuseEnabled();
+    const bool allowReuse = resizeBackingReuseEnabled();
     const bool fits = previous && previous->width() >= width && previous->height() >= height;
-    // Bound retained capacity after a large shrink. The window drawable still
-    // uses the exact client size in both renderers.
+    // Bound retained capacity after a large shrink, while still keeping a
+    // maximized backing across Maximize <-> Restore toggles (even from a compact
+    // normal window to a 1440p/4K work area, typically up to ~6x normal area)
+    // so rapid toggles and drags do not reallocate multi-MB GPU FBOs.
     const auto area = static_cast<std::uint64_t>(width) * height;
-    if (liveReuse && fits && static_cast<std::uint64_t>(previous->width()) * previous->height() <= 2 * area) {
+    const std::uint64_t maxRetainedArea = interactive ? (3 * area) : (6 * area);
+    if (allowReuse && fits &&
+        static_cast<std::uint64_t>(previous->width()) * previous->height() <= maxRetainedArea) {
         return {sk_ref_sp(previous), true};
     }
 
-    const int limit = liveReuse && !fits ? context.maxRenderTargetSize() : 0;
+    const int limit = allowReuse && !fits ? context.maxRenderTargetSize() : 0;
     const int backingWidth = alignedGpuPaintExtent(width, limit);
     const int backingHeight = alignedGpuPaintExtent(height, limit);
     const auto allocate = [&](int w, int h) {

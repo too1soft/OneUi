@@ -364,8 +364,12 @@ void DesktopWindow::setFrameIntervalMs(double interval) {
     nextFrameMs_ = std::min(nextFrameMs_, nowMs() + interval);
 }
 Size DesktopWindow::clientPixelSize() const {
-    const auto client = clientSize();
-    return {std::ceil(client.width * dpiScale()), std::ceil(client.height * dpiScale())};
+    // UI zoom affects layout, never the native backing store. Dividing by
+    // contentScale_ and multiplying it back can add a pixel after ceil().
+    auto size = surfacePixelSize();
+    if (const float chrome = chromeHeight(); chrome > 0.f)
+        size.height = std::ceil(std::max(1.f, logicalSize_.height - chrome) * scale_);
+    return size;
 }
 void DesktopWindow::resize(Size size, float scale) {
     queueStateChange();
@@ -629,6 +633,36 @@ void DesktopWindow::prepareLayoutSnapshot() {
     requestRedraw();
     render();
     requestRedraw(); // Layout snapshots must not consume the pending presentation.
+}
+bool DesktopWindow::captureClientRgba(
+    std::vector<std::uint8_t>& rgba,
+    std::uint32_t& width,
+    std::uint32_t& height) {
+    assertUiThread();
+    if (isClosed()) {
+        return false;
+    }
+    requestRedraw();
+    const auto& pixels = render();
+    requestRedraw();
+    const auto size = surfacePixelSize();
+    const int w = static_cast<int>(size.width);
+    const int h = static_cast<int>(size.height);
+    if (w <= 0 || h <= 0 || pixels.size() < static_cast<std::size_t>(w) * static_cast<std::size_t>(h)) {
+        return false;
+    }
+    width = static_cast<std::uint32_t>(w);
+    height = static_cast<std::uint32_t>(h);
+    rgba.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
+    const auto* src = reinterpret_cast<const std::uint8_t*>(pixels.data());
+    const std::size_t count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    for (std::size_t i = 0; i < count; ++i) {
+        rgba[i * 4 + 0] = src[i * 4 + 2];
+        rgba[i * 4 + 1] = src[i * 4 + 1];
+        rgba[i * 4 + 2] = src[i * 4 + 0];
+        rgba[i * 4 + 3] = 255;
+    }
+    return true;
 }
 #ifdef ONEUI_ENABLE_TEST_FRAME_CAPTURE
 bool DesktopWindow::captureFramePng(const std::wstring &path) {

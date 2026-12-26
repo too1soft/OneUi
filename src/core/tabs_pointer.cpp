@@ -101,6 +101,12 @@ bool Tabs::onMouseDown(const MouseEvent& event) {
     if (index < 0) {
         return false;
     }
+    if (event.clickCount == 2 && documentMode_ && onEditFinished_) {
+        assignSelectedIndex(index);
+        if (beginEdit(index)) {
+            return true;
+        }
+    }
     pressedIndex_ = index;
     dragStart_ = event.position;
     dragSourceIndex_ = -1;

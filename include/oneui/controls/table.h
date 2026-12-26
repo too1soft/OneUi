@@ -192,6 +192,12 @@ private:
     std::function<void(int, int)> onReorderRequested_;
     std::vector<std::wstring> itemDragIds_;
     std::function<void(const ItemDragEvent&)> onItemDrag_;
+    bool marqueeCandidate_ = false;
+    bool marqueeActive_ = false;
+    bool marqueeAdditive_ = false;
+    Point marqueeStart_{};
+    Point marqueeCurrent_{};
+    std::vector<int> marqueeBaseSelection_;
 };
 
 } // namespace oneui

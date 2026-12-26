@@ -16,8 +16,14 @@ float TerminalView::lineNumberGutterWidth(GridMetrics metrics) const {
     if (!lineNumbersVisible_ || firstVisibleLineNumber_ == 0) {
         return 0.0f;
     }
-    const std::uint64_t last = firstVisibleLineNumber_ + (rows_ == 0 ? 0 : rows_ - 1);
-    const std::uint64_t total = std::max<std::uint64_t>(last, historyRows_ + rows_);
+    std::uint64_t total = std::max<std::uint64_t>(
+        firstVisibleLineNumber_ + (rows_ == 0 ? 0 : rows_ - 1),
+        historyRows_ + rows_);
+    for (std::uint64_t n : rowLineNumbers_) {
+        if (n > total) {
+            total = n;
+        }
+    }
     const float digits = static_cast<float>(std::to_wstring(total).size());
     return std::ceil((digits + 1.65f) * std::max(1.0f, metrics.cellWidth));
 }

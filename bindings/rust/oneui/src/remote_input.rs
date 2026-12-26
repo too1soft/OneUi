@@ -276,6 +276,18 @@ impl RemoteInputRegion {
         };
     }
 
+    pub fn set_source_rect(&self, x: f32, y: f32, width: f32, height: f32) {
+        unsafe {
+            sys::oneui_remote_input_region_set_source_rect(
+                self.widget.as_raw(),
+                x,
+                y,
+                width,
+                height,
+            )
+        };
+    }
+
     pub fn set_cursor_default(&self) {
         unsafe {
             sys::oneui_remote_input_region_set_cursor_mode(

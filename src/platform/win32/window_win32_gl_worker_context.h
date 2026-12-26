@@ -165,7 +165,10 @@ public:
         const auto current = [&] {
             return extent.load(std::memory_order_acquire) == frame.extent && matchesClient(width, height);
         };
-        if (!current()) return RenderResult::Obsolete;
+        const double nowMs = frame.interactiveResize ? internal::scrollTraceNowMs() : 0.0;
+        const bool dueLiveResizePresent =
+            frame.interactiveResize && (lastLiveResizeSwapMs_ <= 0.0 || nowMs - lastLiveResizeSwapMs_ >= 14.0);
+        if (!current() && !dueLiveResizePresent) return RenderResult::Obsolete;
         const bool warmedBackingFits = !surface_ && retained_ &&
             retained_->width() == width && retained_->height() == height;
         const bool clientChanged = !surface_ || width_ != width || height_ != height;
@@ -261,7 +264,11 @@ public:
         }
         trace("worker_submit_end", submitted ? 1 : 0);
         if (!submitted) return RenderResult::Failed;
-        if (!current()) return RenderResult::Obsolete;
+        // During interactive border drag, never discard an already-flushed GPU
+        // frame just because a newer WM_SIZE bumped extent mid-render; presenting
+        // keeps DWM fed at display refresh rate while WM_EXITSIZEMOVE still
+        // guarantees the final settled extent is painted.
+        if (!current() && !frame.interactiveResize) return RenderResult::Obsolete;
         if (maySupersede && presented_ && presentedExtent_ == frame.extent &&
             queuedSerial.load(std::memory_order_acquire) > frame.serial) {
             // The retained surface includes this scene's damage for the next frame.
@@ -271,6 +278,9 @@ public:
         if (!claimPresent()) return RenderResult::Superseded;
         trace("swap_begin");
         const bool swapped = angleContext_ ? angleContext_->present() : SwapBuffers(dc_) != FALSE;
+        if (swapped && frame.interactiveResize) {
+            lastLiveResizeSwapMs_ = internal::scrollTraceNowMs();
+        }
         trace("swap_return", swapped ? 1 : 0);
         if (angleContext_) trace(angleDrawableScaled_ ? "angle_worker_scaled_swap" : "angle_worker_exact_swap",
                                  swapped ? 1 : 0);
@@ -314,6 +324,7 @@ private:
     sk_sp<SkSurface> retained_;
     std::uint64_t retainedExtent_ = 0;
     std::uint64_t presentedExtent_ = 0;
+    double lastLiveResizeSwapMs_ = 0.0;
     bool presented_ = false;
     bool angleDrawableScaled_ = false;
     int width_ = 0;

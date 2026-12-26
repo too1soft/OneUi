@@ -127,6 +127,7 @@
         if (!hwnd_) {
             return;
         }
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         ShowWindow(hwnd_, IsIconic(hwnd_) ? SW_RESTORE : SW_SHOW);
         SetForegroundWindow(hwnd_);
     }
@@ -190,6 +191,7 @@
     void minimize() override {
         ensureCreated();
         if (hwnd_) {
+            win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
             ShowWindow(hwnd_, SW_MINIMIZE);
         }
     }

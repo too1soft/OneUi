@@ -320,6 +320,7 @@ bool RealtimeFrameView::submitDamage(
     std::shared_ptr<const void> releasedOwner;
     std::shared_ptr<const PixelImage> releasedImage;
     ScaleMode mode = ScaleMode::Fit;
+    Rect sourceRect{0.0f, 0.0f, 1.0f, 1.0f};
     ImageContentAlignment horizontalAlignment = ImageContentAlignment::Center;
     ImageContentAlignment verticalAlignment = ImageContentAlignment::Center;
     {
@@ -363,6 +364,7 @@ bool RealtimeFrameView::submitDamage(
         latestFrame_->frameId = frameId;
         latestFrame_->timestampUs = timestampUs;
         mode = scaleMode_;
+        sourceRect = sourceRect_;
         horizontalAlignment = horizontalAlignment_;
         verticalAlignment = verticalAlignment_;
     }
@@ -372,20 +374,25 @@ bool RealtimeFrameView::submitDamage(
     releasedImage.reset();
 
     const Rect bounds = frame();
+    const Size croppedSize{
+        static_cast<float>(frameWidth) * sourceRect.width,
+        static_cast<float>(frameHeight) * sourceRect.height};
     const Rect content = scaledContentRect(
         bounds,
-        Size{static_cast<float>(frameWidth), static_cast<float>(frameHeight)},
+        croppedSize,
         mode,
         horizontalAlignment,
         verticalAlignment);
-    const float scaleX = content.width / static_cast<float>(frameWidth);
-    const float scaleY = content.height / static_cast<float>(frameHeight);
+    const float scaleX = croppedSize.width > 0.0f ? content.width / croppedSize.width : 0.0f;
+    const float scaleY = croppedSize.height > 0.0f ? content.height / croppedSize.height : 0.0f;
+    const float originX = static_cast<float>(frameWidth) * sourceRect.x;
+    const float originY = static_cast<float>(frameHeight) * sourceRect.y;
     Rect dirty{
-        content.x + static_cast<float>(dirtyLeft) * scaleX,
-        content.y + static_cast<float>(dirtyTop) * scaleY,
+        content.x + (static_cast<float>(dirtyLeft) - originX) * scaleX,
+        content.y + (static_cast<float>(dirtyTop) - originY) * scaleY,
         static_cast<float>(dirtyRight - dirtyLeft) * scaleX,
         static_cast<float>(dirtyBottom - dirtyTop) * scaleY};
-    dirty = intersectRects(dirty, bounds);
+    dirty = intersectRects(dirty, intersectRects(content, bounds));
     if (dirty.width > 0.0f && dirty.height > 0.0f) {
         invalidateRect(dirty);
     }
@@ -406,6 +413,37 @@ void RealtimeFrameView::setScaleMode(ScaleMode mode) {
 ScaleMode RealtimeFrameView::scaleMode() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return scaleMode_;
+}
+
+void RealtimeFrameView::setSourceRect(Rect normalizedRect) {
+    Rect clamped{0.0f, 0.0f, 1.0f, 1.0f};
+    if (std::isfinite(normalizedRect.x) && std::isfinite(normalizedRect.y) &&
+        std::isfinite(normalizedRect.width) && std::isfinite(normalizedRect.height) &&
+        normalizedRect.width > 0.0f && normalizedRect.height > 0.0f) {
+        const float left = std::clamp(normalizedRect.x, 0.0f, 1.0f);
+        const float top = std::clamp(normalizedRect.y, 0.0f, 1.0f);
+        const float right = std::clamp(normalizedRect.x + normalizedRect.width, 0.0f, 1.0f);
+        const float bottom = std::clamp(normalizedRect.y + normalizedRect.height, 0.0f, 1.0f);
+        if (right - left > 1e-4f && bottom - top > 1e-4f) {
+            clamped = Rect{left, top, right - left, bottom - top};
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (std::fabs(sourceRect_.x - clamped.x) <= 1e-6f &&
+            std::fabs(sourceRect_.y - clamped.y) <= 1e-6f &&
+            std::fabs(sourceRect_.width - clamped.width) <= 1e-6f &&
+            std::fabs(sourceRect_.height - clamped.height) <= 1e-6f) {
+            return;
+        }
+        sourceRect_ = clamped;
+    }
+    invalidate();
+}
+
+Rect RealtimeFrameView::sourceRect() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return sourceRect_;
 }
 
 void RealtimeFrameView::setContentAlignment(
@@ -482,6 +520,7 @@ void RealtimeFrameView::paint(Canvas& canvas) {
     std::lock_guard<std::mutex> lock(mutex_);
     const Color background = backgroundColor_;
     const ScaleMode mode = scaleMode_;
+    const Rect sourceRect = sourceRect_;
     const ImageContentAlignment horizontalAlignment = horizontalAlignment_;
     const ImageContentAlignment verticalAlignment = verticalAlignment_;
     const auto& snapshot = latestFrame_;
@@ -491,7 +530,9 @@ void RealtimeFrameView::paint(Canvas& canvas) {
         canvas.fillRect(bounds, background, 0.0f);
     }
     const Size videoSize = snapshot
-        ? Size{static_cast<float>(snapshot->width), static_cast<float>(snapshot->height)}
+        ? Size{
+            static_cast<float>(snapshot->width) * sourceRect.width,
+            static_cast<float>(snapshot->height) * sourceRect.height}
         : Size{};
     const Rect content = scaledContentRect(
         bounds, videoSize, mode, horizontalAlignment, verticalAlignment);
@@ -499,7 +540,26 @@ void RealtimeFrameView::paint(Canvas& canvas) {
     CanvasPixelFormat canvasFormat = CanvasPixelFormat::Bgra8888;
     const bool hasHardware = snapshot && snapshot->image && snapshot->image->nativeHardwareBuffer() != nullptr;
     if (hasHardware || (snapshot && snapshot->pixels && toCanvasPixelFormat(snapshot->format, canvasFormat))) {
-        if (snapshot->image) {
+        const bool isCropped =
+            sourceRect.x > 1e-5f || sourceRect.y > 1e-5f ||
+            sourceRect.width < 1.0f - 1e-5f || sourceRect.height < 1.0f - 1e-5f;
+        if (isCropped && sourceRect.width > 1e-4f && sourceRect.height > 1e-4f) {
+            const float fullWidth = content.width / sourceRect.width;
+            const float fullHeight = content.height / sourceRect.height;
+            const Rect fullDest{
+                content.x - sourceRect.x * fullWidth,
+                content.y - sourceRect.y * fullHeight,
+                fullWidth,
+                fullHeight};
+            canvas.save();
+            canvas.clipRect(content);
+            if (snapshot->image) {
+                drawPixelImage(canvas, fullDest, snapshot->image);
+            } else {
+                canvas.drawPixels(fullDest, snapshot->pixels, snapshot->width, snapshot->height, snapshot->stride, canvasFormat);
+            }
+            canvas.restore();
+        } else if (snapshot->image) {
             drawPixelImage(canvas, content, snapshot->image);
         } else {
             canvas.drawPixels(content, snapshot->pixels, snapshot->width, snapshot->height, snapshot->stride, canvasFormat);
@@ -530,7 +590,9 @@ Size RealtimeFrameView::videoSizeLocked() const {
     if (!latestFrame_) {
         return Size{};
     }
-    return Size{static_cast<float>(latestFrame_->width), static_cast<float>(latestFrame_->height)};
+    return Size{
+        static_cast<float>(latestFrame_->width) * sourceRect_.width,
+        static_cast<float>(latestFrame_->height) * sourceRect_.height};
 }
 
 } // namespace oneui

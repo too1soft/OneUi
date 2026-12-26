@@ -227,15 +227,16 @@
             static_cast<int>(work.bottom) - restoreHeight);
 
         beginWindowStateChange();
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         borderlessMaximized_ = false;
         if (!SetWindowPos(
                 hwnd_,
-                options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                nullptr,
                 targetLeft,
                 targetTop,
                 restoreWidth,
                 restoreHeight,
-                SWP_NOOWNERZORDER | SWP_NOACTIVATE)) {
+                SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE)) {
             borderlessMaximized_ = wasBorderlessMaximized;
             applyingWindowState_ = false;
             windowStatePaintPending_ = false;
@@ -315,6 +316,7 @@
         }
 
         beginWindowStateChange();
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         if (options_.borderless) {
             if (options_.fullscreen) {
                 if (!fullscreenApplied_) {
@@ -456,6 +458,19 @@
         }
 
         beginWindowStateChange();
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+        const bool stepDownBackdrop = backdrop_.needsInteractiveMoveStepDown();
+        if (stepDownBackdrop) {
+            backdropMoveRestorePending_ = false;
+            backdrop_.setInteractiveMove(hwnd_, true);
+        }
+        const auto scheduleBackdropRestore = [&] {
+            if (!stepDownBackdrop) return;
+            backdropMoveRestorePending_ = true;
+            if (!PostMessageW(hwnd_, kOneUiBackdropRestore, 0, 0)) {
+                finishInteractiveMoveBackdropRestore();
+            }
+        };
         if (enabled) {
             GetWindowRect(hwnd_, &savedBorderlessRect_);
             HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
@@ -470,13 +485,19 @@
             syncFullscreenDwmComposition(rectCoversMonitor(work, monitorInfo.rcMonitor));
             SetWindowPos(
                 hwnd_,
-                options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                nullptr,
                 work.left,
                 work.top,
                 work.right - work.left,
                 work.bottom - work.top,
-                SWP_NOOWNERZORDER | SWP_NOACTIVATE);
-            finishWindowStateChange();
+                SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+            transitionGuard.release();
+            scheduleBackdropRestore();
+            if (!clientContentPainting_) {
+                flushWindowStatePaint();
+            } else {
+                finishWindowStateChange();
+            }
             return;
         }
 
@@ -484,13 +505,19 @@
         syncFullscreenDwmComposition(false);
         SetWindowPos(
             hwnd_,
-            options_.topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+            nullptr,
             savedBorderlessRect_.left,
             savedBorderlessRect_.top,
             savedBorderlessRect_.right - savedBorderlessRect_.left,
             savedBorderlessRect_.bottom - savedBorderlessRect_.top,
-            SWP_NOOWNERZORDER | SWP_NOACTIVATE);
-        finishWindowStateChange();
+            SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+        transitionGuard.release();
+        scheduleBackdropRestore();
+        if (!clientContentPainting_) {
+            flushWindowStatePaint();
+        } else {
+            finishWindowStateChange();
+        }
     }
 
     void finishWindowStateChange() {
@@ -499,7 +526,11 @@
             windowStatePaintPending_ = false;
             return;
         }
-        PostMessageW(hwnd_, kOneUiFinishWindowStatePaint, 0, 0);
+        if (!PostMessageW(hwnd_, kOneUiFinishWindowStatePaint, 0, 0)) {
+            applyingWindowState_ = false;
+            windowStatePaintPending_ = false;
+            InvalidateRect(hwnd_, nullptr, FALSE);
+        }
     }
 
     void flushWindowStatePaint() {
@@ -515,8 +546,18 @@
         }
 
         windowStatePaintPending_ = false;
+        const auto alive = callbackWindowAlive_;
+        deliverClientSizeChanged();
+        if (!alive->load(std::memory_order_acquire) || !hwnd_ || applyingWindowState_) {
+            return;
+        }
         InvalidateRect(hwnd_, nullptr, FALSE);
+        if (!interactiveResizeActive_) setMainThreadSwapInterval(0);
         flushInteractivePaint();
+        if (!alive->load(std::memory_order_acquire) || !hwnd_) {
+            return;
+        }
+        if (!interactiveResizeActive_) setMainThreadSwapInterval(1);
         resetCursorAfterStateChange();
         printRenderTrace(true);
     }
@@ -578,23 +619,46 @@
         const bool changed = std::abs(nextScale - dpiScale_) > 0.001f;
         dpiScale_ = nextScale;
         if (content_) content_->setTextEnvironment(defaultFontFamily_, dpiScale());
-        if (changed) {
-            paintSurface_.reset();
-            paintSurfaceWidth_ = 0;
-            paintSurfaceHeight_ = 0;
+        {
+            win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+            if (changed) {
+                paintSurface_.reset();
+                paintSurfaceWidth_ = 0;
+                paintSurfaceHeight_ = 0;
+            }
+
+            if (lParam && !options_.fullscreen && !borderlessMaximized_) {
+                const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
+                SetWindowPos(
+                    hwnd_,
+                    nullptr,
+                    suggested->left,
+                    suggested->top,
+                    suggested->right - suggested->left,
+                    suggested->bottom - suggested->top,
+                    SWP_NOZORDER | SWP_NOACTIVATE);
+            } else if (borderlessMaximized_ && !options_.fullscreen) {
+                HMONITOR monitor = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+                MONITORINFO info{};
+                info.cbSize = sizeof(info);
+                if (monitor && GetMonitorInfoW(monitor, &info)) {
+                    const RECT& work = info.rcWork;
+                    SetWindowPos(
+                        hwnd_,
+                        nullptr,
+                        work.left,
+                        work.top,
+                        work.right - work.left,
+                        work.bottom - work.top,
+                        SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            }
+            if (changed && backdrop_.active()) {
+                backdrop_.restore(hwnd_);
+                if (backdrop_.frostedLayer()) syncHostFrost(false);
+            }
         }
 
-        if (lParam && !options_.fullscreen && !borderlessMaximized_) {
-            const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
-            SetWindowPos(
-                hwnd_,
-                nullptr,
-                suggested->left,
-                suggested->top,
-                suggested->right - suggested->left,
-                suggested->bottom - suggested->top,
-                SWP_NOZORDER | SWP_NOACTIVATE);
-        }
-
+        scheduleClientSizeChanged();
         requestDeferredFullPaint();
     }

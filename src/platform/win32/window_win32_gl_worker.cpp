@@ -7,6 +7,7 @@
 #include "window_win32_wgl_worker_options.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <exception>
@@ -123,6 +124,9 @@ struct GlRenderWorker::State {
     bool recordingWaiter = false;
     bool awaitingSoftwareFrame;
     bool stopping = false;
+    int geometryTransitionDepth = 0;
+    bool workerGpuBusy = false;
+    bool invalidatedDuringTransition = false;
     bool ownsLiveWindow;
     bool finished = false;
 };
@@ -353,15 +357,23 @@ bool GlRenderWorker::enqueue(sk_sp<SkPicture> picture, const Frame& frame,
 
 bool GlRenderWorker::State::claimPresent(const Scene& scene) {
     const bool startupHandoff = softwareHandoff.load(std::memory_order_relaxed);
-    if (!startupHandoff && !softwareResizeEnabled) return true;
     bool claimed;
     {
         std::lock_guard lock(mutex);
         // The window reserves a serial before recording and publishes it after
         // EndPaint. A newer reservation still owns the visible window.
-        claimed = !stopping && !drawingSoftwareResize && (!startupHandoff || latestPlan == scene.frame.serial) &&
-            extent.load(std::memory_order_relaxed) == scene.frame.extent;
-        if (claimed && startupHandoff) softwareHandoff.store(false, std::memory_order_relaxed);
+        // Also refuse to enter SwapBuffers while the UI thread is mutating HWND
+        // geometry / DWM attributes (Maximize/Restore) to prevent WGL ICD deadlock.
+        if (geometryTransitionDepth > 0) {
+            invalidatedDuringTransition = true;
+        }
+        claimed = !stopping && geometryTransitionDepth == 0 && !drawingSoftwareResize &&
+            (!startupHandoff || latestPlan == scene.frame.serial) &&
+            ((!startupHandoff && !softwareResizeEnabled && scene.frame.interactiveResize) ||
+             extent.load(std::memory_order_relaxed) == scene.frame.extent);
+        if (claimed && startupHandoff) {
+            softwareHandoff.store(false, std::memory_order_relaxed);
+        }
     }
     if (startupHandoff) {
         internal::traceInteractionPaint(scene.trace, claimed ? "worker_handoff_claimed" : "worker_handoff_superseded",
@@ -423,6 +435,52 @@ void GlRenderWorker::invalidateExtent(bool duringInteractiveSizeChange) {
     }
 }
 
+void GlRenderWorker::beginGeometryTransition() {
+    if (!state_) return;
+    auto& state = *state_;
+    State::Scene obsolete;
+    {
+        std::unique_lock lock(state.mutex);
+        ++state.geometryTransitionDepth;
+        ++state.extent;
+        state.softwareResizeResumeReady = false;
+        state.presentedResizeGeneration = 0;
+        state.recordingWaiter = false;
+        obsolete = std::exchange(state.pending, {});
+        if (obsolete.picture) {
+            state.invalidatedDuringTransition = true;
+        }
+        // Wait until the worker is completely outside live-HWND WGL/ANGLE
+        // adopt/render/flush/submit/SwapBuffers before mutating HWND geometry
+        // or DWM attributes, preventing the WGL ICD <-> win32k/DWM AB-BA hang.
+        if (state.workerGpuBusy && !state.finished && !state.stopping) {
+            state.changed.wait_for(lock, std::chrono::milliseconds(2000),
+                                   [&] { return !state.workerGpuBusy || state.finished || state.stopping; });
+        }
+    }
+}
+
+void GlRenderWorker::endGeometryTransition() {
+    if (!state_) return;
+    auto& state = *state_;
+    bool resumed = false;
+    bool shouldInvalidate = false;
+    {
+        std::lock_guard lock(state.mutex);
+        if (state.geometryTransitionDepth > 0) {
+            --state.geometryTransitionDepth;
+        }
+        resumed = state.geometryTransitionDepth == 0;
+        if (resumed && std::exchange(state.invalidatedDuringTransition, false)) {
+            shouldInvalidate = !state.stopping && !state.finished && !state.pending.picture;
+        }
+    }
+    if (resumed) state.changed.notify_all();
+    if (shouldInvalidate && !IsIconic(state.window)) {
+        InvalidateRect(state.window, nullptr, FALSE);
+    }
+}
+
 void GlRenderWorker::stop() {
     auto state = std::exchange(state_, {});
     if (!state) return;
@@ -437,7 +495,10 @@ void GlRenderWorker::stop() {
     discarded = std::exchange(state->pending, {});
     state->changed.notify_one();
     if (state->ownsLiveWindow) {
-        state->changed.wait(lock, [&] { return state->finished; });
+        // Bound shutdown wait so a wedged WGL/ICD driver after a DPI or display
+        // change can never block WM_CLOSE/WM_DESTROY indefinitely.
+        state->changed.wait_for(lock, std::chrono::milliseconds(1500),
+                                [&] { return state->finished; });
     } else if (!state->finished) {
         internal::traceInteractionPaint({reinterpret_cast<std::uintptr_t>(state->window)},
                                         "worker_scratch_cancel", "opengl-worker", 1);
@@ -450,14 +511,20 @@ void GlRenderWorker::State::run() noexcept {
     } catch (const std::exception&) {
         // The window resumes the existing raster path on worker failure.
     }
-    std::lock_guard lock(mutex);
-    ready.store(false, std::memory_order_release);
-    captureStartup.store(false, std::memory_order_relaxed);
-    recordingWaiter = false;
-    startup = {};
-    if (!stopping) InvalidateRect(window, nullptr, FALSE);
-    finished = true;
+    bool shouldInvalidate = false;
+    {
+        std::lock_guard lock(mutex);
+        ready.store(false, std::memory_order_release);
+        captureStartup.store(false, std::memory_order_relaxed);
+        recordingWaiter = false;
+        workerGpuBusy = false;
+        invalidatedDuringTransition = false;
+        startup = {};
+        shouldInvalidate = !stopping;
+        finished = true;
+    }
     changed.notify_all();
+    if (shouldInvalidate) InvalidateRect(window, nullptr, FALSE);
 }
 
 void GlRenderWorker::State::render() {
@@ -484,21 +551,53 @@ void GlRenderWorker::State::render() {
     const bool censusAfterScene = censusOrder == ScratchCensusOrder::AfterScene;
     const bool retryCensus = censusOrder == ScratchCensusOrder::RetryAfterScene;
     const auto rehearsal = wglStartupRehearsal();
-    double firstFinishMs = -1.0;
-    bool initialized = renderer.openDrawable();
-    if (initialized && !angle) {
-        if (earlyWgl) {
-            internal::traceInteractionPaint(startupTrace, "worker_wgl_drawable_ready", "opengl-worker", 1);
-            // Opening the hidden drawable can overlap initial layout. Keep the
-            // driver census and Ganesh preparation after the first software blit.
-            std::unique_lock lock(mutex);
-            changed.wait(lock, [&] { return stopping || !awaitingSoftwareFrame; });
-            if (stopping) return;
-            internal::traceInteractionPaint(startupTrace, "worker_wgl_driver_init_begin", "opengl-worker");
+    struct GpuBusyGuard {
+        State& s;
+        bool active = false;
+        ~GpuBusyGuard() { release(); }
+        void release() {
+            if (!active) return;
+            active = false;
+            {
+                std::lock_guard lock(s.mutex);
+                s.workerGpuBusy = false;
+            }
+            s.changed.notify_all();
         }
-        const bool measureCensus = retryCensus || rehearsal == WglStartupRehearsal::OnceAfterSlowCensus;
-        initialized = renderer.initializeWglGanesh(census && !censusAfterScene,
-                                                   measureCensus ? &firstFinishMs : nullptr);
+    };
+    double firstFinishMs = -1.0;
+    bool initialized = false;
+    {
+        GpuBusyGuard initGuard{*this};
+        if (!scratch) {
+            std::unique_lock lock(mutex);
+            changed.wait(lock, [&] { return stopping || geometryTransitionDepth == 0; });
+            if (stopping) return;
+            workerGpuBusy = true;
+            initGuard.active = true;
+        }
+        initialized = renderer.openDrawable();
+        if (initialized && !angle) {
+            if (earlyWgl) {
+                internal::traceInteractionPaint(startupTrace, "worker_wgl_drawable_ready", "opengl-worker", 1);
+                // Opening the hidden drawable can overlap initial layout. Keep the
+                // driver census and Ganesh preparation after the first software blit.
+                initGuard.release();
+                std::unique_lock lock(mutex);
+                changed.wait(lock, [&] { return stopping || !awaitingSoftwareFrame; });
+                if (stopping) return;
+                if (!scratch) {
+                    changed.wait(lock, [&] { return stopping || geometryTransitionDepth == 0; });
+                    if (stopping) return;
+                    workerGpuBusy = true;
+                    initGuard.active = true;
+                }
+                internal::traceInteractionPaint(startupTrace, "worker_wgl_driver_init_begin", "opengl-worker");
+            }
+            const bool measureCensus = retryCensus || rehearsal == WglStartupRehearsal::OnceAfterSlowCensus;
+            initialized = renderer.initializeWglGanesh(census && !censusAfterScene,
+                                                       measureCensus ? &firstFinishMs : nullptr);
+        }
     }
     StartupGlScene warmup;
     {
@@ -535,25 +634,33 @@ void GlRenderWorker::State::render() {
     if (limitStartupPriority)
         internal::traceInteractionPaint(startupTrace, "worker_startup_priority_restored", "opengl-worker",
                                         startupPriority.restore() ? 1 : 0);
+    bool synced = false;
     {
-        std::lock_guard lock(mutex);
-        if (stopping) return;
-        if (needsWarmup) {
-            internal::traceInteractionPaint(startupTrace, "worker_prewarm_end", "opengl-worker", warmed ? 1 : 0);
+        GpuBusyGuard adoptGuard{*this};
+        {
+            std::unique_lock lock(mutex);
+            changed.wait(lock, [&] { return stopping || geometryTransitionDepth == 0; });
+            if (stopping) return;
+            if (needsWarmup) {
+                internal::traceInteractionPaint(startupTrace, "worker_prewarm_end", "opengl-worker", warmed ? 1 : 0);
+            }
+            if (!warmed) return;
+            // Close may proceed while the worker owns only its scratch resources.
+            // After this point the worker can acquire the live HWND and DC.
+            ownsLiveWindow = true;
+            workerGpuBusy = true;
+            adoptGuard.active = true;
         }
-        if (!warmed) return;
-        // Close may proceed while the worker owns only its scratch resources.
-        // After this point the worker can acquire the live HWND and DC.
-        ownsLiveWindow = true;
+        if (scratch) {
+            internal::traceInteractionPaint(startupTrace, "worker_adopt_begin", "opengl-worker");
+            const bool adopted = renderer.adopt(window, monitor);
+            internal::traceInteractionPaint(startupTrace, "worker_adopt_end", "opengl-worker", adopted ? 1 : 0);
+            if (!adopted) return;
+            scratch.reset();
+        }
+        synced = renderer.enableVsync();
     }
-    if (scratch) {
-        internal::traceInteractionPaint(startupTrace, "worker_adopt_begin", "opengl-worker");
-        const bool adopted = renderer.adopt(window, monitor);
-        internal::traceInteractionPaint(startupTrace, "worker_adopt_end", "opengl-worker", adopted ? 1 : 0);
-        if (!adopted) return;
-        scratch.reset();
-    }
-    const bool synced = renderer.enableVsync();
+    bool shouldInvalidateOnReady = false;
     {
         std::lock_guard lock(mutex);
         if (stopping) return;
@@ -569,63 +676,85 @@ void GlRenderWorker::State::render() {
             // will plan the first GPU frame and include the full client area.
             internal::traceInteractionPaint(startupTrace, "worker_wgl_wait_for_damage", "opengl-worker", 1);
         } else {
-            InvalidateRect(window, nullptr, FALSE);
+            shouldInvalidateOnReady = true;
         }
     }
+    if (shouldInvalidateOnReady) InvalidateRect(window, nullptr, FALSE);
     const bool supersede = options.presentLatest;
     bool mustPresent = false;
     for (;;) {
         Scene scene;
         bool notifyRecorder;
+        worker::RenderResult result;
         {
-            std::unique_lock lock(mutex);
-            changed.wait(lock, [&] { return stopping || pending.picture; });
-            if (stopping) break;
-            scene = std::exchange(pending, {});
-            notifyRecorder = std::exchange(recordingWaiter, false);
+            GpuBusyGuard renderGuard{*this};
+            {
+                std::unique_lock lock(mutex);
+                changed.wait(lock, [&] { return stopping || (geometryTransitionDepth == 0 && pending.picture); });
+                if (stopping) break;
+                scene = std::exchange(pending, {});
+                notifyRecorder = std::exchange(recordingWaiter, false);
+                // Mark GPU busy atomically under the same lock that observed
+                // geometryTransitionDepth == 0 so no HWND mutation can overlap
+                // GL/WGL calls or SwapBuffers.
+                workerGpuBusy = true;
+                renderGuard.active = true;
+            }
+            if (notifyRecorder && !PostMessageW(window, glWorkerRecordingReadyMessage, 0, 0))
+                InvalidateRect(window, nullptr, FALSE);
+            internal::traceInteractionPaint(scene.trace, "worker_scene_taken", "opengl-worker");
+            result = renderer.render(*scene.picture, scene.frame, scene.trace, extent,
+                                     queuedSerial, supersede && !mustPresent,
+                                     [&] { return claimPresent(scene); });
         }
-        if (notifyRecorder && !PostMessageW(window, glWorkerRecordingReadyMessage, 0, 0))
-            InvalidateRect(window, nullptr, FALSE);
-        internal::traceInteractionPaint(scene.trace, "worker_scene_taken", "opengl-worker");
-        const auto result = renderer.render(*scene.picture, scene.frame, scene.trace, extent,
-                                            queuedSerial, supersede && !mustPresent,
-                                            [&] { return claimPresent(scene); });
         // Keep presenting regularly even while newer recordings keep arriving.
         if (result == worker::RenderResult::Superseded) mustPresent = true;
         if (result == worker::RenderResult::Complete) {
             mustPresent = false;
             if ((scene.frame.resizeGeneration || softwareResizeEnabled) && scene.frame.coversClient()) {
-                std::lock_guard lock(mutex);
-                if (!stopping && extent.load(std::memory_order_relaxed) == scene.frame.extent) {
-                    if (scene.frame.resizeGeneration) {
-                        presentedResizeGeneration = scene.frame.resizeGeneration;
-                        internal::traceInteractionPaint(scene.trace, "worker_resize_presented", "opengl-worker", 1);
-                    }
-                    if (resumingAfterSoftwareResize && !softwareResizeResumeReady && !drawingSoftwareResize) {
-                        softwareResizeResumeReady = true;
-                        internal::traceInteractionPaint(scene.trace, "worker_raster_resize_resume_ready", "opengl-worker", 1);
-                        if (!PostMessageW(window, glWorkerResizeResumedMessage, 0, 0))
-                            InvalidateRect(window, nullptr, FALSE);
+                bool postResizeResumed = false;
+                {
+                    std::lock_guard lock(mutex);
+                    if (!stopping && extent.load(std::memory_order_relaxed) == scene.frame.extent) {
+                        if (scene.frame.resizeGeneration) {
+                            presentedResizeGeneration = scene.frame.resizeGeneration;
+                            internal::traceInteractionPaint(scene.trace, "worker_resize_presented", "opengl-worker", 1);
+                        }
+                        if (resumingAfterSoftwareResize && !softwareResizeResumeReady && !drawingSoftwareResize) {
+                            softwareResizeResumeReady = true;
+                            internal::traceInteractionPaint(scene.trace, "worker_raster_resize_resume_ready", "opengl-worker", 1);
+                            postResizeResumed = true;
+                        }
                     }
                 }
+                if (postResizeResumed && !PostMessageW(window, glWorkerResizeResumedMessage, 0, 0))
+                    InvalidateRect(window, nullptr, FALSE);
             }
         }
         if (result == worker::RenderResult::Failed) break;
         if (result == worker::RenderResult::Scaled) {
-            std::lock_guard lock(mutex);
-            if (!stopping && !pending.picture && !IsIconic(window)) InvalidateRect(window, nullptr, FALSE);
+            bool shouldInvalidate = false;
+            {
+                std::lock_guard lock(mutex);
+                shouldInvalidate = !stopping && !pending.picture;
+            }
+            if (shouldInvalidate && !IsIconic(window)) InvalidateRect(window, nullptr, FALSE);
         }
         if (result == worker::RenderResult::Obsolete) {
             Scene obsolete;
-            std::lock_guard lock(mutex);
-            if (!stopping && extent.load(std::memory_order_relaxed) == scene.frame.extent) {
-                ++extent;
-                softwareResizeResumeReady = false;
-                presentedResizeGeneration = 0;
-                recordingWaiter = false;
-                obsolete = std::exchange(pending, {});
-                if (!IsIconic(window)) InvalidateRect(window, nullptr, FALSE);
+            bool shouldInvalidate = false;
+            {
+                std::lock_guard lock(mutex);
+                if (!stopping && extent.load(std::memory_order_relaxed) == scene.frame.extent) {
+                    ++extent;
+                    softwareResizeResumeReady = false;
+                    presentedResizeGeneration = 0;
+                    recordingWaiter = false;
+                    obsolete = std::exchange(pending, {});
+                    shouldInvalidate = true;
+                }
             }
+            if (shouldInvalidate && !IsIconic(window)) InvalidateRect(window, nullptr, FALSE);
         }
     }
 }

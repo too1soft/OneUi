@@ -74,6 +74,10 @@ class DesktopWindow : public Window {
     DeveloperSnapshot developerSnapshot() const override;
     bool exportDeveloperReport(const std::wstring& path) const override;
     void prepareLayoutSnapshot() override;
+    bool captureClientRgba(
+        std::vector<std::uint8_t>& rgba,
+        std::uint32_t& width,
+        std::uint32_t& height) override;
 #ifdef ONEUI_ENABLE_TEST_FRAME_CAPTURE
     bool captureFramePng(const std::wstring &path) override;
 #endif

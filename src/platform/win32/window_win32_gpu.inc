@@ -138,6 +138,20 @@
             swapIntervalEnabled_ ? "on" : "dwm-fallback");
     }
 
+    void setMainThreadSwapInterval(int interval) {
+        if (!gpuAvailable_ || angleContext_ || !glContext_ || !glDC_ || !swapIntervalEnabled_) {
+            return;
+        }
+        if (wglGetCurrentContext() != glContext_ || wglGetCurrentDC() != glDC_) {
+            if (!wglMakeCurrent(glDC_, glContext_)) return;
+        }
+        const auto swapInterval = reinterpret_cast<WglSwapIntervalExtProc>(
+            wglGetProcAddress("wglSwapIntervalEXT"));
+        if (swapInterval) {
+            swapInterval(interval);
+        }
+    }
+
     bool canAdoptDeferredGl() const {
         return deferredGlReady_ && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) &&
             !interactiveResizeActive_ && callbackWindowAlive_->load(std::memory_order_acquire);

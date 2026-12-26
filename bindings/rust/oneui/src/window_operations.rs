@@ -140,6 +140,45 @@ impl UiDispatcher {
             })
             .unwrap_or(false)
     }
+
+    /// Captures the composed client surface in physical pixels as opaque RGBA8888
+    /// on the owning UI thread without invoking OS screen capture permissions.
+    pub fn capture_client_rgba(&self) -> Option<(u32, u32, Vec<u8>)> {
+        if std::thread::current().id() != self.state.ui_thread {
+            return None;
+        }
+        let mut required = 0usize;
+        let mut width = 0u32;
+        let mut height = 0u32;
+        let probe = self.state.with_raw(|raw| unsafe {
+            sys::oneui_window_capture_client_rgba(
+                raw,
+                std::ptr::null_mut(),
+                0,
+                &mut required,
+                &mut width,
+                &mut height,
+            )
+        })?;
+        if probe != -2 || required == 0 || width == 0 || height == 0 {
+            return None;
+        }
+        let mut bytes = vec![0u8; required];
+        let copied = self.state.with_raw(|raw| unsafe {
+            sys::oneui_window_capture_client_rgba(
+                raw,
+                bytes.as_mut_ptr(),
+                bytes.len(),
+                &mut required,
+                &mut width,
+                &mut height,
+            )
+        })?;
+        if copied != 1 || bytes.len() != (width as usize).saturating_mul(height as usize).saturating_mul(4) {
+            return None;
+        }
+        Some((width, height, bytes))
+    }
 }
 
 impl UiDispatcher {

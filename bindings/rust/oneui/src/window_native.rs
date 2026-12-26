@@ -272,6 +272,11 @@ impl Window {
         self.dispatcher().capture_frame_png(path)
     }
 
+    /// Captures the composed client surface as opaque RGBA8888 pixels on the UI thread.
+    pub fn capture_client_rgba(&self) -> Option<(u32, u32, Vec<u8>)> {
+        self.dispatcher().capture_client_rgba()
+    }
+
     pub fn file_dialog(&self, options: FileDialogOptions<'_>) -> Result<Option<PathBuf>, Error> {
         self.dispatcher().file_dialog(options)
     }

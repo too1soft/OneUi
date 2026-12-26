@@ -54,6 +54,8 @@ public:
     bool finishSoftwareResize();
     bool takeSoftwareResizeResume();
     void invalidateExtent(bool duringInteractiveSizeChange = false);
+    void beginGeometryTransition();
+    void endGeometryTransition();
     void stop();
 
 private:
@@ -61,6 +63,27 @@ private:
     struct State;
 
     std::shared_ptr<State> state_;
+};
+
+class GlGeometryTransitionGuard {
+public:
+    explicit GlGeometryTransitionGuard(GlRenderWorker& worker) : worker_(&worker) {
+        worker_->beginGeometryTransition();
+    }
+    ~GlGeometryTransitionGuard() {
+        release();
+    }
+    void release() {
+        if (worker_) {
+            worker_->endGeometryTransition();
+            worker_ = nullptr;
+        }
+    }
+    GlGeometryTransitionGuard(const GlGeometryTransitionGuard&) = delete;
+    GlGeometryTransitionGuard& operator=(const GlGeometryTransitionGuard&) = delete;
+
+private:
+    GlRenderWorker* worker_ = nullptr;
 };
 
 bool experimentalGlWorkerEnabled() noexcept;

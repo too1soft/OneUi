@@ -275,6 +275,7 @@ TerminalView::CellWordClass TerminalView::wordClassAt(TextPosition position) con
     case L'*':
     case L'!':
     case L'?':
+    case L'=':
         return CellWordClass::Punctuation;
     default:
         return CellWordClass::Word;
@@ -330,8 +331,16 @@ void TerminalView::selectWordAt(TextPosition position) {
 
 void TerminalView::selectLineAt(std::uint16_t row) {
     row = std::min<std::uint16_t>(row, static_cast<std::uint16_t>(rows_ - 1));
-    selectionAnchor_ = TextPosition{row, 0};
-    selectionCaret_ = TextPosition{row, columns_};
+    std::uint16_t startRow = row;
+    while (startRow > 0 && selectedRowWraps(startRow - 1)) {
+        --startRow;
+    }
+    std::uint16_t endRow = row;
+    while (endRow + 1 < rows_ && selectedRowWraps(endRow)) {
+        ++endRow;
+    }
+    selectionAnchor_ = TextPosition{startRow, 0};
+    selectionCaret_ = TextPosition{endRow, columns_};
     selectionOriginStart_ = selectionAnchor_;
     selectionOriginEnd_ = selectionCaret_;
     hasSelection_ = columns_ != 0;
@@ -351,11 +360,19 @@ void TerminalView::extendWordSelection(TextPosition position) {
 void TerminalView::extendLineSelection(std::uint16_t row) {
     row = std::min<std::uint16_t>(row, static_cast<std::uint16_t>(rows_ - 1));
     if (row < selectionOriginStart_.row) {
+        std::uint16_t startRow = row;
+        while (startRow > 0 && selectedRowWraps(startRow - 1)) {
+            --startRow;
+        }
         selectionAnchor_ = selectionOriginEnd_;
-        selectionCaret_ = TextPosition{row, 0};
+        selectionCaret_ = TextPosition{startRow, 0};
     } else {
+        std::uint16_t endRow = row;
+        while (endRow + 1 < rows_ && selectedRowWraps(endRow)) {
+            ++endRow;
+        }
         selectionAnchor_ = selectionOriginStart_;
-        selectionCaret_ = TextPosition{row, columns_};
+        selectionCaret_ = TextPosition{endRow, columns_};
     }
 }
 

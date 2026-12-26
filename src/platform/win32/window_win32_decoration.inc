@@ -11,6 +11,7 @@ public:
         if (mode < 0 || mode > 2) return false;
         backdropMoveRestorePending_ = false;
         if (backdrop_.mode() == mode) return true;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         if (mode != 0) {
             fullscreenDwmCompositionGuard_ = false;
         }
@@ -31,8 +32,11 @@ public:
 
     bool setSystemAppearance(int dark) {
         if (!hwnd_) return false;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         const bool ok = backdrop_.setDarkMode(hwnd_, dark != 0);
         if (backdrop_.active()) {
+            SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
         return ok;
@@ -44,26 +48,144 @@ private:
             || (hwnd_ && IsZoomed(hwnd_));
     }
 
+    static bool isHwndCloaked(HWND hwnd) noexcept {
+        DWORD cloaked = 0;
+        return hwnd && SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
+    }
+
+    struct CloakHookState {
+        std::unordered_map<HWND, Win32Window*> windows;
+        HWINEVENTHOOK hook = nullptr;
+    };
+
+    static CloakHookState& cloakHookState() {
+        static thread_local CloakHookState state;
+        return state;
+    }
+
+    static void CALLBACK handleCloakWinEvent(
+        HWINEVENTHOOK,
+        DWORD event,
+        HWND hwnd,
+        LONG idObject,
+        LONG idChild,
+        DWORD,
+        DWORD) {
+        if (!hwnd || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) {
+            return;
+        }
+        auto& tracked = cloakHookState().windows;
+        const auto it = tracked.find(hwnd);
+        if (it == tracked.end() || !it->second) {
+            return;
+        }
+        Win32Window* self = it->second;
+        if (!self->hwnd_ || self->hwnd_ != hwnd || !self->callbackWindowAlive_->load(std::memory_order_acquire)) {
+            return;
+        }
+        if (event == EVENT_OBJECT_CLOAKED) {
+            self->hostFrost_.hide();
+            if (self->shadowHwnd_ && IsWindowVisible(self->shadowHwnd_)) {
+                ShowWindow(self->shadowHwnd_, SW_HIDE);
+            }
+        } else if (event == EVENT_OBJECT_UNCLOAKED) {
+            if (self->backdrop_.frostedLayer() && !self->hostFrostFailed_) {
+                self->frostZOrderRetries_ = 0;
+                self->syncHostFrost(!self->hostFrost_.visible());
+            }
+            self->updateShadowWindow();
+        }
+    }
+
+    void ensureCloakEventHook() {
+        if (!hwnd_) {
+            return;
+        }
+        auto& state = cloakHookState();
+        state.windows[hwnd_] = this;
+        if (!state.hook) {
+            state.hook = SetWinEventHook(
+                EVENT_OBJECT_CLOAKED,
+                EVENT_OBJECT_UNCLOAKED,
+                nullptr,
+                &Win32Window::handleCloakWinEvent,
+                GetCurrentProcessId(),
+                GetCurrentThreadId(),
+                WINEVENT_OUTOFCONTEXT);
+        }
+    }
+
+    void releaseCloakEventHook() {
+        auto& state = cloakHookState();
+        if (hwnd_) {
+            state.windows.erase(hwnd_);
+        }
+        if (state.windows.empty() && state.hook) {
+            UnhookWinEvent(state.hook);
+            state.hook = nullptr;
+        }
+    }
+
+    void retryDeferredFrostZOrder() {
+        if (!hwnd_ || !callbackWindowAlive_->load(std::memory_order_acquire) || !backdrop_.frostedLayer()
+            || hostFrostFailed_ || isHwndCloaked(hwnd_) || IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) {
+            return;
+        }
+        syncHostFrost(false);
+    }
+
     void syncHostFrost(bool rebuild) {
-        const bool before = hostFrost_.visible();
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         const bool wantFrost = backdrop_.frostedLayer();
         const bool square = squareFrostCorners();
+        if (wantFrost) {
+            ensureCloakEventHook();
+        }
+        if (!wantFrost) {
+            const bool wasBound = std::exchange(hostFrostBound_, false);
+            hostFrost_.configure(hwnd_, 0, square);
+            if (wasBound) {
+                backdrop_.rebindFrostSource(hwnd_);
+            }
+            return;
+        }
         if (rebuild) {
             hostFrostFailed_ = false;
-            hostFrost_.configure(hwnd_, wantFrost ? backdrop_.mode() : 0, square);
+            hostFrostBound_ = false;
+            frostZOrderRetries_ = 0;
+            hostFrost_.configure(hwnd_, backdrop_.mode(), square);
         } else {
             if (hostFrostFailed_) return;
-            hostFrost_.reposition(hwnd_, square);
+            hostFrost_.reposition(hwnd_, square, interactiveResizeActive_);
         }
         const bool after = hostFrost_.visible();
-        if (wantFrost && hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && !after) {
-            // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
-            // avoid spamming WinRT init on every move/resize and fall back from
-            // bare ClientAlpha to native SystemAcrylic / Accent blur.
-            hostFrostFailed_ = true;
-            backdrop_.fallbackWithoutFrost(hwnd_);
+        if (after) {
+            frostZOrderRetries_ = 0;
         }
-        if ((after && (!before || rebuild)) || (before && !after)) {
+        const bool checkCloak = !interactiveResizeActive_ || rebuild;
+        if (hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_) && (!checkCloak || !isHwndCloaked(hwnd_))) {
+            if (!hostFrost_.ready()) {
+                // HostFrost failed or is ineligible (e.g. RDP or Transparency Effects off):
+                // avoid spamming WinRT init on every move/resize and fall back from
+                // bare ClientAlpha to native SystemAcrylic / Accent blur.
+                hostFrostFailed_ = true;
+                hostFrostBound_ = false;
+                backdrop_.fallbackWithoutFrost(hwnd_);
+                return;
+            } else if (hostFrost_.zOrderDeferred()) {
+                if (frostZOrderRetries_ < 3 && PostMessageW(hwnd_, kOneUiFrostZOrderRetry, 0, 0)) {
+                    ++frostZOrderRetries_;
+                } else {
+                    hostFrost_.configure(hwnd_, 0);
+                    hostFrostFailed_ = true;
+                    hostFrostBound_ = false;
+                    backdrop_.fallbackWithoutFrost(hwnd_);
+                    return;
+                }
+            }
+        }
+        if (after && !hostFrostBound_) {
+            hostFrostBound_ = true;
             backdrop_.rebindFrostSource(hwnd_);
         }
     }
@@ -73,6 +195,7 @@ private:
             !hwnd_ || !callbackWindowAlive_->load(std::memory_order_acquire)) {
             return;
         }
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         if (!backdrop_.setInteractiveMove(hwnd_, false)) {
             return;
         }
@@ -113,6 +236,7 @@ private:
         // DWM rounding and explicit square corners survive a size change.
         // Clearing a window region generates more window-position messages.
         if (sizeIndependentCornerPreference_ == pref) return;
+        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         const bool dwmRounded = SUCCEEDED(DwmSetWindowAttribute(hwnd_, attr, &pref, sizeof(pref)));
 
         if (dwmRounded || square) {
@@ -121,7 +245,9 @@ private:
             // SetWindowRgn can dispatch messages synchronously.
             sizeIndependentCornerPreference_ =
                 dwmRounded || cornerRadiusLogical_ <= 0.0f ? pref : 0;
-            if (!SetWindowRgn(hwnd_, nullptr, TRUE)) sizeIndependentCornerPreference_ = 0;
+            if (std::exchange(hasWindowRgn_, false)) {
+                if (!SetWindowRgn(hwnd_, nullptr, TRUE)) sizeIndependentCornerPreference_ = 0;
+            }
             shadowActive_ = false;
             updateShadowWindow();
             return;
@@ -139,7 +265,9 @@ private:
         }
         const int d = logicalToPhysicalCeil(cornerRadiusLogical_ * 2.0f);
         HRGN rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
-        SetWindowRgn(hwnd_, rgn, TRUE); // 系统接管 rgn 生命周期，不需手动 DeleteObject
+        if (SetWindowRgn(hwnd_, rgn, TRUE)) { // 系统接管 rgn 生命周期，不需手动 DeleteObject
+            hasWindowRgn_ = true;
+        }
         // 区域裁剪丢掉了 DWM 投影，启用伴随分层窗口补一层柔光投影。
         shadowActive_ = true;
         updateShadowWindow();
@@ -195,13 +323,14 @@ private:
             }
             return;
         }
-        if (!hwnd_ || !IsWindowVisible(hwnd_) || IsIconic(hwnd_) ||
+        if (!hwnd_ || !IsWindowVisible(hwnd_) || IsIconic(hwnd_) || isHwndCloaked(hwnd_) ||
             borderlessMaximized_ || options_.fullscreen || cornerRadiusLogical_ <= 0.0f) {
             if (shadowHwnd_) {
                 ShowWindow(shadowHwnd_, SW_HIDE);
             }
             return;
         }
+        ensureCloakEventHook();
         ensureShadowWindow();
         if (!shadowHwnd_) {
             return;
@@ -230,6 +359,12 @@ private:
                          SWP_NOACTIVATE | SWP_NOREDRAW | SWP_SHOWWINDOW);
             return;
         }
+        if (interactiveResizeActive_) {
+            // Avoid 2M-pixel CPU SDF shadow rasterization on every mouse step
+            // while dragging Win10 borders; WM_EXITSIZEMOVE rebuilds it once.
+            ShowWindow(shadowHwnd_, SW_HIDE);
+            return;
+        }
 
         // 构建逐像素预乘 BGRA 位图：主窗圆角轮廓外用有向距离场做柔光衰减。
         const win32::RoundedWindowShadow shadow(mw, mh, radius, static_cast<float>(margin),
@@ -252,12 +387,30 @@ private:
             return;
         }
         auto* px = static_cast<uint32_t*>(bits);
+        const int rPad = static_cast<int>(std::ceil(radius)) + 2;
+        const int innerLeft = margin + rPad;
+        const int innerRight = W - margin - rPad;
+        const int innerTop = margin + rPad;
+        const int innerBottom = H - margin - rPad;
         for (int y = 0; y < H; ++y) {
             const float fy = static_cast<float>(y - margin) + 0.5f;
+            const bool insideY = y >= innerTop && y < innerBottom && innerLeft < innerRight;
+            auto* row = px + static_cast<size_t>(y) * W;
+            if (insideY) {
+                for (int x = 0; x < innerLeft; ++x) {
+                    const float fx = static_cast<float>(x - margin) + 0.5f;
+                    row[x] = static_cast<uint32_t>(shadow.alphaAt(fx, fy)) << 24;
+                }
+                for (int x = innerRight; x < W; ++x) {
+                    const float fx = static_cast<float>(x - margin) + 0.5f;
+                    row[x] = static_cast<uint32_t>(shadow.alphaAt(fx, fy)) << 24;
+                }
+                continue;
+            }
             for (int x = 0; x < W; ++x) {
                 const float fx = static_cast<float>(x - margin) + 0.5f;
                 // 预乘黑色：RGB=0，仅 alpha 生效。
-                px[static_cast<size_t>(y) * W + x] = static_cast<uint32_t>(shadow.alphaAt(fx, fy)) << 24;
+                row[x] = static_cast<uint32_t>(shadow.alphaAt(fx, fy)) << 24;
             }
         }
 

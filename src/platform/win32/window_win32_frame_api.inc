@@ -82,6 +82,46 @@
         renderClientSurface(SK_ColorTRANSPARENT, false);
     }
 
+    bool captureClientRgba(
+        std::vector<std::uint8_t>& rgba,
+        std::uint32_t& width,
+        std::uint32_t& height) override {
+        const auto inputLayout = inputLayout_;
+        internal::InputLayoutSnapshot::PaintScope inputPaint(*inputLayout);
+        if (!hwnd_ || !content_ || !content_->visible()) {
+            return false;
+        }
+        auto surface = renderClientSurface(SK_ColorBLACK, false);
+        if (!surface) {
+            return false;
+        }
+        const int w = surface->width();
+        const int h = surface->height();
+        if (w <= 0 || h <= 0) {
+            return false;
+        }
+        SkPixmap pixels;
+        if (!surface->peekPixels(&pixels) || !pixels.addr()) {
+            return false;
+        }
+        width = static_cast<std::uint32_t>(w);
+        height = static_cast<std::uint32_t>(h);
+        rgba.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u);
+        const auto* base = static_cast<const std::uint8_t*>(pixels.addr());
+        const std::size_t rowBytes = pixels.rowBytes();
+        for (int y = 0; y < h; ++y) {
+            const auto* src = base + static_cast<std::size_t>(y) * rowBytes;
+            auto* dst = rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4u;
+            for (int x = 0; x < w; ++x) {
+                dst[x * 4 + 0] = src[x * 4 + 2];
+                dst[x * 4 + 1] = src[x * 4 + 1];
+                dst[x * 4 + 2] = src[x * 4 + 0];
+                dst[x * 4 + 3] = 255;
+            }
+        }
+        return true;
+    }
+
 #ifdef ONEUI_ENABLE_TEST_FRAME_CAPTURE
     bool captureFramePng(const std::wstring& path) override {
         const auto inputLayout = inputLayout_;
@@ -145,14 +185,13 @@
             return false;
         }
 
-        ensureCreated();
-        if (!hwnd_ || !acceptingPostedCallbacks_.load(std::memory_order_acquire)) {
-            return false;
+        if (GetCurrentThreadId() == menuUiThread_ && !hwnd_) {
+            ensureCreated();
         }
         bool posted = true;
         {
             std::lock_guard<std::mutex> lock(postedCallbacksMutex_);
-            if (!acceptingPostedCallbacks_.load(std::memory_order_relaxed)) {
+            if (!hwnd_ || !acceptingPostedCallbacks_.load(std::memory_order_relaxed)) {
                 return false;
             }
             postedCallbacks_.push(std::move(callback));

@@ -143,13 +143,17 @@
         }
 
         if (!interactivePaintTimerActive_) {
-            SetTimer(hwnd_, kOneUiInteractivePaintTimer, kOneUiInteractivePaintIntervalMs, nullptr);
+            const UINT intervalMs = std::clamp<UINT>(
+                static_cast<UINT>(std::floor(animationFrameIntervalMs())),
+                USER_TIMER_MINIMUM,
+                16u);
+            SetTimer(hwnd_, kOneUiInteractivePaintTimer, intervalMs, nullptr);
             interactivePaintTimerActive_ = true;
         }
     }
 
     void flushPendingPaint() {
-        if (!hwnd_ || coalescedEditPaintPending_) {
+        if (!hwnd_ || coalescedEditPaintPending_ || applyingWindowState_) {
             return;
         }
         submitInvalidations();

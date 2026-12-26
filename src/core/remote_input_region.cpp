@@ -86,9 +86,40 @@ RemoteInputScaleMode RemoteInputRegion::scaleMode() const {
     return scaleMode_;
 }
 
+void RemoteInputRegion::setSourceRect(Rect normalizedRect) {
+    Rect clamped{0.0f, 0.0f, 1.0f, 1.0f};
+    if (std::isfinite(normalizedRect.x) && std::isfinite(normalizedRect.y) &&
+        std::isfinite(normalizedRect.width) && std::isfinite(normalizedRect.height) &&
+        normalizedRect.width > 0.0f && normalizedRect.height > 0.0f) {
+        const float left = clamp01(normalizedRect.x);
+        const float top = clamp01(normalizedRect.y);
+        const float right = clamp01(normalizedRect.x + normalizedRect.width);
+        const float bottom = clamp01(normalizedRect.y + normalizedRect.height);
+        if (right - left > 1e-4f && bottom - top > 1e-4f) {
+            clamped = Rect{left, top, right - left, bottom - top};
+        }
+    }
+    if (std::fabs(sourceRect_.x - clamped.x) <= 1e-6f &&
+        std::fabs(sourceRect_.y - clamped.y) <= 1e-6f &&
+        std::fabs(sourceRect_.width - clamped.width) <= 1e-6f &&
+        std::fabs(sourceRect_.height - clamped.height) <= 1e-6f) {
+        return;
+    }
+    const Rect previousRect = remoteCursorRect();
+    sourceRect_ = clamped;
+    invalidateCursorTransition(previousRect);
+    invalidate();
+}
+
+Rect RemoteInputRegion::sourceRect() const {
+    return sourceRect_;
+}
+
 Rect RemoteInputRegion::contentRect() const {
     const Rect bounds = frame();
-    if (bounds.width <= 0.0f || bounds.height <= 0.0f || remoteSize_.width <= 0.0f || remoteSize_.height <= 0.0f) {
+    const float croppedWidth = remoteSize_.width * sourceRect_.width;
+    const float croppedHeight = remoteSize_.height * sourceRect_.height;
+    if (bounds.width <= 0.0f || bounds.height <= 0.0f || croppedWidth <= 0.0f || croppedHeight <= 0.0f) {
         return bounds;
     }
 
@@ -100,13 +131,13 @@ Rect RemoteInputRegion::contentRect() const {
     if (scaleMode_ == RemoteInputScaleMode::ActualSize) {
         scale = 1.0f;
     } else {
-        const float scaleX = bounds.width / remoteSize_.width;
-        const float scaleY = bounds.height / remoteSize_.height;
+        const float scaleX = bounds.width / croppedWidth;
+        const float scaleY = bounds.height / croppedHeight;
         scale = scaleMode_ == RemoteInputScaleMode::Fill ? std::max(scaleX, scaleY) : std::min(scaleX, scaleY);
     }
 
-    const float width = remoteSize_.width * scale;
-    const float height = remoteSize_.height * scale;
+    const float width = croppedWidth * scale;
+    const float height = croppedHeight * scale;
     return Rect{bounds.x + (bounds.width - width) / 2.0f, bounds.y + (bounds.height - height) / 2.0f, width, height};
 }
 
@@ -402,11 +433,18 @@ Rect RemoteInputRegion::remoteCursorRect() const {
     if (content.width <= 0.0f || content.height <= 0.0f) {
         return Rect{};
     }
-    const float scaleX = content.width / remoteSize_.width;
-    const float scaleY = content.height / remoteSize_.height;
+    const float croppedWidth = remoteSize_.width * sourceRect_.width;
+    const float croppedHeight = remoteSize_.height * sourceRect_.height;
+    if (croppedWidth <= 0.0f || croppedHeight <= 0.0f) {
+        return Rect{};
+    }
+    const float scaleX = content.width / croppedWidth;
+    const float scaleY = content.height / croppedHeight;
+    const float originX = remoteSize_.width * sourceRect_.x;
+    const float originY = remoteSize_.height * sourceRect_.y;
     return Rect{
-        content.x + remoteCursorPosition_.x * scaleX - static_cast<float>(remoteCursorBitmap_.hotspotX) * scaleX,
-        content.y + remoteCursorPosition_.y * scaleY - static_cast<float>(remoteCursorBitmap_.hotspotY) * scaleY,
+        content.x + (remoteCursorPosition_.x - originX) * scaleX - static_cast<float>(remoteCursorBitmap_.hotspotX) * scaleX,
+        content.y + (remoteCursorPosition_.y - originY) * scaleY - static_cast<float>(remoteCursorBitmap_.hotspotY) * scaleY,
         static_cast<float>(remoteCursorBitmap_.width) * scaleX,
         static_cast<float>(remoteCursorBitmap_.height) * scaleY};
 }
@@ -433,7 +471,12 @@ RemotePointerEvent RemoteInputRegion::makePointerEvent(Point windowPosition, Poi
     const Rect content = contentRect();
     const float localX = content.width <= 0.0f ? 0.0f : windowPosition.x - content.x;
     const float localY = content.height <= 0.0f ? 0.0f : windowPosition.y - content.y;
-    const Point normalized{content.width <= 0.0f ? 0.0f : clamp01(localX / content.width), content.height <= 0.0f ? 0.0f : clamp01(localY / content.height)};
+    const Point localNormalized{
+        content.width <= 0.0f ? 0.0f : clamp01(localX / content.width),
+        content.height <= 0.0f ? 0.0f : clamp01(localY / content.height)};
+    const Point normalized{
+        clamp01(sourceRect_.x + localNormalized.x * sourceRect_.width),
+        clamp01(sourceRect_.y + localNormalized.y * sourceRect_.height)};
 
     return RemotePointerEvent{
         windowPosition,

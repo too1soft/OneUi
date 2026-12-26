@@ -68,6 +68,7 @@ private:
         bool fieldPressed = false;
         int hoveredIndex = -1;
         int pressedIndex = -1;
+        float wheelRemainder = 0.0f;
     };
     void openPopupSurface();
     void closePopupSurface(PopupLightDismissReason reason = PopupLightDismissReason::Reset);

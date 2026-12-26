@@ -196,6 +196,7 @@
                     hideInternalTrayIcon();
                     if (hwnd_) {
                         callbackWindowAlive_->store(false, std::memory_order_release);
+                        glWorker_.stop();
                         DestroyWindow(hwnd_);
                     }
                     return 0;
@@ -219,6 +220,9 @@
             return 0;
         case kOneUiBackdropRestore:
             finishInteractiveMoveBackdropRestore();
+            return 0;
+        case kOneUiFrostZOrderRetry:
+            retryDeferredFrostZOrder();
             return 0;
         case WM_TIMER:
             if (wParam == win32::SoftwareHandoffRefresh::timer) {
@@ -273,6 +277,37 @@
         case WM_CAPTURECHANGED:
             dispatchLeftCaptureLost();
             return 0;
+        case WM_SYSCOMMAND: {
+            const UINT cmd = static_cast<UINT>(wParam & 0xFFF0u);
+            if (cmd == SC_MAXIMIZE) {
+                if (options_.borderless && !options_.fullscreen) {
+                    applyBorderlessMaximize(true);
+                    return 0;
+                }
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+                return DefWindowProcW(hwnd_, message, wParam, lParam);
+            }
+            if (cmd == SC_RESTORE) {
+                if (options_.borderless && !options_.fullscreen && !IsIconic(hwnd_)) {
+                    if (IsZoomed(hwnd_)) {
+                        win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+                        borderlessMaximized_ = false;
+                        return DefWindowProcW(hwnd_, message, wParam, lParam);
+                    }
+                    if (borderlessMaximized_) {
+                        applyBorderlessMaximize(false);
+                        return 0;
+                    }
+                }
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+                return DefWindowProcW(hwnd_, message, wParam, lParam);
+            }
+            if (cmd == SC_MINIMIZE) {
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+                return DefWindowProcW(hwnd_, message, wParam, lParam);
+            }
+            return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_ENTERSIZEMOVE:
             interactiveResizeActive_ = true;
             resizeOverlayFailed_ = false;
@@ -280,10 +315,17 @@
             backdropMoveRestorePending_ = false;
             presentedResizeGeneration_ = liveResizeGeneration_;
             lastLiveResizePaintMs_ = 0.0;
+            setMainThreadSwapInterval(0);
             backdrop_.setInteractiveMove(hwnd_, true);
+            if (animationFramePending_ && !animationTimerActive_) {
+                animationTimerActive_ =
+                    SetTimer(hwnd_, kOneUiAnimationTimer, kOneUiAnimationFrameIntervalMs, nullptr) != 0;
+            }
             return 0;
         case WM_EXITSIZEMOVE: {
             interactiveResizeActive_ = false;
+            setMainThreadSwapInterval(1);
+            updateShadowWindow();
             if (backdrop_.needsInteractiveMoveStepDown()) {
                 backdropMoveRestorePending_ = true;
                 if (!PostMessageW(hwnd_, kOneUiBackdropRestore, 0, 0)) {
@@ -369,15 +411,20 @@
             return r;
         }
         case WM_DISPLAYCHANGE:
+        {
             animationFrameMonitor_ = nullptr;
             animationFrameIntervalMs_ = 1000.0 / 60.0;
             if (backdrop_.active()) {
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
                 backdrop_.restore(hwnd_);
                 if (backdrop_.frostedLayer()) syncHostFrost(true);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             return 0;
+        }
         case WM_DWMCOMPOSITIONCHANGED:
+        {
+            win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
             if (backdrop_.active()) {
                 backdrop_.restore(hwnd_);
                 if (backdrop_.frostedLayer()) syncHostFrost(true);
@@ -386,18 +433,22 @@
             sizeIndependentCornerPreference_ = 0;
             applyRoundedCorners();
             return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_SHOWWINDOW:
+        {
 #if ONEUI_DEVELOPER_TOOLS
             if(developerTools_)developerTools_->resetCadence();
 #endif
             if (!wParam) hostFrost_.hide();
             if (wParam && backdrop_.active()) {
+                win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
                 backdrop_.restore(hwnd_);
                 if (backdrop_.frostedLayer()) syncHostFrost(!hostFrost_.visible() && !hostFrostFailed_);
                 InvalidateRect(hwnd_, nullptr, FALSE);
             }
             updateShadowWindow(); // 显隐（含托盘还原/隐藏）时同步投影窗显隐
             return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_GETMINMAXINFO:
         {
             auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
@@ -463,9 +514,14 @@
                 ShowWindow(shadowHwnd_, SW_HIDE); // 最小化立刻收起投影
             }
             if (wParam != SIZE_MINIMIZED) {
+                // applyRoundedCorners() and syncHostFrost() each acquire
+                // GlGeometryTransitionGuard internally only after their
+                // early-return checks, so avoid stalling the UI thread on
+                // every WM_SIZE pixel when neither decoration needs updating.
                 applyRoundedCorners(); // 尺寸变化后重算圆角区域，避免拉伸/露白
-                if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)) {
-                    syncHostFrost(!hostFrost_.visible() && !hostFrostFailed_);
+                if (backdrop_.frostedLayer() && IsWindowVisible(hwnd_)
+                    && !hostFrost_.ready() && !hostFrostFailed_) {
+                    syncHostFrost(true);
                 }
                 scheduleClientSizeChanged();
             }
@@ -498,21 +554,24 @@
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_NCCALCSIZE:
             // 无边框窗口带着 WS_THICKFRAME(为拿 DWM 投影)，这里把非客户区尺寸清零，
-            // 使客户区铺满整个窗口——投影保留、可见边框消失。常规最大化走自定义逻辑
-            // (applyBorderlessMaximize，摆到工作区，IsZoomed 恒 false)，此时直接铺满。
-            if (wParam == TRUE && options_.borderless) {
+            // 使客户区铺满整个窗口——投影保留、可见边框消失。注意 CreateWindowExW 首次
+            // 计算客户区时发送的是 wParam == FALSE (lParam 为 RECT*)，也必须一并处理，
+            // 否则初始 GetClientRect 会比窗口小一圈 WS_THICKFRAME 边框。
+            if (options_.borderless) {
                 if (!options_.fullscreen && IsZoomed(hwnd_)) {
                     // 兜底：若经由 Aero Snap 贴顶等路径进入真·系统最大化，系统会把窗口
                     // 摆成工作区外溢一圈边框。此时必须按边框厚度内缩，否则内容被屏幕边缘
                     // 裁掉、标题栏按钮跑到屏幕外。
-                    auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam);
+                    auto* rect = wParam == TRUE
+                        ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0]
+                        : reinterpret_cast<RECT*>(lParam);
                     const UINT dpi = static_cast<UINT>(std::lround(normalizedDpiScale() * kDefaultDpi));
                     const int fx = frameMetricForDpi(SM_CXSIZEFRAME, dpi) + frameMetricForDpi(SM_CXPADDEDBORDER, dpi);
                     const int fy = frameMetricForDpi(SM_CYSIZEFRAME, dpi) + frameMetricForDpi(SM_CXPADDEDBORDER, dpi);
-                    p->rgrc[0].left += fx;
-                    p->rgrc[0].right -= fx;
-                    p->rgrc[0].top += fy;
-                    p->rgrc[0].bottom -= fy;
+                    rect->left += fx;
+                    rect->right -= fx;
+                    rect->top += fy;
+                    rect->bottom -= fy;
                 }
                 return 0;
             }
@@ -542,6 +601,11 @@
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_ACTIVATE:
+            if (LOWORD(wParam) != WA_INACTIVE && backdrop_.frostedLayer() && !hostFrostFailed_
+                && hostFrost_.ready() && !hostFrost_.visible() && !isHwndCloaked(hwnd_) && !IsIconic(hwnd_)) {
+                frostZOrderRetries_ = 0;
+                syncHostFrost(false);
+            }
             dispatchActivationChanged(LOWORD(wParam) != WA_INACTIVE);
             return DefWindowProcW(hwnd_, message, wParam, lParam);
         case WM_SETFOCUS:
@@ -549,25 +613,47 @@
             return 0;
         case WM_KILLFOCUS:
             pendingHighSurrogate_ = 0;
+            suppressSysChar_ = false;
             resetTrackedKeyState();
             dispatchFocusChanged(false);
             return 0;
         case WM_KEYDOWN:
+            suppressSysChar_ = false;
             dispatchKeyDown(wParam, lParam);
             return 0;
         case WM_KEYUP:
             dispatchKeyUp(wParam, lParam);
             return 0;
-        case WM_SYSKEYDOWN:
-            if (dispatchKeyDown(wParam, lParam)) {
+        case WM_SYSKEYDOWN: {
+            const auto alive = callbackWindowAlive_;
+            const bool handled = dispatchKeyDown(wParam, lParam);
+            if (!alive->load(std::memory_order_acquire)) {
+                return 0;
+            }
+            suppressSysChar_ = handled;
+            if (handled) {
                 return 0;
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
-        case WM_SYSKEYUP:
-            if (dispatchKeyUp(wParam, lParam)) {
+        }
+        case WM_SYSCHAR:
+            if (suppressSysChar_) {
+                suppressSysChar_ = false;
                 return 0;
             }
             return DefWindowProcW(hwnd_, message, wParam, lParam);
+        case WM_SYSKEYUP: {
+            const auto alive = callbackWindowAlive_;
+            const bool handled = dispatchKeyUp(wParam, lParam);
+            if (!alive->load(std::memory_order_acquire)) {
+                return 0;
+            }
+            suppressSysChar_ = false;
+            if (handled) {
+                return 0;
+            }
+            return DefWindowProcW(hwnd_, message, wParam, lParam);
+        }
         case WM_CHAR:
             dispatchTextInput(wParam);
             return 0;
@@ -588,12 +674,15 @@
         case WM_IME_SETCONTEXT:
             return dispatchImeSetContext(wParam, lParam);
         case WM_DESTROY:
+            glWorker_.stop();
+            releaseCloakEventHook();
             hostFrost_.configure(hwnd_, 0);
             callbackWindowAlive_->store(false, std::memory_order_release);
             deferredStartupGl_.cancel();
             retireAccessibilityProvider();
             return 0;
         case WM_NCDESTROY:
+            releaseCloakEventHook();
             win32::WindowBackdrop::clearDiagnostics(hwnd_);
             startupRaster_.cancel();
             textAtlasWarmup_.cancel(hwnd_);
@@ -612,7 +701,10 @@
             HWND destroyedHwnd = hwnd_;
             internal::forgetInteractionWindow(reinterpret_cast<std::uintptr_t>(destroyedHwnd));
             SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
-            hwnd_ = nullptr;
+            {
+                std::lock_guard<std::mutex> lock(postedCallbacksMutex_);
+                hwnd_ = nullptr;
+            }
             sizeIndependentCornerPreference_ = 0;
             win32::unregisterNativeWindow();
             publishClosed();

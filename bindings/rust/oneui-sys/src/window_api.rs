@@ -166,6 +166,14 @@ extern "C" {
         window: *mut OneUiWindow,
         path_utf8: *const c_char,
     ) -> c_int;
+    pub fn oneui_window_capture_client_rgba(
+        window: *mut OneUiWindow,
+        buffer: *mut u8,
+        buffer_len: usize,
+        required_len: *mut usize,
+        out_width: *mut u32,
+        out_height: *mut u32,
+    ) -> c_int;
     pub fn oneui_window_export_developer_report_utf8(
         window: *mut OneUiWindow,
         path_utf8: *const c_char,

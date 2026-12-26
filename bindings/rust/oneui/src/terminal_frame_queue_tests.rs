@@ -32,6 +32,7 @@ fn frame(value: usize) -> TerminalFrame {
         first_visible_line_number: 1,
         history_rows: 0,
         scrollback_offset: 0,
+        row_line_numbers: Vec::new(),
     }
 }
 

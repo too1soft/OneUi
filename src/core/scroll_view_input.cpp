@@ -128,7 +128,7 @@ bool ScrollView::onMouseWheel(const MouseWheelEvent& event) {
     if (View::onMouseWheel(event)) {
         return true;
     }
-    if (!hasVerticalOverflow()) {
+    if (!contains(event.position) || !hasVerticalOverflow()) {
         return false;
     }
 

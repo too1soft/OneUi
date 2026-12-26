@@ -19,8 +19,8 @@ namespace oneui::win32::backdrop {
 // origin keeps grain aligned across dirty rects, captures and GPU handoffs.
 inline SkPaint makeFrostPaint(bool dark) {
     constexpr int side = 128;
-    constexpr int alpha = 14;
-    const int tint = dark ? 105 : 214;
+    const int alpha = dark ? 10 : 14;
+    const int tint = dark ? 44 : 214;
     SkPaint paint;
     paint.setColor(SkColorSetARGB(alpha, tint, tint, tint));
     SkBitmap tile;
@@ -31,7 +31,7 @@ inline SkPaint makeFrostPaint(bool dark) {
             seed ^= seed << 13;
             seed ^= seed >> 17;
             seed ^= seed << 5;
-            const int grey = tint + static_cast<int>(seed >> 26) - 32;
+            const int grey = std::clamp(tint + static_cast<int>(seed >> 26) - 32, 0, 255);
             *tile.getAddr32(x, y) = SkPreMultiplyARGB(alpha, grey, grey, grey);
         }
     }
@@ -59,13 +59,13 @@ inline void paintLiquidGlassSheen(SkCanvas& canvas, float width, float height, b
     const SkPoint diagPts[2] = {SkPoint::Make(0.0f, 0.0f), SkPoint::Make(width, height)};
     const std::array<SkColor4f, 3> diagColors = dark
         ? std::array<SkColor4f, 3>{
-            SkColor4f::FromColor(SkColorSetARGB(34, 218, 236, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(10, 190, 215, 245)),
-            SkColor4f::FromColor(SkColorSetARGB(22, 10, 14, 24))}
+            SkColor4f::FromColor(SkColorSetARGB(11, 210, 228, 250)),
+            SkColor4f::FromColor(SkColorSetARGB(0, 190, 215, 245)),
+            SkColor4f::FromColor(SkColorSetARGB(38, 8, 10, 16))}
         : std::array<SkColor4f, 3>{
-            SkColor4f::FromColor(SkColorSetARGB(84, 255, 255, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(28, 244, 250, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(22, 185, 205, 232))};
+            SkColor4f::FromColor(SkColorSetARGB(36, 255, 255, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(12, 244, 250, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(16, 175, 194, 222))};
     const SkScalar diagPos[3] = {0.0f, 0.42f, 1.0f};
     SkPaint sheenPaint;
     sheenPaint.setShader(SkGradientShader::MakeLinear(
@@ -73,14 +73,14 @@ inline void paintLiquidGlassSheen(SkCanvas& canvas, float width, float height, b
     canvas.drawRect(SkRect::MakeWH(width, height), sheenPaint);
 
     // 2) Soft top-edge refractive caustic band (simulating light entering the top glass bevel)
-    const float causticH = std::min(height * 0.22f, 140.0f);
+    const float causticH = std::min(height * 0.14f, dark ? 68.0f : 96.0f);
     const SkPoint topPts[2] = {SkPoint::Make(0.0f, 0.0f), SkPoint::Make(0.0f, causticH)};
     const std::array<SkColor4f, 2> topColors = dark
         ? std::array<SkColor4f, 2>{
-            SkColor4f::FromColor(SkColorSetARGB(28, 235, 245, 255)),
-            SkColor4f::FromColor(SkColorSetARGB(0, 235, 245, 255))}
+            SkColor4f::FromColor(SkColorSetARGB(11, 225, 238, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(0, 225, 238, 255))}
         : std::array<SkColor4f, 2>{
-            SkColor4f::FromColor(SkColorSetARGB(72, 255, 255, 255)),
+            SkColor4f::FromColor(SkColorSetARGB(28, 255, 255, 255)),
             SkColor4f::FromColor(SkColorSetARGB(0, 255, 255, 255))};
     SkPaint causticPaint;
     causticPaint.setShader(SkGradientShader::MakeLinear(

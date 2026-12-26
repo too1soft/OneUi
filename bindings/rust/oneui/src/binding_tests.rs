@@ -468,9 +468,9 @@ fn client_size_callback_preserves_logical_dimensions() {
     let observed = Rc::new(RefCell::new(None));
     let observed_from_callback = Rc::clone(&observed);
     let mut callback = WindowClientSizeChangedCallback {
-        handler: Box::new(move |width, height| {
+        handler: std::cell::RefCell::new(Box::new(move |width, height| {
             *observed_from_callback.borrow_mut() = Some((width, height));
-        }),
+        })),
     };
 
     unsafe {
@@ -488,7 +488,9 @@ fn activation_callback_preserves_native_active_state() {
     let observed = Rc::new(RefCell::new(Vec::new()));
     let observed_from_callback = Rc::clone(&observed);
     let mut callback = WindowActivationChangedCallback {
-        handler: Box::new(move |active| observed_from_callback.borrow_mut().push(active)),
+        handler: std::cell::RefCell::new(Box::new(move |active| {
+            observed_from_callback.borrow_mut().push(active)
+        })),
     };
 
     unsafe {
@@ -509,9 +511,9 @@ fn file_drop_callback_owns_utf8_paths_and_logical_point() {
     let observed = Rc::new(RefCell::new(None));
     let observed_from_callback = Rc::clone(&observed);
     let mut callback = WindowFileDropCallback {
-        handler: Box::new(move |event| {
+        handler: std::cell::RefCell::new(Box::new(move |event| {
             *observed_from_callback.borrow_mut() = Some(event);
-        }),
+        })),
     };
     let values = ["C:\\工作目录\\my file.txt", "D:\\logs"];
     let paths = values.map(sys::OneUiUtf8String::from_str);
@@ -788,10 +790,10 @@ fn window_raw_key_callback_reports_consumption_and_preserves_event_data() {
     let observed = Rc::new(Cell::new(None));
     let observed_from_callback = Rc::clone(&observed);
     let mut callback = Box::new(WindowRawKeyCallback {
-        handler: Box::new(move |event| {
+        handler: std::cell::RefCell::new(Box::new(move |event| {
             observed_from_callback.set(Some(event));
             event.pressed && event.ctrl && event.virtual_key == 0x4B
-        }),
+        })),
     });
     let event = sys::OneUiRawKeyEvent {
         virtual_key: 0x4B,
@@ -837,7 +839,7 @@ fn window_raw_key_callback_does_not_consume_null_or_panicking_handlers() {
 
     let _guard = window_test_lock().lock().expect("window test lock");
     let mut callback = Box::new(WindowRawKeyCallback {
-        handler: Box::new(|_| panic!("window shortcut failed")),
+        handler: std::cell::RefCell::new(Box::new(|_| panic!("window shortcut failed"))),
     });
     let event = sys::OneUiRawKeyEvent::default();
     let consumed = unsafe {
@@ -1649,6 +1651,7 @@ fn terminal_dirty_ranges_preserve_sparse_updates() {
         first_visible_line_number: 1,
         history_rows: 0,
         scrollback_offset: 0,
+        row_line_numbers: Vec::new(),
     };
     let mut current = previous.clone();
     assert_eq!(
@@ -1713,6 +1716,7 @@ fn terminal_dirty_ranges_collapse_pathological_fragmentation() {
         first_visible_line_number: 1,
         history_rows: 0,
         scrollback_offset: 0,
+        row_line_numbers: Vec::new(),
     };
     let mut current = previous.clone();
     for index in (0..80).step_by(2) {
@@ -1825,6 +1829,7 @@ fn terminal_handle_submits_a_worker_frame_on_the_window_thread() {
                 first_visible_line_number: 1,
         history_rows: 0,
         scrollback_offset: 0,
+        row_line_numbers: Vec::new(),
             })
             .expect("worker should submit a terminal frame");
     });
@@ -1862,6 +1867,7 @@ fn terminal_handle_rejects_updates_after_the_view_is_destroyed() {
             first_visible_line_number: 1,
         history_rows: 0,
         scrollback_offset: 0,
+        row_line_numbers: Vec::new(),
         }),
         Err(Error::WidgetDestroyed)
     ));

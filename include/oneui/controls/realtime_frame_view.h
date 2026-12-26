@@ -95,6 +95,8 @@ public:
         std::uint64_t timestampUs);
     void setScaleMode(ScaleMode mode);
     ScaleMode scaleMode() const;
+    void setSourceRect(Rect normalizedRect);
+    Rect sourceRect() const;
     void setContentAlignment(ImageContentAlignment horizontal, ImageContentAlignment vertical);
     // setBackgroundColor 设背景/信箱底色（默认黑，适合视频信箱）。设 alpha=0 则不铺底，
     // 让透明像素与身后内容合成——用于显示带透明通道的图（如登录页品牌 logo）。
@@ -112,6 +114,7 @@ private:
 
     mutable std::mutex mutex_;
     ScaleMode scaleMode_ = ScaleMode::Fit;
+    Rect sourceRect_{0.0f, 0.0f, 1.0f, 1.0f};
     ImageContentAlignment horizontalAlignment_ = ImageContentAlignment::Center;
     ImageContentAlignment verticalAlignment_ = ImageContentAlignment::Center;
     Color backgroundColor_{0, 0, 0, 255};

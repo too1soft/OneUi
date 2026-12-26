@@ -34,7 +34,11 @@ void ScrollView::setContent(std::shared_ptr<Widget> content) {
 }
 
 void ScrollView::setContentWidth(float width) {
-    contentWidth_ = std::max(0.0f, width);
+    const float next = std::max(0.0f, width);
+    if (std::fabs(next - contentWidth_) <= 0.001f) {
+        return;
+    }
+    contentWidth_ = next;
     horizontalScrollOffset_ = clampHorizontalOffset(horizontalScrollOffset_);
     invalidate();
 }

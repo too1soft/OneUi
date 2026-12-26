@@ -436,6 +436,12 @@ void Table::resetReorderState() {
     reorderSourceIndex_ = -1;
     reorderTargetIndex_ = -1;
     reorderInsertionIndex_ = -1;
+    marqueeCandidate_ = false;
+    marqueeActive_ = false;
+    marqueeAdditive_ = false;
+    marqueeStart_ = {};
+    marqueeCurrent_ = {};
+    marqueeBaseSelection_.clear();
 }
 
 void Table::emitItemDrag(ItemDragPhase phase, Point position) {
@@ -476,7 +482,7 @@ void Table::resetScrollMotion(float offset) { scrollMotion_.reset(offset); }
 
 bool Table::hasInteractionState() const {
     return draggingScrollbar_ || hoveredIndex_ >= 0 || pressedIndex_ != -1 || reordering_
-        || !selection_.selectedIndices().empty();
+        || marqueeCandidate_ || marqueeActive_ || !selection_.selectedIndices().empty();
 }
 
 void Table::resetInteractionState() {

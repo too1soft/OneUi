@@ -162,6 +162,38 @@ static unsigned int virtualKey(NSEvent *event) {
         return '9';
     case 29:
         return '0';
+    // Map ANSI keypad digits and operators to Windows VK_NUMPAD0..VK_DIVIDE
+    // (0x60..0x6F) so Ctrl+Keypad6 never collides with top-row '6' (Ctrl-^).
+    case 82:
+        return 0x60;
+    case 83:
+        return 0x61;
+    case 84:
+        return 0x62;
+    case 85:
+        return 0x63;
+    case 86:
+        return 0x64;
+    case 87:
+        return 0x65;
+    case 88:
+        return 0x66;
+    case 89:
+        return 0x67;
+    case 91:
+        return 0x68;
+    case 92:
+        return 0x69;
+    case 67:
+        return 0x6A;
+    case 69:
+        return 0x6B;
+    case 78:
+        return 0x6D;
+    case 65:
+        return 0x6E;
+    case 75:
+        return 0x6F;
     default:
         break;
     }
@@ -524,22 +556,28 @@ class CocoaWindow final : public platform::DesktopWindow {
         drawing_ = true;
         DrawGuard guard{drawing_};
         if (paintGpu()) return;
-        const auto &data = render();
         const auto size = clientPixelSize();
+        CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+        if (!context || size.width <= 0 || size.height <= 0) {
+            [view_ setNeedsDisplay:YES];
+            return;
+        }
+        const auto &data = render();
         CGDataProviderRef provider =
             CGDataProviderCreateWithData(nullptr, data.data(), data.size() * 4, nullptr);
         CGColorSpaceRef color = CGColorSpaceCreateDeviceRGB();
         CGImageRef image = CGImageCreate(size.width, size.height, 8, 32, static_cast<size_t>(size.width) * 4,
                                          color, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst,
                                          provider, nullptr, false, kCGRenderingIntentDefault);
-        CGContextRef context = NSGraphicsContext.currentContext.CGContext;
-        CGContextSaveGState(context);
-        if (backdrop_.active()) CGContextSetBlendMode(context, kCGBlendModeCopy);
-        CGContextTranslateCTM(context, 0, logicalSize_.height);
-        CGContextScaleCTM(context, 1, -1);
-        CGContextDrawImage(context, CGRectMake(0, 0, logicalSize_.width, logicalSize_.height), image);
-        CGContextRestoreGState(context);
-        CGImageRelease(image);
+        if (image) {
+            CGContextSaveGState(context);
+            if (backdrop_.active()) CGContextSetBlendMode(context, kCGBlendModeCopy);
+            CGContextTranslateCTM(context, 0, logicalSize_.height);
+            CGContextScaleCTM(context, 1, -1);
+            CGContextDrawImage(context, CGRectMake(0, 0, logicalSize_.width, logicalSize_.height), image);
+            CGContextRestoreGState(context);
+            CGImageRelease(image);
+        }
         CGColorSpaceRelease(color);
         CGDataProviderRelease(provider);
     }

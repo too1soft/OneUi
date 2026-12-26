@@ -30,6 +30,7 @@
 #include <stdexcept>
 #include <iomanip>
 #include <optional>
+#include <unordered_map>
 #include "oneui/platform/window.h"
 #include "oneui/platform/dpi.h"
 
@@ -219,6 +220,7 @@ public:
     RawKeyHandler rawKeyHandler_;
     std::wstring defaultFontFamily_;
     wchar_t pendingHighSurrogate_ = 0;
+    bool suppressSysChar_ = false;
     std::array<bool, 256> trackedKeyState_{};
     std::atomic_bool acceptingPostedCallbacks_{true};
     std::shared_ptr<std::atomic_bool> callbackWindowAlive_ = std::make_shared<std::atomic_bool>(true);
@@ -243,6 +245,7 @@ public:
     bool pendingMaximized_ = false;
     float cornerRadiusLogical_ = 0.0f;
     DWORD sizeIndependentCornerPreference_ = 0;
+    bool hasWindowRgn_ = false;
     bool closeToTray_ = false;
     bool trayEnabled_ = false;
     std::vector<TrayMenuItem> trayMenu_;
@@ -286,6 +289,8 @@ public:
     win32::WindowBackdrop backdrop_;
     win32::HostFrost hostFrost_;
     bool hostFrostFailed_ = false;
+    bool hostFrostBound_ = false;
+    std::uint8_t frostZOrderRetries_ = 0;
     bool backdropMoveRestorePending_ = false;
     bool interactiveResizeActive_ = false;
     bool clientSizeChangedAtPaint_ = false;
