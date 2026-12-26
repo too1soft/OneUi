@@ -1,4 +1,5 @@
 #include "performance_page.hpp"
+#include "oneui/unicode.h"
 #include <iostream>
 
 void Lab::controls() {
@@ -110,7 +111,7 @@ bool Lab::key(const KeyEvent &e) {
                 window.prepareLayoutSnapshot();
                 window.captureFramePng((options.output / "editor-interaction.png").wstring());
                 auto utf8 = [](const std::wstring &s) {
-                    return std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>>{}.to_bytes(s);
+                    return oneui::unicode::toUtf8(s);
                 };
                 std::ofstream report(options.output / "editor-interaction.txt");
                 auto *focus = oneui::ui::focusedField(editor->page.root.widget);

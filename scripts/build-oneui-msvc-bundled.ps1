@@ -69,7 +69,8 @@ if ($windowsBuildProfile.toolsetVersion) {
     if (!(Test-Path -LiteralPath $compiler)) { throw "Required Win7 toolset is missing: $compiler. No automatic fallback to a newer toolset is allowed." }
     $vcArguments += " $($windowsBuildProfile.windowsSdkVersion) -vcvars_ver=$($windowsBuildProfile.toolsetVersion)"
 }
-$configure = "call `"$vcvars`" $vcArguments && `"$cmake`" -S `"$root`" -B `"$buildPath`" -G Ninja -DCMAKE_BUILD_TYPE=$Configuration -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_MAKE_PROGRAM=`"$ninja`" -DONEUI_WINDOWS_BASELINE=$MinimumWindows -DONEUI_SKIA_MODE=bundled-static -DONEUI_BUNDLED_SKIA_ROOT=`"$root/third_party/skia`" -DONEUI_BUNDLED_SKIA_OUT=`"$skiaOutPath`""
+$yogaOption = if ($MinimumWindows -eq 'win7') { 'OFF' } else { 'ON' }
+$configure = "call `"$vcvars`" $vcArguments && `"$cmake`" -S `"$root`" -B `"$buildPath`" -G Ninja -DCMAKE_BUILD_TYPE=$Configuration -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_MAKE_PROGRAM=`"$ninja`" -DONEUI_WINDOWS_BASELINE=$MinimumWindows -DONEUI_ENABLE_YOGA=$yogaOption -DONEUI_SKIA_MODE=bundled-static -DONEUI_BUNDLED_SKIA_ROOT=`"$root/third_party/skia`" -DONEUI_BUNDLED_SKIA_OUT=`"$skiaOutPath`""
 $build = "call `"$vcvars`" $vcArguments && `"$cmake`" --build `"$buildPath`" --parallel 6"
 $captureOption = if ($TestFrameCapture) { 'ON' } else { 'OFF' }
 $configure += " -DONEUI_ENABLE_TEST_FRAME_CAPTURE=$captureOption"

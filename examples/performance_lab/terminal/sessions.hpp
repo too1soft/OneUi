@@ -1,5 +1,6 @@
 #pragma once
 #include "models.hpp"
+#include <oneui/platform/window.h>
 #include <array>
 
 namespace lab::terminal {

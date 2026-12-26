@@ -2,6 +2,7 @@
 #include "bridge.hpp"
 #include "internal/unicode.h"
 #include <cwctype>
+#include <oneui/clipboard.h>
 #include <oneui/native_interop.h>
 
 namespace lab::terminal {

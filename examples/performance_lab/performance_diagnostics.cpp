@@ -1,4 +1,5 @@
 #include "performance_page.hpp"
+#include "oneui/unicode.h"
 #include <iostream>
 
 double Lab::processCpuMs() { return labProcessCpuMs(); }
@@ -74,7 +75,7 @@ void Lab::updateRendererLabel() {
     rendererLabelTime_ = now;
     const auto info = window.rendererInfo();
     const auto wide = [](const std::string &text) {
-        return std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>>{}.from_bytes(text);
+        return oneui::unicode::fromUtf8(text);
     };
     const auto policy = options.renderer == "cpu"   ? L"CPU 软件"
                         : options.renderer == "gpu" ? L"GPU 优先"

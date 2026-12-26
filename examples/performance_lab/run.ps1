@@ -19,4 +19,4 @@ if ($legacyMode) {
 }
 if ($DevTools) { $arguments += '--devtools' }
 if ($Compact) { $arguments += '--compact' }
-Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -WindowStyle Hidden
+Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $PSScriptRoot

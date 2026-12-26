@@ -1,10 +1,18 @@
-# Experimental, opt-in native Flexbox backend. Never downloads for legacy builds.
-option(ONEUI_ENABLE_YOGA "Enable the experimental Yoga Stack backend" OFF)
+# Native Flexbox backend. Enabled by default on modern desktop; never downloads for legacy Win7 builds.
+set(_oneui_yoga_default ON)
+if(ONEUI_WINDOWS_BASELINE STREQUAL "win7")
+    set(_oneui_yoga_default OFF)
+endif()
+option(ONEUI_ENABLE_YOGA "Enable the Yoga Flexbox Stack backend" ${_oneui_yoga_default})
 if(ONEUI_ENABLE_YOGA)
     include(FetchContent)
+    if(POLICY CMP0169)
+        cmake_policy(SET CMP0169 OLD)
+    endif()
     FetchContent_Declare(oneui_yoga
         URL https://codeload.github.com/react/yoga/tar.gz/042f5013152eb81c1552dec945b88f7b95ca350f
-        URL_HASH SHA256=4742f41722a16f181e3da37abf943390db1e928f00f26402cb154662ae7f110f)
+        URL_HASH SHA256=4742f41722a16f181e3da37abf943390db1e928f00f26402cb154662ae7f110f
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_GetProperties(oneui_yoga)
     if(NOT oneui_yoga_POPULATED)
         FetchContent_Populate(oneui_yoga)

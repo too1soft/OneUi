@@ -6,7 +6,9 @@ $vs = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86
 if (!$vs) { throw 'Visual Studio C++ tools were not found.' }
 $vcvars = Join-Path $vs 'VC/Auxiliary/Build/vcvarsall.bat'
 $cmake = Join-Path $vs 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe'
+if (!(Test-Path $cmake)) { $cmd = Get-Command cmake -ErrorAction SilentlyContinue; if ($cmd) { $cmake = $cmd.Source } else { throw 'CMake was not found in Visual Studio or on PATH.' } }
 $ninja = Join-Path $vs 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe'
+if (!(Test-Path $ninja)) { $cmd = Get-Command ninja -ErrorAction SilentlyContinue; if ($cmd) { $ninja = $cmd.Source } else { throw 'Ninja was not found in Visual Studio or on PATH.' } }
 $buildDir = Join-Path $PSScriptRoot 'build-current'
 if (!$SkiaRoot) { $SkiaRoot = Join-Path $OneUiRoot 'third_party/skia' }
 $skiaOut = Join-Path $skiaRoot 'out/oneui-win-x64-release'
@@ -37,7 +39,7 @@ if ($Test) { & (Join-Path $buildDir 'bin/oneui-lifecycle-tests.exe') failed-gpu;
 if ($Test) { & (Join-Path $buildDir 'bin/oneui-effects-tests.exe'); if ($LASTEXITCODE -ne 0) { throw 'Effects tests failed' } }
 if ($Test) { & (Join-Path $buildDir 'bin/oneui-motion-tests.exe'); if ($LASTEXITCODE -ne 0) { throw 'Motion continuity tests failed' } }
 
-if ($Run) { Start-Process -FilePath (Join-Path $buildDir 'bin/oneui-performance-lab.exe') -WorkingDirectory $PSScriptRoot -WindowStyle Hidden }
+if ($Run) { Start-Process -FilePath (Join-Path $buildDir 'bin/oneui-performance-lab.exe') -WorkingDirectory $PSScriptRoot }
 
 if ($Test) { & (Join-Path $buildDir 'bin/oneui-devtools-tests.exe') cpu (Join-Path $buildDir 'devtools-report.json'); if ($LASTEXITCODE -ne 0) { throw 'Built-in developer tools tests failed' } }
 

@@ -2,6 +2,7 @@
 #include "bridge.h"
 #include "TerminalWorkbench.g.h"
 #include <oneui/native_interop.h>
+#include <oneui/unicode.h>
 #include <oneui/ui_declarative_app.h>
 #include <oneui/ui_theme.h>
 #include <oneui/controls/terminal_view.h>
@@ -172,7 +173,7 @@ public:
     void select(int index,bool focus){vm.selected.set(index>=0 && index<int(ids.size())?keys[ids[index]]:L"");app.mount().flush();if(focus && selected>=0)app.window().requestFocus(terminals[selected].get(),false);}
     void rebuildTabs(){std::vector<oneui::ui::TabItem> items;for(auto i:ids)items.push_back({keys[i],names[i]});vm.tabs.set(std::move(items));app.mount().flush();}
     void closeTab(int index){if(index<0 || index>=int(ids.size()))return;ids.erase(ids.begin()+index);rebuildTabs();if(selected>=0)app.window().requestFocus(terminals[selected].get(),false);}
-    void send(){if(selected<0 || input->text().empty())return;auto value=std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>>{}.to_bytes(input->text());terminal_demo_command_v1(foreign.get(),selected,{value.data(),value.size()});input->setText(L"");app.window().requestFocus(terminals[selected].get(),false);}
+    void send(){if(selected<0 || input->text().empty())return;auto value=oneui::unicode::toUtf8(input->text());terminal_demo_command_v1(foreign.get(),selected,{value.data(),value.size()});input->setText(L"");app.window().requestFocus(terminals[selected].get(),false);}
     void sample(){
         ++sample_;auto make=[&](double base,double amplitude,double phase,oneui::Color color){oneui::TimeSeriesChartSeries s;s.name=L"模拟";s.color=color;for(int i=0;i<90;++i)s.values.push_back(base+amplitude*std::sin((i+sample_)*0.13+phase)+amplitude*0.25*std::sin(i*0.7));return s;};
         auto cpu=make(25,10,0,{51,153,102}),memory=make(52,3,2,{111,143,216}),network=make(38,19,1,{66,162,164}),upload=make(18,6,2,{174,148,93});

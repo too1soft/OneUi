@@ -162,23 +162,33 @@
 private:
     void showWithPlacementState(bool restoreIconic) {
         win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
+        const auto showAndOverrideStartupHide = [this](int showCommand) {
+            ShowWindow(hwnd_, showCommand);
+            // Win32 ignores the nCmdShow argument on the process's very first
+            // ShowWindow call if STARTUPINFO specified STARTF_USESHOWWINDOW
+            // (e.g. SW_HIDE from Start-Process -WindowStyle Hidden). A second
+            // ShowWindow call guarantees the window actually becomes visible.
+            if (!IsWindowVisible(hwnd_)) {
+                ShowWindow(hwnd_, showCommand);
+            }
+        };
         if (!placementStatePending_) {
-            ShowWindow(hwnd_, restoreIconic && IsIconic(hwnd_) ? SW_RESTORE : SW_SHOW);
+            showAndOverrideStartupHide(restoreIconic && IsIconic(hwnd_) ? SW_RESTORE : SW_SHOW);
             return;
         }
 
         if (pendingMaximized_) {
             if (options_.borderless) {
                 applyBorderlessMaximize(true);
-                ShowWindow(hwnd_, SW_SHOW);
+                showAndOverrideStartupHide(SW_SHOW);
             } else {
-                ShowWindow(hwnd_, SW_MAXIMIZE);
+                showAndOverrideStartupHide(SW_MAXIMIZE);
             }
         } else {
             if (borderlessMaximized_) {
                 applyBorderlessMaximize(false);
             }
-            ShowWindow(hwnd_, !options_.borderless && IsZoomed(hwnd_) ? SW_RESTORE : SW_SHOW);
+            showAndOverrideStartupHide(!options_.borderless && IsZoomed(hwnd_) ? SW_RESTORE : SW_SHOW);
         }
         placementStatePending_ = false;
         pendingMaximized_ = false;

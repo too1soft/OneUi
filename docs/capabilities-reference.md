@@ -1,352 +1,309 @@
-<!-- Preserved capability reference; the root README is the current quick start. -->
-# OneUI
-
-[English](../README_EN.md) | 简体中文
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f.svg)](../LICENSE)
-[![C++17](https://img.shields.io/badge/C%2B%2B-17-00599c.svg)](../CMakeLists.txt)
-[![Platform](https://img.shields.io/badge/backend-Win32-0078d4.svg)](#平台与成熟度)
-[![UTF-8 ABI](https://img.shields.io/badge/UTF--8%20ABI-versioned-6f42c1.svg)](../docs/c-abi-integration.md)
-[![Version](https://img.shields.io/badge/version-0.1.0-f59e0b.svg)](../CMakeLists.txt)
-
-OneUI 是一个 **原生、自绘、保留式** 的桌面 UI 框架，Windows 为当前产品主线。它以 C++17
-实现，使用 Skia 渲染（Win32 默认尝试 OpenGL + Ganesh，失败后回退软件光栅化），通过 `Widget` / `View` 树、布局容器、响应式状态和
-CSS-like 样式表构建界面，不依赖浏览器、HTML 或 WebView。
-
-当前仓库同时提供：
-
-- 公开 C++ API；
-- 版本化的 UTF-8 C ABI；
-- `oneui-sys` 原始 Rust FFI 和 `oneui` 安全 Rust 包装层；
-- Win32 窗口、输入、DPI、剪贴板、文件对话框、托盘和 Skia 呈现后端；
-- Gallery、远程组件 Gallery、SDK 打包脚本和按领域组织的行为/契约测试。
-
-> **当前版本是 0.1.0 开发版。** Win32 主线已经可以承载真实桌面产品，但公开 API、
-> C ABI 和组件细节仍可能在 `0.x` 阶段调整。Linux X11/Wayland 已在 WSLg 构建运行；
-> Cocoa 源码已接入但尚待 Mac 构建。完整原生验收仍未完成，见[支持矩阵](../docs/37-native-desktop-backends.md)。
-
-## 适用场景
-
-OneUI 重点服务高信息密度的原生工具界面，例如：
-
-- SSH/终端、运维和远程控制客户端；
-- 企业控制台、配置工具和内部桌面应用；
-- 包含大量列表、树、表格、分栏、浮层和快捷键的工作台；
-- 需要由 C++ 核心与 Rust 产品层共同维护的 Windows 应用；
-- 不希望引入浏览器运行时，同时需要统一视觉和可测试交互的桌面产品。
-
-## 当前能力总览
-
-本轮文字/交互升级仍在工作区收尾：SkParagraph 共享布局、字素编辑、作用域命令、
-生命周期订阅和 C/Rust 增量接口已实现；固定 ICU 加可复现补丁已通过完整 Unicode 双向排版用例，
-MinGW 匹配文字依赖构建及 SDK 审计尚未完成。详见
-[实现与验收状态](../docs/38-text-and-interaction-engine.md)，不能将旧验证记录视为本轮全部通过。
-
-| 范围 | 已实现能力 |
-| --- | --- |
-| 基础运行时 | `Widget`、`View`、逻辑/物理像素、焦点链、命中测试、键盘/鼠标/滚轮、动画帧、tooltip、无障碍语义元数据 |
-| 响应式状态 | `State<T>`、`Binding<T>`、窗口线程 dispatcher、后台任务投递、控件线程安全 handle |
-| 渲染 | `Canvas`、Win32 Skia Ganesh GPU / raster 回退、局部重绘、段落与行内富文本、图元/渐变/阴影/像素帧 |
-| 样式 | CSS-like selector、class、伪状态、custom properties、typed style adapter、颜色/透明度过渡 |
-| 布局 | Stack、Grid、Wrap、Panel、ScrollView、SplitView、OverlayHost、ReorderableGrid、AppShell、ProductShell；Rust DockWorkspace / DockSurface |
-| 表单 | Button、IconButton、TextField/TextArea、Checkbox、Switch、RadioGroup、Slider、Select、FormField |
-| 导航与数据 | Tabs、List、VirtualList、TreeView、Table、Menu、NavItem；选择、激活、上下文菜单、重排和稳定拖拽 ID |
-| 反馈与容器 | Card、Badge、IconBadge、ProgressBar、Sparkline、Dialog、Popup、Toast、StateView、StatusStrip |
-| 专用视图 | ImageView、TerminalView、LogView、RealtimeFrameView、RemoteInputRegion、WindowTitleBar |
-| 平台服务 | Win32 Window、窗口状态持久化、DPI/显示器、剪贴板、文件投递、文件/目录选择、confirm/prompt、托盘、全局 raw-key |
-| 可观测性 | 真实控件 frame、Stack 内容尺寸、交互 trace、隐私安全的 OneUI 布局树 JSON 快照 |
-| 互操作 | C++ API、版本化 UTF-8 C ABI、便携 Rust FFI 子集、safe Rust wrappers、回调 panic 边界 |
-
-完整逐组件状态、语言覆盖和限制见
-[组件清单](../docs/07-component-inventory.md)与
-[组件参考](../docs/14-component-reference.md)。
-
-## 当前实现重点
-
-当前开发版包含以下能力；发布验收状态与已实现 API 分开记录：
-
-- 渲染：Win32 默认尝试 OpenGL + Skia Ganesh，保留 raster / GDI 回退；`ONEUI_ENABLE_GPU=0` 可用于软件路径排查，详见[渲染说明](../docs/39-rendering-and-validation.md)；
-- ABI v33：`Slider` 的 C/Rust 接口、Begin/Update/Commit/Cancel 交互生命周期及后台进度 handle；新增符号须使用同一构建的头文件、绑定和 DLL；
-- 工作区：Rust `DockWorkspace` / `DockSurface` 提供递归分栏、浮动、隐藏恢复、最大化、快照与焦点保留，配有拖拽命中测试与 `FloatingFrame` 缩放辅助；通用拖放控制器的整合仍待完善，见[工作区组合](../docs/workspace-docking.md)；
-- `SplitView`：分隔条键盘调整、Home/End、双击平衡和 Escape 撤销拖动；
-- `ImageView`：RGBA 图片、contain/cover/stretch/原始尺寸及双轴对齐；
-- 窗口服务：激活状态回调、多文件选择和弱焦点书签；
-
-- `Sparkline`：归一化时间序列绘制，并提供 C ABI 与 Rust 安全包装；
-- `Label`：同一段落内支持字重、斜体、等宽字体、装饰线和前景/背景色 span，并提供 C ABI 与 Rust 安全包装；
-- `Tabs`：紧凑宽度、按文本测量、图标、滚轮溢出、关闭、上下文菜单、受控重排请求与原位标题编辑；
-- `Table`：结构化 UTF-8 行列、可见行绘制、平滑滚动、单选/多选、键盘命令、编辑/删除请求、内部重排与外部稳定 ID 拖拽；
-- 布局诊断：窗口同步提交布局后导出 JSON；包含节点关系、实际/首选 frame、样式盒和脱敏语义信息；
-- 标题栏：可插入交互附件，并可显式划分可拖拽区与可点击区；
-- 工作区原语：富 `VirtualList` 行支持 badge、trailing、状态指示、原位更新和可调指标；标题栏支持 leading 内容；
-- 通用交互：tooltip、`InteractiveSurface` pointer move/hover、`TextField` submit、`SplitView` ratio committed；
-- 远程输入：`RemoteInputRegion` 支持 IME/Unicode committed text，普通可打印键与 raw-key 去重，组合键继续保留扫描码；
-- 远程光标：`RemoteInputRegion` 支持默认、隐藏和预乘 RGBA 位图光标，按远端尺寸、缩放模式与热点映射，并提供后台合并更新的线程安全句柄；
-- 浮层与命中：嵌套 OverlayHost、越界 popup、滚动容器内 Select 的路由与 viewport 翻转；
-- Rust：新增 `WidgetHandle`、`TextFieldHandle`、`SparklineHandle`、`TableHandle`、布局快照和交互 trace 等产品集成能力。
-
-## 平台与成熟度
-
-| 平台 | 状态 | 说明 |
-| --- | --- | --- |
-| Windows / Win32 | 当前产品主线 | 本轮 MSVC 与 Unicode 一致性回归通过；MinGW 匹配文字依赖、SDK 审计及原生交互验收仍待完成 |
-| Windows 7 SP1 | 独立兼容构建，验收中 | x86 已在原版 SP1 虚拟机运行；x64 已编译，Win7 x64 原生验收待完成；不覆盖默认现代构建，见[兼容说明](../docs/24-windows7-compatibility.md) |
-| Linux X11 / Wayland | 已实现，WSLg 已构建运行 | Ubuntu 原生桌面、麒麟/UOS、ARM64 仍待验收；运行时能力有差异 |
-| macOS Cocoa | 源码已接入，未构建 | 待 Intel / Apple Silicon Mac，不提前宣称可用 |
-
-组件成熟度分为三层：
-
-1. **主线**：已被 Gallery、C ABI/Rust 产品或行为测试覆盖，可用于当前 Win32 产品；
-2. **可用**：核心交互已实现，但仍有明确的高级能力缺口；
-3. **实验性**：API 已存在，适合验证和继续演进，不应解读为稳定版承诺。
-
-精确分类以[组件清单](../docs/07-component-inventory.md)为准。
-
-## 架构
-
-```text
-Application (C++ / Rust / another FFI language)
-        |
-        +-- public C++ API
-        +-- versioned UTF-8 C ABI
-        +-- oneui-sys + safe oneui Rust wrappers
-        |
-OneUI retained widget tree
-        +-- state, binding and selection model
-        +-- layout, focus, hit testing and overlays
-        +-- CSS-like style sheet and typed adapters
-        +-- callbacks, animation and accessibility metadata
-        |
-Canvas abstraction
-        |
-Skia renderer (Win32: OpenGL/Ganesh + raster fallback)
-        |
-Win32 / X11 / Wayland / Cocoa backend（成熟度见支持矩阵）
-        +-- window/message loop/raw key/IME path
-        +-- DPI/monitor/clipboard/file dialogs/tray
-        +-- logical-to-physical presentation
-```
-
-核心代码保持产品无关：可复用的控件、布局、输入和样式能力应先进入 OneUI，再通过 C ABI
-或 Rust 包装被产品使用。详见[架构说明](../docs/01-architecture.md)和
-[契约红线](../docs/24-oneui-contract-red-lines.md)。
-
-## 仓库结构
-
-```text
-include/oneui/        公开 C++ 头文件与 oneui_c_api.h
-src/core/             跨平台控件、布局、样式、状态和绘制逻辑
-src/text/             私有 SkParagraph / SkShaper / ICU 文字布局
-src/platform/win32/   当前可运行的 Win32 后端
-src/platform/shared/  私有 Skia Canvas、文字缓存和桌面调度
-src/platform/linux/   X11 / Wayland 原生后端
-src/platform/macos/   Cocoa Objective-C++ 后端（待 Mac 构建）
-src/capi/             C ABI 实现与跨边界生命周期管理
-bindings/rust/        oneui-sys 与安全 oneui crate
-examples/gallery/     C++ 组件 Gallery
-examples/remote_component_gallery/ 远程/产品组件示例
-tests/                行为、C ABI、后端和平台契约测试
-docs/                 当前规范、组件参考、设计记录和接入说明
-scripts/              Skia 构建、SDK、审计、红线与 smoke test
-website/              Nuxt 文档/组件展示站点源代码
-```
-
-## Windows 构建
-
-### 前置条件
-
-- Git、Python 3、PowerShell；
-- CMake 3.16 或更高版本；
-- Visual Studio / Build Tools（MSVC C++ 工具链与 Windows SDK）；
-- Ninja；
-- 首次构建需要下载并编译 vendored Skia。
-
-### 推荐：MSVC + 静态 Skia
-
-```powershell
-git clone https://github.com/too1soft/OneUi.git
-cd OneUi
-
-$vs = "C:\Program Files\Microsoft Visual Studio\2022\Community"
-$windowsSdk = "C:/Program Files (x86)/Windows Kits/10"
-
-.\scripts\build-skia-static.ps1 `
-  -Fetch -SyncDeps -Generate -Build `
-  -WinVc ($vs.Replace("\", "/") + "/VC") `
-  -WinSdk $windowsSdk
-
-.\scripts\build-oneui-msvc-bundled.ps1 `
-  -VsInstall $vs `
-  -Arch x64 `
-  -Configuration RelWithDebInfo
-```
-
-如需代理，给 Skia 脚本增加 `-Proxy http://127.0.0.1:7897`。
-
-主要产物：
-
-```text
-build/msvc-bundled-static/oneui.dll
-build/msvc-bundled-static/oneui.lib
-build/msvc-bundled-static/oneui.pdb            # RelWithDebInfo 时
-build/msvc-bundled-static/examples/gallery/oneui_gallery.exe
-build/msvc-bundled-static/examples/remote_component_gallery/oneui_remote_component_gallery.exe
-```
-
-运行 Gallery：
-
-```powershell
-$env:PATH = "$(Resolve-Path .\build\msvc-bundled-static);$env:PATH"
-& .\build\msvc-bundled-static\examples\gallery\oneui_gallery.exe
-```
-
-MinGW/UCRT 预设和其他 Skia 模式见[入门指南](../docs/12-getting-started.md)。
-
-## 最小 C++ 示例
-
-```cpp
-#include <oneui/oneui.h>
-
-#include <memory>
-
-int main() {
-    auto root = std::make_shared<oneui::Stack>(oneui::StackDirection::Column);
-    root->setPadding(oneui::Insets{16.0f});
-    root->setGap(12.0f);
-
-    auto title = std::make_shared<oneui::Label>(L"Hello, OneUI");
-    auto button = std::make_shared<oneui::Button>(L"Continue");
-    button->setOnClick([] { /* application action */ });
-
-    root->add(title);
-    root->add(button);
-
-    auto window = oneui::Window::create(L"OneUI App", 720, 480);
-    window->setContent(root);
-    window->show();
-    return window->run();
-}
-```
-
-`oneui/oneui.h` 汇总常用 API；未纳入总头文件的高级组件可直接包含其公开头文件，例如
-`<oneui/controls/virtual_list.h>`、`<oneui/controls/sparkline.h>` 或
-`<oneui/controls/window_title_bar.h>`。
-
-## CMake / SDK 接入
-
-生成 SDK：
-
-```powershell
-.\scripts\package-sdk.ps1 -Toolchain msvc-bundled-static
-```
-
-SDK 包输出到 `dist/OneUI-SDK-msvc-bundled-static.zip`。应用侧：
-
-```cmake
-cmake_minimum_required(VERSION 3.16)
-project(my_oneui_app LANGUAGES CXX)
-
-set(CMAKE_CXX_STANDARD 17)
-find_package(OneUI REQUIRED CONFIG)
-
-add_executable(my_oneui_app main.cpp)
-target_link_libraries(my_oneui_app PRIVATE OneUI::oneui)
-```
-
-配置时把 `CMAKE_PREFIX_PATH` 指向解压后的 SDK，运行时把 `bin/oneui.dll` 放在应用旁边。
-
-## C ABI
-
-[`include/oneui/oneui_c_api.h`](../include/oneui/oneui_c_api.h) 是唯一权威 ABI 声明：
-
-- opaque handle + POD struct + 显式 destroy；
-- 新 API 使用带长度的 `OneUiUtf8String`；
-- 数组和字符串在调用期间被 OneUI 拷贝；
-- callback 使用函数指针和调用方 `user_data`；
-- ABI 版本在加载时可由 `oneui_utf8_abi_version()` 校验；
-- 旧 `wchar_t*` 入口仅为现有 Windows 调用方保留，不应继续扩展。
-
-生命周期、线程、回调和组件映射见 [C ABI 接入指南](../docs/c-abi-integration.md)。
-
-## Rust 绑定
-
-`bindings/rust/oneui-sys` 映射公开 C ABI 中便携、UTF-8 的产品子集；`bindings/rust/oneui` 提供所有权、回调清理、
-UI 线程 dispatcher、panic 捕获和线程安全 handle。
-
-```powershell
-$env:ONEUI_LIB_DIR = (Resolve-Path .\build\msvc-bundled-static)
-$env:PATH = "$env:ONEUI_LIB_DIR;$env:PATH"
-cargo test --manifest-path .\bindings\rust\Cargo.toml
-```
-
-安全层目前覆盖窗口/dispatcher、样式表、布局容器、浮层、常用输入控件、Tabs、List、
-VirtualList、TreeView、Table、TerminalView、LogView、Sparkline 和文件对话框等产品主线。
-详见 [Rust bindings README](../bindings/rust/README.md)。
-
-## 测试与质量门禁
-
-```powershell
-cmake --build .\build\msvc-bundled-static
-ctest --test-dir .\build\msvc-bundled-static --output-on-failure
-
-$env:ONEUI_LIB_DIR = (Resolve-Path .\build\msvc-bundled-static)
-$env:PATH = "$env:ONEUI_LIB_DIR;$env:PATH"
-cargo test --manifest-path .\bindings\rust\Cargo.toml
-
-.\scripts\check-ui-red-lines.ps1
-.\scripts\audit-runtime.ps1 `
-  -Binary .\build\msvc-bundled-static\oneui.dll `
-  -Mode product
-.\scripts\test-sdk-consumer.ps1
-```
-
-CTest 按控件、选择模型、Overlay、滚动/布局、实时画面、远程输入、终端、树、C ABI 和
-Win32 后端契约分域运行；Rust crate 另有 safe-wrapper 和回调生命周期测试。目标清单以
-`ctest -N` 的当前输出为准。
-
-## 文档导航
-
-从 [docs/README.md](../docs/README.md) 开始。常用入口：
-
-- [架构](../docs/01-architecture.md)
-- [入门与构建](../docs/12-getting-started.md)
-- [组件清单](../docs/07-component-inventory.md)
-- [组件参考](../docs/14-component-reference.md)
-- [样式表](../docs/20-style-sheet.md)
-- [可访问性](../docs/15-accessibility.md)
-- [C ABI 接入](../docs/c-abi-integration.md)
-- [Rust 绑定](../bindings/rust/README.md)
-- [平台后端契约](../docs/28-platform-backend-contract.md)
-- [Linux/macOS 构建、SDK 和验收矩阵](../docs/37-native-desktop-backends.md)
-- [TerminalView](../docs/33-terminal-view.md)
-- [TreeView](../docs/34-tree-view.md)
-- [GPU/软件渲染与验证边界](../docs/39-rendering-and-validation.md)
-- [工作区停靠组合](../docs/workspace-docking.md)
-- [Windows 7 独立兼容构建](../docs/24-windows7-compatibility.md)
-
-## 已知限制
-
-- Linux/macOS 本期尚未全部原生验收；不能把 WSLg 或源码接入当成正式平台支持。
-- `0.1.0` 仍在收敛期，公开 API 与 ABI 版本可能变化。
-- StyleSheet 是受控 CSS-like 子集，不是浏览器 CSS 引擎。
-- OneUI 已保存无障碍角色、名称、描述、值和状态，但 Win32 UI Automation 平台桥仍未完成。
-- 文本使用 SkParagraph/ICU 共享布局与字素编辑；Unicode 一致性修复已通过，各平台 IME 原生验收仍待完成，见文字引擎状态文档。
-- Table 已支持虚拟化绘制和命令回调，但暂不内置排序、筛选、列 resize 或单元格编辑器。
-- Tabs/Table/Tree/ReorderableGrid 的重排回调只报告请求；产品数据成功更新后再提交新顺序。
-- RealtimeFrameView 当前绘制 BGRA/RGBA 像素，支持完整帧所有权移交、最多 64 个脏矩形的批量后备画面更新和 Rust 后台线程批次合并；NV12 仅保留协议枚举，尚未实现转换。
-- 布局 JSON 快照用于几何/语义诊断，不等同于像素截图测试。
-- GPU 已接入不代表所有驱动和平台已经验收；Linux/macOS 目前使用软件呈现路径。
-- 工作区通用拖放控制器尚待在 OneUI 内整合；跨语言控件覆盖仍以组件清单为准。
-
-## 贡献原则
-
-- 可复用能力进入 OneUI，不在框架层添加具体产品名或条件分支；
-- 平台差异停留在 `src/platform`，核心控件不直接依赖 Win32；
-- 新跨语言能力先定义 UTF-8 C ABI，再补齐安全 Rust 生命周期；
-- 输入、焦点、滚动、重排、浮层和线程行为必须有可重复测试；
-- 样式通过 token、StyleSheet 与 typed adapter 表达，避免产品侧 magic number；
-- 修改 ABI 时同步更新版本、`oneui-sys`、安全包装、测试和文档。
-
-## 许可证
-
-OneUI 使用 [MIT License](../LICENSE)。
+# OneUI 试验台能力目录
+
+本表由 `examples/performance_lab/capabilities.json` 生成。头文件归属和示例编译通过不等于所有交互、语言入口及原生平台已验收。
+
+构建试验台会检查 C++、UTF-8 C、Rust 示例，并实例化 `.one` 模板。每页仍有迁移验收项；`generate-lab-catalog.py --strict` 会拒绝将当前目录视为发布完成。
+
+| 页面 | 能力组 | C++ | C · UTF-8 | Rust | .one | 迁移 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `layout/basic` | Stack / Grid / Wrap / Panel / ScrollView | [源码](../examples/performance_lab/snippets/cpp/basic_layout.cpp) | [源码](../examples/performance_lab/snippets/c/basic_layout.c) | [源码](../examples/performance_lab/snippets/rust/basic_layout.rs) | 待补 / 见限制 | 迁移中 |
+| `layout/forms` | 表单与自适应 | [源码](../examples/performance_lab/snippets/cpp/forms.cpp) | 待补 / 见限制 | 待补 / 见限制 | [源码](../examples/performance_lab/snippets/one/FormSnippet.one) | 迁移中 |
+| `layout/pages` | 完整页面组合 | [源码](../examples/performance_lab/snippets/cpp/product.cpp) | [源码](../examples/performance_lab/snippets/c/product.c) | [源码](../examples/performance_lab/snippets/rust/product.rs) | [源码](../examples/performance_lab/snippets/one/FormSnippet.one) | 迁移中 |
+| `layout/workspace` | 工作区分栏 | [源码](../examples/performance_lab/snippets/cpp/workspace.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `layout/docking` | 停靠与浮动 | [源码](../examples/performance_lab/snippets/cpp/docking.cpp) | [源码](../examples/performance_lab/snippets/c/docking.c) | [源码](../examples/performance_lab/snippets/rust/docking.rs) | 待补 / 见限制 | 迁移中 |
+| `performance/overview` | 综合性能 | [源码](../examples/performance_lab/snippets/cpp/renderer.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `performance/charts` | 图表 | [源码](../examples/performance_lab/snippets/cpp/charts.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `performance/particles` | 图元与批量绘制 | [源码](../examples/performance_lab/snippets/cpp/particles.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `performance/lists` | 虚拟化 | [源码](../examples/performance_lab/snippets/cpp/lists.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `performance/materials` | 文字与材质 | [源码](../examples/performance_lab/snippets/cpp/materials.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `performance/idle` | 动效与空闲 | [源码](../examples/performance_lab/snippets/cpp/idle.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `performance/renderers` | CPU/GPU 对照 | [源码](../examples/performance_lab/snippets/cpp/renderer.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `performance/stability` | 稳定性 | [源码](../examples/performance_lab/snippets/cpp/renderer.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `features/controls` | 基础控件 | [源码](../examples/performance_lab/snippets/cpp/controls.cpp) | [源码](../examples/performance_lab/snippets/c/controls.c) | [源码](../examples/performance_lab/snippets/rust/controls.rs) | 待补 / 见限制 | 迁移中 |
+| `features/text` | 文字输入与字体 | [源码](../examples/performance_lab/snippets/cpp/text.cpp) | [源码](../examples/performance_lab/snippets/c/text.c) | [源码](../examples/performance_lab/snippets/rust/text.rs) | 待补 / 见限制 | 迁移中 |
+| `features/data` | 列表/表格/树及重排 | [源码](../examples/performance_lab/snippets/cpp/data.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `features/drawing` | 图片、图标与 Canvas 绘制 | [源码](../examples/performance_lab/snippets/cpp/image.cpp) | [源码](../examples/performance_lab/snippets/c/image.c) | [源码](../examples/performance_lab/snippets/rust/image.rs) | 待补 / 见限制 | 迁移中 |
+| `features/notifications` | 弹层/Toast/系统通知 | [源码](../examples/performance_lab/snippets/cpp/notifications.cpp) | [源码](../examples/performance_lab/snippets/c/notifications.c) | [源码](../examples/performance_lab/snippets/rust/notifications.rs) | 待补 / 见限制 | 迁移中 |
+| `features/menus` | 菜单与托盘 | [源码](../examples/performance_lab/snippets/cpp/menus.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `features/windows` | 窗口行为 | [源码](../examples/performance_lab/snippets/cpp/windows.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `features/multiwindow` | 应用生命周期/多窗口 | [源码](../examples/performance_lab/snippets/cpp/application.cpp) | [源码](../examples/performance_lab/snippets/c/application.c) | [源码](../examples/performance_lab/snippets/rust/application.rs) | 待补 / 见限制 | 迁移中 |
+| `features/files` | 剪贴板与文件交互 | [源码](../examples/performance_lab/snippets/cpp/files.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `features/terminal` | 终端与日志 | [源码](../examples/performance_lab/snippets/cpp/terminal.cpp) | [源码](../examples/performance_lab/snippets/c/terminal.c) | [源码](../examples/performance_lab/snippets/rust/terminal.rs) | [源码](../examples/performance_lab/snippets/one/TerminalSnippet.one) | 迁移中 |
+| `features/remote` | 远程画面与输入 | [源码](../examples/performance_lab/snippets/cpp/remote.cpp) | [源码](../examples/performance_lab/snippets/c/remote.c) | [源码](../examples/performance_lab/snippets/rust/remote.rs) | 待补 / 见限制 | 迁移中 |
+| `features/reactive` | 状态绑定与异步 | [源码](../examples/performance_lab/snippets/cpp/reactive.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `features/theme` | 主题与本地化 | [源码](../examples/performance_lab/snippets/cpp/theme.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+| `features/diagnostics` | 运行时/无障碍/诊断/互操作 | [源码](../examples/performance_lab/snippets/cpp/diagnostics.cpp) | 待补 / 见限制 | 待补 / 见限制 | 待补 / 见限制 | 迁移中 |
+
+## Stack / Grid / Wrap / Panel / ScrollView · `layout/basic`
+
+关键行为：主轴与空间分配；网格列数；缩窄自动换行；横纵滚动。
+
+Grid/Wrap 目前只有 C++ 入口；C/Rust 示例演示 Stack。
+
+测试入口：[yoga_behavior_tests.cpp](../tests/yoga_behavior_tests.cpp)、[scroll_view_behavior_tests.cpp](../tests/scroll_view_behavior_tests.cpp)。
+
+公开头文件：[layout/stack.h](../include/oneui/layout/stack.h)、[layout/grid.h](../include/oneui/layout/grid.h)、[layout/wrap.h](../include/oneui/layout/wrap.h)、[layout/panel.h](../include/oneui/layout/panel.h)、[layout/scroll_view.h](../include/oneui/layout/scroll_view.h)、[geometry.h](../include/oneui/geometry.h)、[color.h](../include/oneui/color.h)、[content_viewport.h](../include/oneui/content_viewport.h)。
+
+## 表单与自适应 · `layout/forms`
+
+关键行为：校验与提交；窄窗口重排；焦点与草稿保留。
+
+FormGrid/FormRow 组合由 C++ Compose 和 .one 提供。
+
+测试入口：[gallery_tests.cpp](../examples/performance_lab/gallery_tests.cpp)、[workspace_lifecycle_tests.cpp](../examples/performance_lab/workspace_lifecycle_tests.cpp)。
+
+公开头文件：[controls/form_field.h](../include/oneui/controls/form_field.h)、[controls/validation_message.h](../include/oneui/controls/validation_message.h)、[layout/adaptive_panes.h](../include/oneui/layout/adaptive_panes.h)、[detail/container_query_parse.h](../include/oneui/detail/container_query_parse.h)、[layout/container_page.h](../include/oneui/layout/container_page.h)、[layout/container_query.h](../include/oneui/layout/container_query.h)、[ui_container_styles.h](../include/oneui/ui_container_styles.h)。
+
+## 完整页面组合 · `layout/pages`
+
+关键行为：列表/详情往返；表单提交；保留选择及焦点；侧栏响应式；应用外壳工具栏/状态栏/分段导航；本地设备筛选与无结果状态；临时识别码与模拟连接反馈；主题和窄宽切换保留编辑状态；导航/图标按钮键盘触发、状态动作方向键选择。
+
+AppShell/TopBar 的 C++、UTF-8 C 与安全 Rust 示例参与编译；高级 Compose/.one 页面组合为 C++。所有连接数据均为本地模拟。
+
+测试入口：[gallery_tests.cpp](../examples/performance_lab/gallery_tests.cpp)、[workspace_lifecycle_tests.cpp](../examples/performance_lab/workspace_lifecycle_tests.cpp)、[product_tests.cpp](../examples/performance_lab/product_tests.cpp)、[shell.rs](../bindings/rust/oneui/tests/shell.rs)。
+
+公开头文件：[layout/app_shell.h](../include/oneui/layout/app_shell.h)、[layout/product_shell.h](../include/oneui/layout/product_shell.h)、[layout/top_bar.h](../include/oneui/layout/top_bar.h)、[layout/sidebar_nav_bridge.h](../include/oneui/layout/sidebar_nav_bridge.h)、[controls/nav_item.h](../include/oneui/controls/nav_item.h)、[controls/tile.h](../include/oneui/controls/tile.h)、[controls/card.h](../include/oneui/controls/card.h)、[ui_compose.h](../include/oneui/ui_compose.h)、[ui_declarative.h](../include/oneui/ui_declarative.h)、[ui_template_support.h](../include/oneui/ui_template_support.h)、[ui_component_schema.h](../include/oneui/ui_component_schema.h)、[oneui_component_c_api.h](../include/oneui/oneui_component_c_api.h)、[oneui_view_c_api.h](../include/oneui/oneui_view_c_api.h)、[view_cpp_adapter.h](../include/oneui/view_cpp_adapter.h)、[view_cpp_records.h](../include/oneui/view_cpp_records.h)。
+
+## 工作区分栏 · `layout/workspace`
+
+关键行为：分栏方向与比例；键盘调整及撤销；标签重排/关闭/编辑；原终端工作区迁移。
+
+基础控件有三种语言入口；完整终端工作区仍在迁移。
+
+测试入口：[control_behavior_tests.cpp](../tests/control_behavior_tests.cpp)。
+
+公开头文件：[layout/dock_view.h](../include/oneui/layout/dock_view.h)、[layout/split_view.h](../include/oneui/layout/split_view.h)、[controls/tabs.h](../include/oneui/controls/tabs.h)、[ui_keyed_tabs.h](../include/oneui/ui_keyed_tabs.h)、[controls/drag_handle.h](../include/oneui/controls/drag_handle.h)、[controls/pane_header.h](../include/oneui/controls/pane_header.h)、[layout/pane_grid.h](../include/oneui/layout/pane_grid.h)、[layout/workspace_drag.h](../include/oneui/layout/workspace_drag.h)、[layout/workspace_tree.h](../include/oneui/layout/workspace_tree.h)、[tabs_style_adapter.h](../include/oneui/tabs_style_adapter.h)。
+
+## 停靠与浮动 · `layout/docking`
+
+关键行为：同一控件拆出/合并；边缘分栏；拖放取消及回滚；宿主关闭与所有者保留。
+
+DockSession 与共享模型有 C++/C/Rust；原 Rust 手势模型尚待提升。 共享手势命中与浮动窗口主题同步已接入；14 项 Rust 布局测试覆盖兼容门面。
+
+测试入口：[dock_session_tests.cpp](../tests/dock_session_tests.cpp)、[dock_session.rs](../bindings/rust/oneui/tests/dock_session.rs)、[dock_gesture_tests.cpp](../tests/dock_gesture_tests.cpp)。
+
+公开头文件：[layout/dock_model.h](../include/oneui/layout/dock_model.h)、[layout/dock_session.h](../include/oneui/layout/dock_session.h)、[dock_model_c.h](../include/oneui/dock_model_c.h)、[dock_session_c.h](../include/oneui/dock_session_c.h)、[layout/dock_workspace_view.h](../include/oneui/layout/dock_workspace_view.h)。
+
+## 综合性能 · `performance/overview`
+
+关键行为：固定原场景；绘制与回调采样；负载切换。
+
+原场景 CLI 独立运行；普通页面不承担自动基准。
+
+测试入口：[renderer_tests.cpp](../examples/performance_lab/renderer_tests.cpp)。
+
+公开头文件：[platform/dpi.h](../include/oneui/platform/dpi.h)、[detail/view_mount_timing.h](../include/oneui/detail/view_mount_timing.h)、[frame_paint_trace.h](../include/oneui/frame_paint_trace.h)、[interaction_trace.h](../include/oneui/interaction_trace.h)。
+
+## 图表 · `performance/charts`
+
+关键行为：追加采样；暂停及恢复；隐藏页停止采样。
+
+TimeSeriesChart 主要为 C++；Sparkline 有 C/Rust。
+
+测试入口：[control_behavior_tests.cpp](../tests/control_behavior_tests.cpp)。
+
+公开头文件：[controls/time_series_chart.h](../include/oneui/controls/time_series_chart.h)、[controls/sparkline.h](../include/oneui/controls/sparkline.h)。
+
+## 图元与批量绘制 · `performance/particles`
+
+关键行为：不同图元路径；负载调整；绘制耗时。
+
+Canvas 是 C++ API；不为 C/Rust 展示不存在的绘图接口。
+
+测试入口：[particle_tests.cpp](../examples/performance_lab/particle_tests.cpp)。
+
+公开头文件：[canvas.h](../include/oneui/canvas.h)。
+
+## 虚拟化 · `performance/lists`
+
+关键行为：万行滚动；可见区域绘制；稳定 ID 与选择。
+
+虚拟列表有 C++/C/Rust。
+
+测试入口：[control_behavior_tests.cpp](../tests/control_behavior_tests.cpp)。
+
+公开头文件：[controls/virtual_list.h](../include/oneui/controls/virtual_list.h)、[layout/virtual_template_list.h](../include/oneui/layout/virtual_template_list.h)。
+
+## 文字与材质 · `performance/materials`
+
+关键行为：渐变与阴影；段落排版；材质参数。
+
+底层 Canvas/TextLayout 为 C++；控件样式经 C/Rust 设置。
+
+测试入口：[effects_tests.cpp](../examples/performance_lab/effects_tests.cpp)、[text_layout_tests.cpp](../tests/text_layout_tests.cpp)。
+
+公开头文件：[text.h](../include/oneui/text.h)、[style.h](../include/oneui/style.h)、[style_adapter.h](../include/oneui/style_adapter.h)。
+
+## 动效与空闲 · `performance/idle`
+
+关键行为：有限动效；减少动态效果；空闲停止重绘。
+
+高级动画组合为 C++/.one；C/Rust 可驱动基础控件。
+
+测试入口：[motion_tests.cpp](../examples/performance_lab/motion_tests.cpp)。
+
+公开头文件：[animation.h](../include/oneui/animation.h)、[effect_transition.h](../include/oneui/effect_transition.h)、[style_transition.h](../include/oneui/style_transition.h)、[controls/reveal.h](../include/oneui/controls/reveal.h)、[ui_motion_diagnostics.h](../include/oneui/ui_motion_diagnostics.h)。
+
+## CPU/GPU 对照 · `performance/renderers`
+
+关键行为：CPU/GPU 独立子进程；实际后端及回退；相同物理尺寸；取消及子进程回收。
+
+原生互操作平台相关；不把 CPU 绘制耗时当作呈现帧率。
+
+测试入口：[process_tests.cpp](../examples/performance_lab/process_tests.cpp)、[desktop_renderer_tests.cpp](../tests/desktop_renderer_tests.cpp)。
+
+公开头文件：[native_interop.h](../include/oneui/native_interop.h)。
+
+## 稳定性 · `performance/stability`
+
+关键行为：场景切换；有界资源采样；停止后台任务。
+
+短时完成不能替代长时间泄漏验收。
+
+测试入口：[lifecycle_tests.cpp](../examples/performance_lab/lifecycle_tests.cpp)。
+
+公开头文件：[subscription.h](../include/oneui/subscription.h)。
+
+## 基础控件 · `features/controls`
+
+关键行为：点击/禁用；选择与键盘；进度联动；交互 Begin/Commit/Cancel。
+
+ButtonBridge 是 C++ 产品组合 helper；RadioGroup 的 Rust 入口目前为 raw。 mobile/android.h是Android触控事件适配入口，完整惯性/多手势仍待补齐。
+
+测试入口：[control_behavior_tests.cpp](../tests/control_behavior_tests.cpp)、[interaction_c_api_tests.cpp](../tests/interaction_c_api_tests.cpp)。
+
+公开头文件：[controls/button.h](../include/oneui/controls/button.h)、[controls/button_bridge.h](../include/oneui/controls/button_bridge.h)、[controls/icon_button.h](../include/oneui/controls/icon_button.h)、[controls/checkbox.h](../include/oneui/controls/checkbox.h)、[controls/switch.h](../include/oneui/controls/switch.h)、[controls/radio_group.h](../include/oneui/controls/radio_group.h)、[controls/slider.h](../include/oneui/controls/slider.h)、[controls/select.h](../include/oneui/controls/select.h)、[controls/progress_bar.h](../include/oneui/controls/progress_bar.h)、[controls/interactive_surface.h](../include/oneui/controls/interactive_surface.h)、[controls/separator.h](../include/oneui/controls/separator.h)、[mobile/android.h](../include/oneui/mobile/android.h)、[control_palette_c.h](../include/oneui/control_palette_c.h)、[controls/font_picker.h](../include/oneui/controls/font_picker.h)、[controls/media_picker.h](../include/oneui/controls/media_picker.h)、[controls/media_preview.h](../include/oneui/controls/media_preview.h)、[mobile/action_icons.h](../include/oneui/mobile/action_icons.h)、[mobile/action_row.h](../include/oneui/mobile/action_row.h)、[mobile/adorned_field.h](../include/oneui/mobile/adorned_field.h)、[mobile/puzzle_slider.h](../include/oneui/mobile/puzzle_slider.h)、[mobile/scroll_gesture.h](../include/oneui/mobile/scroll_gesture.h)、[mobile/scroll_wheel.h](../include/oneui/mobile/scroll_wheel.h)、[mobile/search_field.h](../include/oneui/mobile/search_field.h)、[mobile/settings_controls.h](../include/oneui/mobile/settings_controls.h)、[mobile/toolbar_button.h](../include/oneui/mobile/toolbar_button.h)。
+
+## 文字输入与字体 · `features/text`
+
+关键行为：中文/Emoji/双向文字；选区/撤销/重做；密码及多行；字体枚举。
+
+系统 IME 仍须原生验收；TextInputBridge 为 C++ helper。 移动 TextInputSession/Android EditorSurface 已接普通单多行输入与 UTF-16 预编辑；移动密码命令桥与原生长按编辑菜单已接入；密码查询/复制/剪切受限。Android 普通字段已接光标/双端选区手柄与长按选词；密码几何仍关闭。移动 C/Rust 控件宿主、读屏及选区连续滚动仍待接入。
+
+测试入口：[text_layout_tests.cpp](../tests/text_layout_tests.cpp)、[system_fonts_tests.cpp](../tests/system_fonts_tests.cpp)、[text_input_tests.cpp](../tests/mobile/text_input_tests.cpp)、[InputProtocol.java](../tests/mobile/android-ime/InputProtocol.java)、[test-android-text.py](../scripts/test-android-text.py)。
+
+公开头文件：[controls/text_field.h](../include/oneui/controls/text_field.h)、[controls/text_input_bridge.h](../include/oneui/controls/text_input_bridge.h)、[controls/label.h](../include/oneui/controls/label.h)、[fonts.h](../include/oneui/fonts.h)、[mobile/text_input.h](../include/oneui/mobile/text_input.h)、[controls/code_editor.h](../include/oneui/controls/code_editor.h)、[unicode.h](../include/oneui/unicode.h)。
+
+移动接入示例（独立目标，不能代表桌面或三端验收）：[cpp](../examples/performance_lab/mobile/text_snippet.cpp) — `oneui_mobile_lab`。
+
+## 列表/表格/树及重排 · `features/data`
+
+关键行为：稳定 ID；多选与范围选择；展开/折叠；内部重排与外部 ID 拖放。
+
+SelectionModel 为 C++，C/Rust 通过控件选择接口。
+
+测试入口：[control_behavior_tests.cpp](../tests/control_behavior_tests.cpp)、[interaction_c_api_tests.cpp](../tests/interaction_c_api_tests.cpp)。
+
+公开头文件：[controls/list.h](../include/oneui/controls/list.h)、[controls/table.h](../include/oneui/controls/table.h)、[controls/tree_view.h](../include/oneui/controls/tree_view.h)、[selection_model.h](../include/oneui/selection_model.h)、[input/item_drag.h](../include/oneui/input/item_drag.h)、[layout/reorderable_grid.h](../include/oneui/layout/reorderable_grid.h)、[component_selection.h](../include/oneui/component_selection.h)、[controls/data_grid.h](../include/oneui/controls/data_grid.h)、[controls/template_grid_item.h](../include/oneui/controls/template_grid_item.h)、[controls/template_table.h](../include/oneui/controls/template_table.h)、[ui_keyed_table.h](../include/oneui/ui_keyed_table.h)。
+
+## 图片、图标与 Canvas 绘制 · `features/drawing`
+
+关键行为：RGBA 图像；缩放与双轴对齐；圆角；图标；像素更新、清空与恢复；曲线、透明度、线性/径向渐变与裁剪。
+
+ImageView 有 C++/C/Rust；Canvas 自绘只有 C++，页面提供真实片段，性能对照见粒子页。
+
+测试入口：[control_behavior_tests.cpp](../tests/control_behavior_tests.cpp)、[media_tests.cpp](../examples/performance_lab/media_tests.cpp)。
+
+公开头文件：[controls/image_view.h](../include/oneui/controls/image_view.h)、[controls/icon_view.h](../include/oneui/controls/icon_view.h)、[icon.h](../include/oneui/icon.h)、[ui_icon_names.h](../include/oneui/ui_icon_names.h)、[pixel_image.h](../include/oneui/pixel_image.h)。
+
+## 弹层/Toast/系统通知 · `features/notifications`
+
+关键行为：权限查询/请求；同 ID 替换/撤销；默认点击/操作按钮；Toast 队列/超时/关闭；弹层焦点约束；弹层外部点击放行/关闭/阻止；Esc 策略与状态绑定；位置翻转/嵌套焦点恢复；切页关闭弹层并保留编辑状态。
+
+系统服务及权限依赖平台；Accepted 不等于已显示。 三种 Popup 模式、状态绑定、位置翻转和双层焦点已迁入；C/C++/Rust 片段参与编译。C/Rust 暂无独立 Esc 策略 setter。
+
+测试入口：[application_lifecycle_tests.cpp](../tests/application_lifecycle_tests.cpp)、[win32_notification_activation_tests.cpp](../tests/win32_notification_activation_tests.cpp)、[overlay_host_behavior_tests.cpp](../tests/overlay_host_behavior_tests.cpp)、[overlay_host_lifetime_tests.cpp](../tests/overlay_host_lifetime_tests.cpp)、[popup_tests.cpp](../examples/performance_lab/popup_tests.cpp)。
+
+公开头文件：[notification.h](../include/oneui/notification.h)、[controls/toast_host.h](../include/oneui/controls/toast_host.h)、[controls/toast.h](../include/oneui/controls/toast.h)、[controls/dialog.h](../include/oneui/controls/dialog.h)、[controls/popup.h](../include/oneui/controls/popup.h)、[controls/state_view.h](../include/oneui/controls/state_view.h)、[controls/badge.h](../include/oneui/controls/badge.h)、[controls/icon_badge.h](../include/oneui/controls/icon_badge.h)、[controls/status_strip.h](../include/oneui/controls/status_strip.h)、[layout/overlay_host.h](../include/oneui/layout/overlay_host.h)、[controls/template_overlay.h](../include/oneui/controls/template_overlay.h)、[mobile/bottom_sheet.h](../include/oneui/mobile/bottom_sheet.h)、[mobile/message_bubble.h](../include/oneui/mobile/message_bubble.h)。
+
+## 菜单与托盘 · `features/menus`
+
+关键行为：应用菜单栏；多级/勾选/单选；托盘隐藏恢复；快捷键。
+
+Mac 顶部菜单；Windows/Linux 窗口内菜单。托盘依赖桌面环境。
+
+测试入口：[native_menu_tests.cpp](../tests/native_menu_tests.cpp)、[native_menu_c_api_tests.cpp](../tests/native_menu_c_api_tests.cpp)。
+
+公开头文件：[native_menu.h](../include/oneui/native_menu.h)、[controls/menu.h](../include/oneui/controls/menu.h)、[command.h](../include/oneui/command.h)。
+
+## 窗口行为 · `features/windows`
+
+关键行为：实际/请求状态；全屏/置顶/调整尺寸；尺寸约束/位置恢复；关闭取消/异步确认。
+
+系统可能拒绝位置、聚焦及窗口状态请求；Wayland 限制需呈现。 移动Runtime/WidgetHost提供生命周期、Surface和按需调度；不等于桌面窗口管理能力在手机上全部可用。
+
+测试入口：[application_lifecycle_tests.cpp](../tests/application_lifecycle_tests.cpp)、[desktop_input_tests.cpp](../tests/desktop_input_tests.cpp)、[runtime_tests.cpp](../tests/mobile/runtime_tests.cpp)、[c_api_tests.c](../tests/mobile/c_api_tests.c)、[test-android-navigation.py](../scripts/test-android-navigation.py)。
+
+公开头文件：[platform/window.h](../include/oneui/platform/window.h)、[platform/window_state.h](../include/oneui/platform/window_state.h)、[platform/monitor.h](../include/oneui/platform/monitor.h)、[controls/window_title_bar.h](../include/oneui/controls/window_title_bar.h)、[layout/title_bar_bridge.h](../include/oneui/layout/title_bar_bridge.h)、[title_bar_presentation_c.h](../include/oneui/title_bar_presentation_c.h)、[mobile/c_api.h](../include/oneui/mobile/c_api.h)、[mobile/runtime.h](../include/oneui/mobile/runtime.h)、[mobile/widget_host.h](../include/oneui/mobile/widget_host.h)、[mobile/presentation.h](../include/oneui/mobile/presentation.h)、[mobile/render_statistics.h](../include/oneui/mobile/render_statistics.h)、[mobile/widget_snapshot.h](../include/oneui/mobile/widget_snapshot.h)、[oneui_webview2.h](../include/oneui/oneui_webview2.h)、[platform/window_backdrop_macos.h](../include/oneui/platform/window_backdrop_macos.h)、[platform/window_backdrop_win32.h](../include/oneui/platform/window_backdrop_win32.h)、[platform/wkwebview_macos.h](../include/oneui/platform/wkwebview_macos.h)。
+
+## 应用生命周期/多窗口 · `features/multiwindow`
+
+关键行为：退出策略；所属窗口/异步模态；类型化共享状态；关闭后无失效投递；通知冷启动。
+
+三种语言 API 已有；真实通知点击与跨屏/IME 验收仍待完成。
+
+测试入口：[application_lifecycle_tests.cpp](../tests/application_lifecycle_tests.cpp)、[dock_session_tests.cpp](../tests/dock_session_tests.cpp)。
+
+公开头文件：[application.h](../include/oneui/application.h)、[modal_session.h](../include/oneui/modal_session.h)、[application_events.h](../include/oneui/application_events.h)、[mobile/application.h](../include/oneui/mobile/application.h)、[mobile/application_ios.h](../include/oneui/mobile/application_ios.h)、[mobile/local_channel.h](../include/oneui/mobile/local_channel.h)、[mobile/native_module.h](../include/oneui/mobile/native_module.h)、[mobile/native_module_posix.h](../include/oneui/mobile/native_module_posix.h)、[mobile/native_service_queue.h](../include/oneui/mobile/native_service_queue.h)、[mobile/navigation.h](../include/oneui/mobile/navigation.h)。
+
+## 剪贴板与文件交互 · `features/files`
+
+关键行为：复制粘贴；打开/保存/目录；系统文件拖入。
+
+对话框与剪贴板依赖原生桌面会话。
+
+测试入口：[file_drop_tests.cpp](../tests/file_drop_tests.cpp)、[x11_file_drop_tests.cpp](../tests/x11_file_drop_tests.cpp)。
+
+公开头文件：[clipboard.h](../include/oneui/clipboard.h)、[mobile/atomic_blob_files.h](../include/oneui/mobile/atomic_blob_files.h)、[mobile/file_row.h](../include/oneui/mobile/file_row.h)、[mobile/private_directory.h](../include/oneui/mobile/private_directory.h)、[mobile/profile_summary.h](../include/oneui/mobile/profile_summary.h)、[mobile/transfer_row.h](../include/oneui/mobile/transfer_row.h)、[platform/windows/file_picker.h](../include/oneui/platform/windows/file_picker.h)。
+
+## 终端与日志 · `features/terminal`
+
+关键行为：四组 Rust 所有者终端；关闭重开保留原对象和内容；主副终端分屏、可见文字搜索、模拟命令与日志；内存文件多选、筛选、目录、上传下载和删除；窄屏终端／文件／监控／日志切换；分栏与折叠保留比例；显式采样、离页取消、返回保留状态且不自动恢复采样。
+
+终端工作区已迁入本页：C++ 模板宿主 + Rust 控件所有者，所有连接、文件和监控均为内存模拟。Windows、Mac 与 Linux/Xvfb 已通过对象状态、100 次循环、跨窗所有者迁移和隐藏页生命周期回归；实际系统输入法、跨屏 DPI 与打包后装载仍需独立验收。
+
+测试入口：[terminal_view_behavior_tests.cpp](../tests/terminal_view_behavior_tests.cpp)、[terminal_tests.cpp](../examples/performance_lab/terminal_tests.cpp)、[terminal_dock_tests.cpp](../examples/performance_lab/terminal_dock_tests.cpp)。
+
+公开头文件：[controls/terminal_view.h](../include/oneui/controls/terminal_view.h)、[controls/log_view.h](../include/oneui/controls/log_view.h)。
+
+## 远程画面与输入 · `features/remote`
+
+关键行为：RGBA/BGRA 全帧与共享缓冲所有者；局部更新与 NV12 明确拒绝；缩放与远程坐标映射；默认/隐藏/位图光标；文字、原始键码、滚轮和释放事件；按需播放，离页停止且不自动重启。
+
+全部数据本地模拟，无网络和解码器。NV12 是保留枚举，目前提交会被拒绝；共享所有者、局部更新、播放离页停止和输入释放已验证。真实系统 IME 输入仍需原生验收。
+
+测试入口：[control_behavior_tests.cpp](../tests/control_behavior_tests.cpp)、[desktop_input_tests.cpp](../tests/desktop_input_tests.cpp)、[remote_tests.cpp](../examples/performance_lab/remote_tests.cpp)、[remote_page_tests.cpp](../examples/performance_lab/remote_page_tests.cpp)。
+
+公开头文件：[controls/realtime_frame_view.h](../include/oneui/controls/realtime_frame_view.h)、[controls/remote_input_region.h](../include/oneui/controls/remote_input_region.h)、[platform/key_mapping.h](../include/oneui/platform/key_mapping.h)、[mobile/frame_dimensions.h](../include/oneui/mobile/frame_dimensions.h)、[mobile/frame_mailbox.h](../include/oneui/mobile/frame_mailbox.h)、[mobile/pixel_conversion.h](../include/oneui/mobile/pixel_conversion.h)、[mobile/remote_control_style.h](../include/oneui/mobile/remote_control_style.h)、[mobile/remote_interaction.h](../include/oneui/mobile/remote_interaction.h)、[mobile/remote_keyboard.h](../include/oneui/mobile/remote_keyboard.h)、[mobile/remote_keyboard_bar.h](../include/oneui/mobile/remote_keyboard_bar.h)、[mobile/remote_text_input.h](../include/oneui/mobile/remote_text_input.h)、[mobile/remote_viewport.h](../include/oneui/mobile/remote_viewport.h)、[mobile/zoomable_frame_view.h](../include/oneui/mobile/zoomable_frame_view.h)。
+
+## 状态绑定与异步 · `features/reactive`
+
+关键行为：State/Computed/Binding；UI dispatcher；取消后台任务；NativeHost 所有权。
+
+C++ 响应式层与 Rust 自有状态；C 使用 setter/callback。
+
+测试入口：[reactive_lifetime_tests.cpp](../tests/reactive_lifetime_tests.cpp)。
+
+公开头文件：[reactive.h](../include/oneui/reactive.h)、[ui_reactive.h](../include/oneui/ui_reactive.h)、[ui_native_host.h](../include/oneui/ui_native_host.h)、[ui_app.h](../include/oneui/ui_app.h)、[ui_declarative_app.h](../include/oneui/ui_declarative_app.h)。
+
+## 主题与本地化 · `features/theme`
+
+关键行为：浅深主题；密度；本地化；继承与状态样式；移动系统主题读取、跟随与手动覆盖；移动状态栏/导航栏背景与图标明暗。
+
+高层主题组合为 C++/.one；C/Rust 可设置样式与本地化。 移动Appearance拥有C++/C/Rust入口及Android系统接入；API36模拟器验证，最低系统/真机及iOS/HarmonyOS尚待验收，移动本地化/系统字号未完成。
+
+测试入口：[style_scope_tests.cpp](../tests/style_scope_tests.cpp)、[appearance_tests.cpp](../tests/mobile/appearance_tests.cpp)、[appearance_c_tests.c](../tests/mobile/appearance_c_tests.c)、[appearance.rs](../bindings/rust/oneui-mobile/tests/appearance.rs)、[test-android-appearance.py](../scripts/test-android-appearance.py)。
+
+公开头文件：[style_sheet.h](../include/oneui/style_sheet.h)、[localization.h](../include/oneui/localization.h)、[material3_tokens.h](../include/oneui/material3_tokens.h)、[ui_density.h](../include/oneui/ui_density.h)、[ui_native_theme.h](../include/oneui/ui_native_theme.h)、[ui_theme.h](../include/oneui/ui_theme.h)、[mobile/appearance.h](../include/oneui/mobile/appearance.h)、[mobile/appearance_c.h](../include/oneui/mobile/appearance_c.h)、[detail/style_classes.h](../include/oneui/detail/style_classes.h)、[detail/typed_css_lexemes.h](../include/oneui/detail/typed_css_lexemes.h)、[detail/validated_css_cache.h](../include/oneui/detail/validated_css_cache.h)、[layout/theme_scope.h](../include/oneui/layout/theme_scope.h)、[ui_local_theme_styles.h](../include/oneui/ui_local_theme_styles.h)、[ui_style_diagnostics.h](../include/oneui/ui_style_diagnostics.h)、[ui_style_lifetime.h](../include/oneui/ui_style_lifetime.h)。
+
+移动接入示例（独立目标，不能代表桌面或三端验收）：[cpp](../examples/performance_lab/mobile/appearance_snippet.cpp) — `oneui_mobile_lab (Android)`、[c](../tests/mobile/appearance_c_tests.c) — `oneui_mobile_appearance_c_tests (host)`、[rust](../bindings/rust/oneui-mobile/tests/appearance.rs) — `oneui-mobile / tests::appearance (host)`。
+
+## 运行时/无障碍/诊断/互操作 · `features/diagnostics`
+
+关键行为：焦点链与语义；布局快照；开发工具；ABI/错误语义；稳定 UI 所有权。
+
+开发工具可在 SDK 构建时关闭；原生辅助技术须分别验收。
+
+测试入口：[developer_tools_tests.cpp](../tests/developer_tools_tests.cpp)、[c_api_behavior_tests.cpp](../tests/c_api_behavior_tests.cpp)。
+
+公开头文件：[widget.h](../include/oneui/widget.h)、[view.h](../include/oneui/view.h)、[developer_tools.h](../include/oneui/developer_tools.h)、[error.h](../include/oneui/error.h)、[export.h](../include/oneui/export.h)、[oneui.h](../include/oneui/oneui.h)、[oneui_c_api.h](../include/oneui/oneui_c_api.h)、[capi/base.h](../include/oneui/capi/base.h)、[capi/controls.h](../include/oneui/capi/controls.h)、[capi/data.h](../include/oneui/capi/data.h)、[capi/layout.h](../include/oneui/capi/layout.h)、[capi/remote.h](../include/oneui/capi/remote.h)、[capi/window.h](../include/oneui/capi/window.h)、[ui.h](../include/oneui/ui.h)、[ui_dev.h](../include/oneui/ui_dev.h)、[ui_focus.h](../include/oneui/ui_focus.h)、[ui_layout_diagnostics.h](../include/oneui/ui_layout_diagnostics.h)、[json.h](../include/oneui/json.h)、[plugin/c_api.h](../include/oneui/plugin/c_api.h)、[vpn/backend.h](../include/oneui/vpn/backend.h)、[vpn/c_api.h](../include/oneui/vpn/c_api.h)、[vpn/json_api.h](../include/oneui/vpn/json_api.h)、[vpn/posix_packet_pump.h](../include/oneui/vpn/posix_packet_pump.h)、[vpn/session.h](../include/oneui/vpn/session.h)。

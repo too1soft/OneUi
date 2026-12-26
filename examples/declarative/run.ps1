@@ -6,4 +6,4 @@ $arguments = @('--page', $Page)
 if ($Code) { $arguments += '--code' }
 if ($Dev) { $arguments += @('--dev','--layout-report',('"' + (Join-Path $PSScriptRoot 'artifacts/layout-current.txt') + '"')) }
 if ($Dark) { $arguments += '--dark' }
-Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory "$PSScriptRoot" -WindowStyle Hidden
+Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory "$PSScriptRoot"

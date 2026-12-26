@@ -12,7 +12,8 @@
         "include/oneui/layout/panel.h",
         "include/oneui/layout/scroll_view.h",
         "include/oneui/geometry.h",
-        "include/oneui/color.h"
+        "include/oneui/color.h",
+        "include/oneui/content_viewport.h"
       ],
       "interactions": [
         "主轴与空间分配",
@@ -53,7 +54,11 @@
       "headers": [
         "include/oneui/controls/form_field.h",
         "include/oneui/controls/validation_message.h",
-        "include/oneui/layout/adaptive_panes.h"
+        "include/oneui/layout/adaptive_panes.h",
+        "include/oneui/detail/container_query_parse.h",
+        "include/oneui/layout/container_page.h",
+        "include/oneui/layout/container_query.h",
+        "include/oneui/ui_container_styles.h"
       ],
       "interactions": [
         "校验与提交",
@@ -97,7 +102,11 @@
         "include/oneui/ui_compose.h",
         "include/oneui/ui_declarative.h",
         "include/oneui/ui_template_support.h",
-        "include/oneui/ui_component_schema.h"
+        "include/oneui/ui_component_schema.h",
+        "include/oneui/oneui_component_c_api.h",
+        "include/oneui/oneui_view_c_api.h",
+        "include/oneui/view_cpp_adapter.h",
+        "include/oneui/view_cpp_records.h"
       ],
       "interactions": [
         "列表/详情往返",
@@ -150,7 +159,13 @@
         "include/oneui/layout/dock_view.h",
         "include/oneui/layout/split_view.h",
         "include/oneui/controls/tabs.h",
-        "include/oneui/ui_keyed_tabs.h"
+        "include/oneui/ui_keyed_tabs.h",
+        "include/oneui/controls/drag_handle.h",
+        "include/oneui/controls/pane_header.h",
+        "include/oneui/layout/pane_grid.h",
+        "include/oneui/layout/workspace_drag.h",
+        "include/oneui/layout/workspace_tree.h",
+        "include/oneui/tabs_style_adapter.h"
       ],
       "interactions": [
         "分栏方向与比例",
@@ -183,7 +198,8 @@
         "include/oneui/layout/dock_model.h",
         "include/oneui/layout/dock_session.h",
         "include/oneui/dock_model_c.h",
-        "include/oneui/dock_session_c.h"
+        "include/oneui/dock_session_c.h",
+        "include/oneui/layout/dock_workspace_view.h"
       ],
       "interactions": [
         "同一控件拆出/合并",
@@ -223,7 +239,10 @@
       "page": "performance/overview",
       "name": "综合性能",
       "headers": [
-        "include/oneui/platform/dpi.h"
+        "include/oneui/platform/dpi.h",
+        "include/oneui/detail/view_mount_timing.h",
+        "include/oneui/frame_paint_trace.h",
+        "include/oneui/interaction_trace.h"
       ],
       "interactions": [
         "固定原场景",
@@ -311,7 +330,8 @@
       "page": "performance/lists",
       "name": "虚拟化",
       "headers": [
-        "include/oneui/controls/virtual_list.h"
+        "include/oneui/controls/virtual_list.h",
+        "include/oneui/layout/virtual_template_list.h"
       ],
       "interactions": [
         "万行滚动",
@@ -476,7 +496,20 @@
         "include/oneui/controls/progress_bar.h",
         "include/oneui/controls/interactive_surface.h",
         "include/oneui/controls/separator.h",
-        "include/oneui/mobile/android.h"
+        "include/oneui/mobile/android.h",
+        "include/oneui/control_palette_c.h",
+        "include/oneui/controls/font_picker.h",
+        "include/oneui/controls/media_picker.h",
+        "include/oneui/controls/media_preview.h",
+        "include/oneui/mobile/action_icons.h",
+        "include/oneui/mobile/action_row.h",
+        "include/oneui/mobile/adorned_field.h",
+        "include/oneui/mobile/puzzle_slider.h",
+        "include/oneui/mobile/scroll_gesture.h",
+        "include/oneui/mobile/scroll_wheel.h",
+        "include/oneui/mobile/search_field.h",
+        "include/oneui/mobile/settings_controls.h",
+        "include/oneui/mobile/toolbar_button.h"
       ],
       "interactions": [
         "点击/禁用",
@@ -519,7 +552,9 @@
         "include/oneui/controls/text_input_bridge.h",
         "include/oneui/controls/label.h",
         "include/oneui/fonts.h",
-        "include/oneui/mobile/text_input.h"
+        "include/oneui/mobile/text_input.h",
+        "include/oneui/controls/code_editor.h",
+        "include/oneui/unicode.h"
       ],
       "interactions": [
         "中文/Emoji/双向文字",
@@ -573,7 +608,12 @@
         "include/oneui/controls/tree_view.h",
         "include/oneui/selection_model.h",
         "include/oneui/input/item_drag.h",
-        "include/oneui/layout/reorderable_grid.h"
+        "include/oneui/layout/reorderable_grid.h",
+        "include/oneui/component_selection.h",
+        "include/oneui/controls/data_grid.h",
+        "include/oneui/controls/template_grid_item.h",
+        "include/oneui/controls/template_table.h",
+        "include/oneui/ui_keyed_table.h"
       ],
       "interactions": [
         "稳定 ID",
@@ -607,7 +647,8 @@
         "include/oneui/controls/image_view.h",
         "include/oneui/controls/icon_view.h",
         "include/oneui/icon.h",
-        "include/oneui/ui_icon_names.h"
+        "include/oneui/ui_icon_names.h",
+        "include/oneui/pixel_image.h"
       ],
       "interactions": [
         "RGBA 图像",
@@ -657,7 +698,10 @@
         "include/oneui/controls/badge.h",
         "include/oneui/controls/icon_badge.h",
         "include/oneui/controls/status_strip.h",
-        "include/oneui/layout/overlay_host.h"
+        "include/oneui/layout/overlay_host.h",
+        "include/oneui/controls/template_overlay.h",
+        "include/oneui/mobile/bottom_sheet.h",
+        "include/oneui/mobile/message_bubble.h"
       ],
       "interactions": [
         "权限查询/请求",
@@ -745,7 +789,14 @@
         "include/oneui/title_bar_presentation_c.h",
         "include/oneui/mobile/c_api.h",
         "include/oneui/mobile/runtime.h",
-        "include/oneui/mobile/widget_host.h"
+        "include/oneui/mobile/widget_host.h",
+        "include/oneui/mobile/presentation.h",
+        "include/oneui/mobile/render_statistics.h",
+        "include/oneui/mobile/widget_snapshot.h",
+        "include/oneui/oneui_webview2.h",
+        "include/oneui/platform/window_backdrop_macos.h",
+        "include/oneui/platform/window_backdrop_win32.h",
+        "include/oneui/platform/wkwebview_macos.h"
       ],
       "interactions": [
         "实际/请求状态",
@@ -780,7 +831,15 @@
       "name": "应用生命周期/多窗口",
       "headers": [
         "include/oneui/application.h",
-        "include/oneui/modal_session.h"
+        "include/oneui/modal_session.h",
+        "include/oneui/application_events.h",
+        "include/oneui/mobile/application.h",
+        "include/oneui/mobile/application_ios.h",
+        "include/oneui/mobile/local_channel.h",
+        "include/oneui/mobile/native_module.h",
+        "include/oneui/mobile/native_module_posix.h",
+        "include/oneui/mobile/native_service_queue.h",
+        "include/oneui/mobile/navigation.h"
       ],
       "interactions": [
         "退出策略",
@@ -820,7 +879,13 @@
       "page": "features/files",
       "name": "剪贴板与文件交互",
       "headers": [
-        "include/oneui/clipboard.h"
+        "include/oneui/clipboard.h",
+        "include/oneui/mobile/atomic_blob_files.h",
+        "include/oneui/mobile/file_row.h",
+        "include/oneui/mobile/private_directory.h",
+        "include/oneui/mobile/profile_summary.h",
+        "include/oneui/mobile/transfer_row.h",
+        "include/oneui/platform/windows/file_picker.h"
       ],
       "interactions": [
         "复制粘贴",
@@ -898,7 +963,17 @@
       "headers": [
         "include/oneui/controls/realtime_frame_view.h",
         "include/oneui/controls/remote_input_region.h",
-        "include/oneui/platform/key_mapping.h"
+        "include/oneui/platform/key_mapping.h",
+        "include/oneui/mobile/frame_dimensions.h",
+        "include/oneui/mobile/frame_mailbox.h",
+        "include/oneui/mobile/pixel_conversion.h",
+        "include/oneui/mobile/remote_control_style.h",
+        "include/oneui/mobile/remote_interaction.h",
+        "include/oneui/mobile/remote_keyboard.h",
+        "include/oneui/mobile/remote_keyboard_bar.h",
+        "include/oneui/mobile/remote_text_input.h",
+        "include/oneui/mobile/remote_viewport.h",
+        "include/oneui/mobile/zoomable_frame_view.h"
       ],
       "interactions": [
         "RGBA/BGRA 全帧与共享缓冲所有者",
@@ -982,7 +1057,14 @@
         "include/oneui/ui_native_theme.h",
         "include/oneui/ui_theme.h",
         "include/oneui/mobile/appearance.h",
-        "include/oneui/mobile/appearance_c.h"
+        "include/oneui/mobile/appearance_c.h",
+        "include/oneui/detail/style_classes.h",
+        "include/oneui/detail/typed_css_lexemes.h",
+        "include/oneui/detail/validated_css_cache.h",
+        "include/oneui/layout/theme_scope.h",
+        "include/oneui/ui_local_theme_styles.h",
+        "include/oneui/ui_style_diagnostics.h",
+        "include/oneui/ui_style_lifetime.h"
       ],
       "interactions": [
         "浅深主题",
@@ -1051,7 +1133,14 @@
         "include/oneui/ui.h",
         "include/oneui/ui_dev.h",
         "include/oneui/ui_focus.h",
-        "include/oneui/ui_layout_diagnostics.h"
+        "include/oneui/ui_layout_diagnostics.h",
+        "include/oneui/json.h",
+        "include/oneui/plugin/c_api.h",
+        "include/oneui/vpn/backend.h",
+        "include/oneui/vpn/c_api.h",
+        "include/oneui/vpn/json_api.h",
+        "include/oneui/vpn/posix_packet_pump.h",
+        "include/oneui/vpn/session.h"
       ],
       "interactions": [
         "焦点链与语义",

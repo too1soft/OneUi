@@ -79,7 +79,7 @@ target_compile_definitions(oneui_platform_win32 PRIVATE ONEUI_CIRCLE_MESH_EXPERI
 include("${ONEUI_SOURCE_ROOT}/cmake/OneUIView.cmake")
 add_executable(oneui-performance-lab WIN32 ${lab_sources})
 target_link_libraries(oneui-performance-lab PRIVATE oneui psapi)
-target_compile_options(oneui-performance-lab PRIVATE /utf-8 /W4)
+target_compile_options(oneui-performance-lab PRIVATE /utf-8 /bigobj /W4)
 target_compile_definitions(oneui-performance-lab PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 add_custom_command(TARGET oneui-performance-lab POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:oneui> $<TARGET_FILE_DIR:oneui-performance-lab>)
 add_executable(oneui-editor-tests editor_tests.cpp)

@@ -2,12 +2,11 @@
 #include "lab_process.hpp"
 #include "demo_shell.hpp"
 #include "desktop_integration.hpp"
+#include "oneui/unicode.h"
 #include <iostream>
 #ifdef _WIN32
 #include <shellapi.h>
 #else
-#include <codecvt>
-#include <locale>
 #include <cstdlib>
 #endif
 
@@ -25,7 +24,7 @@ int main(int argc, char** utf8argv) {
     LocalFree(argv);
 #else
     std::vector<std::wstring> arguments;
-    for(int i=0;i<argc;++i) arguments.push_back(std::wstring_convert<std::codecvt_utf8<wchar_t>>{}.from_bytes(utf8argv[i]));
+    for(int i=0;i<argc;++i) arguments.push_back(oneui::unicode::fromUtf8(utf8argv[i]));
 #endif
     if(auto command=lab::desktopIntegrationCommand(arguments))return *command;
     bool selfTest=false;

@@ -7,7 +7,9 @@ $vs = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86
 if (!$vs) { throw 'Visual Studio C++ tools were not found.' }
 $vcvars = Join-Path $vs 'VC/Auxiliary/Build/vcvarsall.bat'
 $cmake = Join-Path $vs 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe'
+if (!(Test-Path $cmake)) { $cmd = Get-Command cmake -ErrorAction SilentlyContinue; if ($cmd) { $cmake = $cmd.Source } else { throw 'CMake was not found in Visual Studio or on PATH.' } }
 $ninja = Join-Path $vs 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe'
+if (!(Test-Path $ninja)) { $cmd = Get-Command ninja -ErrorAction SilentlyContinue; if ($cmd) { $ninja = $cmd.Source } else { throw 'Ninja was not found in Visual Studio or on PATH.' } }
 $buildDir = Join-Path $PSScriptRoot 'build'
 if (!$SkiaRoot) { $SkiaRoot = Join-Path $OneUiRoot 'third_party/skia' }
 $skiaOut = Join-Path $skiaRoot 'out/oneui-win-x64-release'

@@ -1,4 +1,4 @@
-if(WIN32)
+if(WIN32 AND (DEFINED ENV{SKIA_ROOT} OR (MINGW AND EXISTS "$ENV{MINGW_PREFIX}/include/skia/include/core/SkCanvas.h")))
     set(_oneui_skia_default "msys2-dynamic")
 else()
     set(_oneui_skia_default "bundled-static")
