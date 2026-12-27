@@ -75,7 +75,7 @@ bool TerminalView::onMouseDown(const MouseEvent& event) {
             event.button,
             event.position,
             0,
-            false,
+            event.shift,
             event.control,
             event.alt);
         return true;

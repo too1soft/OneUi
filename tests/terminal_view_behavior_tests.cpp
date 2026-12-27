@@ -1084,9 +1084,23 @@ void testAuxiliaryButtonPoliciesRespectRemoteMouseOwnership() {
     oneui::MouseEvent shiftedRight{{6.0f, 8.0f}, oneui::MouseButton::Right};
     shiftedRight.shift = true;
     terminal.onMouseDown(shiftedRight);
+    terminal.onMouseMove(shiftedRight);
     terminal.onMouseUp(shiftedRight);
-    expectEqual("terminal shift right-click forwards press and release to remote mouse reporting", static_cast<int>(pointers.size()), 3);
-    expectEqual("terminal shift right-click clears shift modifier for remote TUI", pointers[1].shift ? 1 : 0, 0);
+    expectEqual("terminal shift right-click forwards press, move and release to remote mouse reporting", static_cast<int>(pointers.size()), 4);
+    expectEqual("terminal shift right-click preserves shift modifier on press for host routing", pointers[1].shift ? 1 : 0, 1);
+    expectEqual("terminal shift right-click preserves shift modifier on move", pointers[2].shift ? 1 : 0, 1);
+    expectEqual("terminal shift right-click preserves shift modifier on release", pointers[3].shift ? 1 : 0, 1);
+
+    terminal.setRightButtonAction(oneui::TerminalAuxiliaryButtonAction::Callback);
+    pointers.clear();
+    terminal.onMouseDown(oneui::MouseEvent{{6.0f, 8.0f}, oneui::MouseButton::Right});
+    expectEqual("callback right-click without shift reports shift=false", static_cast<int>(pointers.size()), 1);
+    expectEqual("callback right-click shift flag false", pointers[0].shift ? 1 : 0, 0);
+    terminal.onMouseDown(shiftedRight);
+    terminal.onMouseUp(shiftedRight);
+    expectEqual("callback shift+right-click reports paired press and release", static_cast<int>(pointers.size()), 3);
+    expectEqual("callback shift+right-click press keeps shift=true", pointers[1].shift ? 1 : 0, 1);
+    expectEqual("callback shift+right-click release keeps shift=true", pointers[2].shift ? 1 : 0, 1);
 }
 
 void testProgrammaticSelectionUsesHalfOpenCellRanges() {
