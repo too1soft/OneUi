@@ -13,7 +13,7 @@
 #include <charconv>
 #include "internal/ui_clock.h"
 #include <cmath>
-#if (defined(__APPLE__) || defined(__OHOS__)) && defined(_LIBCPP_VERSION)
+#if defined(_LIBCPP_VERSION) && (!defined(__cpp_lib_to_chars) || __cpp_lib_to_chars < 201611L)
 #include <locale>
 #include <sstream>
 #endif

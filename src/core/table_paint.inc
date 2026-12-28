@@ -16,7 +16,7 @@ std::optional<float> percentValue(const std::wstring& text) {
     const auto end = ascii.data() + last;
     if (begin < end && *begin == '+') ++begin;
     float value = 0;
-#if (defined(__APPLE__) || defined(__OHOS__)) && defined(_LIBCPP_VERSION)
+#if defined(_LIBCPP_VERSION) && (!defined(__cpp_lib_to_chars) || __cpp_lib_to_chars < 201611L)
     // These SDK versions of libc++ can lack floating-point from_chars.
     // Keep decimal parsing independent of the application's global locale.
     if (begin == end || *begin == '+') return {};

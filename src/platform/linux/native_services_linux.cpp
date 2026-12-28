@@ -7,15 +7,90 @@
 #include <gtk/gtk.h>
 #include <gdk/gdkx.h>
 #include <gdk/gdkwayland.h>
-#include <libayatana-appindicator/app-indicator.h>
+#include <dlfcn.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <filesystem>
+#include <mutex>
 #include <thread>
+#include <unistd.h>
 
 namespace oneui::platform {
 namespace {
+using AppIndicator = struct _AppIndicator;
+constexpr int kAppIndicatorCategoryApplicationStatus = 0;
+constexpr int kAppIndicatorStatusPassive = 0;
+constexpr int kAppIndicatorStatusActive = 1;
+
+struct AppIndicatorApi {
+    void* handle = nullptr;
+    AppIndicator* (*create)(const gchar*, const gchar*, int) = nullptr;
+    void (*set_status)(AppIndicator*, int) = nullptr;
+    void (*set_title)(AppIndicator*, const gchar*) = nullptr;
+    void (*set_menu)(AppIndicator*, GtkMenu*) = nullptr;
+    void (*set_icon_full)(AppIndicator*, const gchar*, const gchar*) = nullptr;
+    bool available() const {
+        return create && set_status && set_title && set_menu && set_icon_full;
+    }
+};
+
+const AppIndicatorApi& appIndicator() {
+    static const AppIndicatorApi api = [] {
+        for (const char* soname : {"libayatana-appindicator3.so.1", "libappindicator3.so.1"}) {
+            void* lib = dlopen(soname, RTLD_LAZY | RTLD_LOCAL);
+            if (!lib) continue;
+            AppIndicatorApi candidate;
+            candidate.handle = lib;
+            candidate.create = reinterpret_cast<decltype(candidate.create)>(dlsym(lib, "app_indicator_new"));
+            candidate.set_status = reinterpret_cast<decltype(candidate.set_status)>(dlsym(lib, "app_indicator_set_status"));
+            candidate.set_title = reinterpret_cast<decltype(candidate.set_title)>(dlsym(lib, "app_indicator_set_title"));
+            candidate.set_menu = reinterpret_cast<decltype(candidate.set_menu)>(dlsym(lib, "app_indicator_set_menu"));
+            candidate.set_icon_full = reinterpret_cast<decltype(candidate.set_icon_full)>(dlsym(lib, "app_indicator_set_icon_full"));
+            if (candidate.available()) return candidate;
+            dlclose(lib);
+        }
+        return AppIndicatorApi{};
+    }();
+    return api;
+}
+
+class ScopedDbusDeadline {
+public:
+    explicit ScopedDbusDeadline(std::chrono::milliseconds timeout)
+        : cancellable_(g_cancellable_new()) {
+        if (!cancellable_) return;
+        GCancellable* ref = G_CANCELLABLE(g_object_ref(cancellable_));
+        worker_ = std::thread([this, ref, timeout] {
+            std::unique_lock<std::mutex> lock(mu_);
+            const bool completed = cv_.wait_for(lock, timeout, [this] { return done_; });
+            lock.unlock();
+            if (!completed) {
+                g_cancellable_cancel(ref);
+            }
+            g_object_unref(ref);
+        });
+    }
+    ~ScopedDbusDeadline() {
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            done_ = true;
+        }
+        cv_.notify_all();
+        if (worker_.joinable()) worker_.join();
+        if (cancellable_) g_object_unref(cancellable_);
+    }
+    GCancellable* get() const { return cancellable_; }
+private:
+    GCancellable* cancellable_ = nullptr;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    bool done_ = false;
+    std::thread worker_;
+};
+
 bool gtkReady() {
     static const auto servicesThread = std::this_thread::get_id();
     if (std::this_thread::get_id() != servicesThread) return false;
@@ -27,24 +102,60 @@ bool gtkReady() {
     }();
     return ready;
 }
+
+bool sessionBusLikelyPresent() {
+    const char* addr = std::getenv("DBUS_SESSION_BUS_ADDRESS");
+    if (addr && *addr) return true;
+    const char* xdgRuntime = std::getenv("XDG_RUNTIME_DIR");
+    if (xdgRuntime && *xdgRuntime) {
+        const std::string candidate = std::string(xdgRuntime) + "/bus";
+        if (::access(candidate.c_str(), F_OK) == 0) return true;
+    }
+    const std::string fallback = "/run/user/" + std::to_string(static_cast<unsigned long>(::geteuid())) + "/bus";
+    return ::access(fallback.c_str(), F_OK) == 0;
+}
+
 GDBusConnection* sessionBus() {
-    static GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+    if (!gtkReady()) return nullptr;
+    static GDBusConnection* bus = nullptr;
+    if (bus && g_dbus_connection_is_closed(bus)) {
+        g_object_unref(bus);
+        bus = nullptr;
+    }
+    if (!bus) {
+        if (!sessionBusLikelyPresent()) return nullptr;
+        ScopedDbusDeadline deadline(std::chrono::milliseconds(150));
+        bus = g_bus_get_sync(G_BUS_TYPE_SESSION, deadline.get(), nullptr);
+        if (bus) {
+            if (g_dbus_connection_is_closed(bus)) {
+                g_object_unref(bus);
+                bus = nullptr;
+            } else {
+                g_dbus_connection_set_exit_on_close(bus, FALSE);
+            }
+        }
+    }
     return bus;
 }
+
 bool watcherPresent() {
-    if (!gtkReady() || !sessionBus()) return false;
-    GVariant* reply = g_dbus_connection_call_sync(sessionBus(), "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
+    GDBusConnection* bus = sessionBus();
+    if (!bus) return false;
+    GVariant* reply = g_dbus_connection_call_sync(bus, "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
         "org.freedesktop.DBus.Properties", "Get", g_variant_new("(ss)", "org.kde.StatusNotifierWatcher", "IsStatusNotifierHostRegistered"),
-        G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 500, nullptr, nullptr);
+        G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 150, nullptr, nullptr);
     if (!reply) return false;
     gboolean present = FALSE;
     GVariant* value = nullptr;
     g_variant_get(reply, "(v)", &value);
-    if (g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN)) present = g_variant_get_boolean(value);
-    g_variant_unref(value);
+    if (value) {
+        if (g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN)) present = g_variant_get_boolean(value);
+        g_variant_unref(value);
+    }
     g_variant_unref(reply);
-    return present;
+    return present != FALSE;
 }
+
 std::string utf8(const std::wstring& text) { return unicode::toUtf8(text); }
 int runDialog(GtkWidget* dialog, Window* owner) {
     auto* desktop = dynamic_cast<DesktopWindow*>(owner);
@@ -100,7 +211,9 @@ public:
     explicit GtkTray(std::function<void(int)> callback) : action_(std::move(callback)) {
         static std::atomic<unsigned int> next{0};
         const auto name = "oneui-" + std::to_string(++next);
-        indicator_ = app_indicator_new(name.c_str(), "application-x-executable", APP_INDICATOR_CATEGORY_APPLICATION_STATUS);
+        if (appIndicator().available()) {
+            indicator_ = appIndicator().create(name.c_str(), "application-x-executable", kAppIndicatorCategoryApplicationStatus);
+        }
         setMenu({});
     }
     ~GtkTray() override {
@@ -110,18 +223,28 @@ public:
         if(!iconDirectory_.empty()){g_remove((iconDirectory_+"/icon0.png").c_str());g_remove((iconDirectory_+"/icon1.png").c_str());g_rmdir(iconDirectory_.c_str());}
     }
     bool show() override {
-        if (!indicator_ || !watcherPresent()) return false;
-        app_indicator_set_status(indicator_, APP_INDICATOR_STATUS_ACTIVE);
+        if (!indicator_ || !appIndicator().available() || !watcherPresent()) return false;
+        appIndicator().set_status(indicator_, kAppIndicatorStatusActive);
         shown_ = true;
+        watcherWasPresent_ = true;
         return true;
     }
     void hide() override {
-        if (indicator_) app_indicator_set_status(indicator_, APP_INDICATOR_STATUS_PASSIVE);
+        if (indicator_ && appIndicator().available()) appIndicator().set_status(indicator_, kAppIndicatorStatusPassive);
         shown_ = false;
+        watcherWasPresent_ = false;
     }
-    bool visible() const override { return shown_ && watcherPresent(); }
+    bool visible() const override {
+        if (!shown_) return false;
+        const bool present = watcherPresent();
+        if (present && !watcherWasPresent_ && indicator_ && appIndicator().available()) {
+            appIndicator().set_status(indicator_, kAppIndicatorStatusActive);
+        }
+        watcherWasPresent_ = present;
+        return present;
+    }
     void setTooltip(const std::wstring& value) override {
-        if (indicator_) app_indicator_set_title(indicator_, utf8(value).c_str());
+        if (indicator_ && appIndicator().available()) appIndicator().set_title(indicator_, utf8(value).c_str());
     }
     void setMenu(const std::vector<TrayMenuItem>& items) override {
         const std::vector<NativeMenuItem> defaults={{int(kTrayCommandShow),builtinText(BuiltinText::ShowMainWindow)},{0,{},true,true},{int(kTrayCommandExit),builtinText(BuiltinText::QuitApplication)}};
@@ -150,11 +273,12 @@ public:
             return menu;
         };
         auto* menu=build(build,items.empty()?defaults:items,true);g_object_ref_sink(menu);gtk_widget_show_all(menu);
-        app_indicator_set_menu(indicator_,GTK_MENU(menu));if(menu_)g_object_unref(menu_);menu_=menu;
+        if (indicator_ && appIndicator().available()) appIndicator().set_menu(indicator_,GTK_MENU(menu));
+        if(menu_)g_object_unref(menu_);menu_=menu;
     }
     bool setIcon(const TrayIcon& icon) override {
-        if(!validateTrayIcon(icon) || !indicator_)return false;
-        if(icon.rgba.empty()){app_indicator_set_icon_full(indicator_,"application-x-executable","OneUI");return true;}
+        if(!validateTrayIcon(icon) || !indicator_ || !appIndicator().available())return false;
+        if(icon.rgba.empty()){appIndicator().set_icon_full(indicator_,"application-x-executable","OneUI");return true;}
         if(iconDirectory_.empty()){
             gchar* directory=g_dir_make_tmp("oneui-tray-XXXXXX",nullptr);if(!directory)return false;iconDirectory_=directory;g_free(directory);
         }
@@ -162,14 +286,15 @@ public:
         auto* pixels=gdk_pixbuf_new(GDK_COLORSPACE_RGB,TRUE,8,icon.width,icon.height);if(!pixels)return false;
         for(unsigned y=0;y<icon.height;++y)std::memcpy(gdk_pixbuf_get_pixels(pixels)+y*gdk_pixbuf_get_rowstride(pixels),icon.rgba.data()+y*icon.width*4,icon.width*4);
         const bool saved=gdk_pixbuf_save(pixels,path.c_str(),"png",nullptr,nullptr);g_object_unref(pixels);if(!saved)return false;
-        app_indicator_set_icon_full(indicator_,path.c_str(),"OneUI");nextIcon_=1-nextIcon_;return true;
+        appIndicator().set_icon_full(indicator_,path.c_str(),"OneUI");nextIcon_=1-nextIcon_;return true;
     }
     bool notify(const std::wstring& title, const std::wstring& message) override {
-        if (!sessionBus()) return false;
+        GDBusConnection* bus = sessionBus();
+        if (!bus) return false;
         GVariantBuilder actions, hints;
         g_variant_builder_init(&actions, G_VARIANT_TYPE("as"));
         g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
-        auto* reply = g_dbus_connection_call_sync(sessionBus(), "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+        auto* reply = g_dbus_connection_call_sync(bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
             "org.freedesktop.Notifications", "Notify", g_variant_new("(susss@as@a{sv}i)", "OneUI", 0u,
             "application-x-executable", utf8(title).c_str(), utf8(message).c_str(),
             g_variant_builder_end(&actions), g_variant_builder_end(&hints), -1), G_VARIANT_TYPE("(u)"),
@@ -183,12 +308,13 @@ private:
     GtkWidget* menu_ = nullptr;
     std::function<void(int)> action_;
     bool shown_ = false;
+    mutable bool watcherWasPresent_ = false;
     std::string iconDirectory_;
     unsigned int nextIcon_ = 0;
 };
 } // namespace
 bool nativeDialogsAvailable() { return gtkReady(); }
-bool nativeTrayAvailable() { return watcherPresent(); }
+bool nativeTrayAvailable() { return appIndicator().available() && watcherPresent(); }
 unsigned int nativeDoubleClickInterval() {
     if (!gtkReady()) return 500;
     gint interval = 500;
@@ -202,7 +328,7 @@ bool nativeAnimationsEnabled() {
     return enabled;
 }
 std::shared_ptr<NativeTray> makeNativeTray(std::function<void(int)> action) {
-    if (!gtkReady()) return {};
+    if (!gtkReady() || !appIndicator().available()) return {};
     return std::make_shared<GtkTray>(std::move(action));
 }
 NativeFileResult nativeFileDialog(Window* owner, const NativeFileRequest& request) {
