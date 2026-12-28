@@ -11,5 +11,6 @@ WindowState queryX11State(Display *, ::Window, WindowState dimensions);
 bool queryX11Placement(Display *, ::Window, bool maximized, WindowPlacement &);
 void setX11SizeConstraints(Display *, ::Window, Size minimum, Size maximum, Size current,
                            float scale, bool resizable);
-void paintX11Pixels(Display *, ::Window, GC, const std::vector<std::uint32_t> &pixels, Size size);
+void paintX11Pixels(Display *, ::Window, GC, const std::vector<std::uint32_t> &pixels, Size size,
+                    void *visual = nullptr, int depth = 0);
 } // namespace oneui::linux_platform

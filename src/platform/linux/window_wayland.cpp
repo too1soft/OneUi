@@ -359,7 +359,11 @@ class WaylandWindow final : public platform::DesktopWindow {
     bool setResizable(bool value) override { assertUiThread();if(isClosed())return false;options_.resizable=value;setMinimumClientSize(minimum_);queueStateChange();return true; }
     bool setClientSize(Size size) override {
         assertUiThread();if(isClosed()||actualFullscreen_||maximized_||!std::isfinite(size.width)||!std::isfinite(size.height)||size.width<=0||size.height<=0||size.width>32767||size.height>32767)return false;
-        pendingSize_={size.width*contentScale_,size.height*contentScale_+chromeHeight()};resize(pendingSize_,scale_);return true;
+        pendingSize_={size.width*contentScale_,size.height*contentScale_+chromeHeight()};
+        resize(pendingSize_,scale_);
+        setMinimumClientSize(minimum_);
+        requestRedraw();
+        return true;
     }
     bool setMaximumClientSize(Size size) override { assertUiThread();if(!std::isfinite(size.width)||!std::isfinite(size.height))return false;maximum_=size;setMinimumClientSize(minimum_);return true; }
     bool prepareContentTransfer(Widget* subtree) override {
@@ -505,6 +509,10 @@ class WaylandWindow final : public platform::DesktopWindow {
   protected:
     void wake() override { c_.wake(); }
     void contentScaleChanged() override { setMinimumClientSize(minimum_); }
+    bool isWindowMaximized() const override { return maximized_; }
+    bool transparentClient() const override {
+        return options_.borderless && effectiveCornerRadius() > 0.f;
+    }
     float chromeHeight() const override { return !options_.borderless && !options_.fullscreen ? 36.f : 0.f; }
     void paintChrome(Canvas &canvas) override {
         if (chrome_) {

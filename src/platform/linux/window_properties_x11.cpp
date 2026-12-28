@@ -84,9 +84,12 @@ void setX11SizeConstraints(Display *display, ::Window window, Size minimum, Size
     XSetWMNormalHints(display, window, &hints);
 }
 void paintX11Pixels(Display *display, ::Window window, GC gc,
-                    const std::vector<std::uint32_t> &pixels, Size size) {
-    auto *image = XCreateImage(display, DefaultVisual(display, DefaultScreen(display)),
-                               DefaultDepth(display, DefaultScreen(display)), ZPixmap, 0,
+                    const std::vector<std::uint32_t> &pixels, Size size,
+                    void *visual, int depth) {
+    Visual *targetVisual = visual ? static_cast<Visual *>(visual)
+                                  : DefaultVisual(display, DefaultScreen(display));
+    const int targetDepth = depth > 0 ? depth : DefaultDepth(display, DefaultScreen(display));
+    auto *image = XCreateImage(display, targetVisual, targetDepth, ZPixmap, 0,
                                reinterpret_cast<char *>(const_cast<std::uint32_t *>(pixels.data())),
                                size.width, size.height, 32, int(size.width) * 4);
     if (!image)

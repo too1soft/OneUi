@@ -20,6 +20,7 @@
 #include <clocale>
 #include <cmath>
 #include <cstring>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <map>
 #include <poll.h>
@@ -262,9 +263,43 @@ class X11Window final : public platform::DesktopWindow {
         if (id_ || isClosed())
             return;
         Display *d = c_.display;
+        const int screen = DefaultScreen(d);
         resize(logicalSize_, c_.scale());
         const auto size = clientPixelSize();
-        id_ = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, size.width, size.height, 0, 0, 0);
+        visual_ = DefaultVisual(d, screen);
+        depth_ = DefaultDepth(d, screen);
+        XVisualInfo vinfoTemplate{};
+        vinfoTemplate.screen = screen;
+        vinfoTemplate.depth = 32;
+        vinfoTemplate.c_class = TrueColor;
+        int nVisuals = 0;
+        if (XVisualInfo *vinfos = XGetVisualInfo(
+                d, VisualScreenMask | VisualDepthMask | VisualClassMask,
+                &vinfoTemplate, &nVisuals)) {
+            for (int i = 0; i < nVisuals; ++i) {
+                if (vinfos[i].red_mask == 0xFF0000 &&
+                    vinfos[i].green_mask == 0x00FF00 &&
+                    vinfos[i].blue_mask == 0x0000FF && vinfos[i].visual) {
+                    visual_ = vinfos[i].visual;
+                    depth_ = 32;
+                    hasArgbVisual_ = true;
+                    break;
+                }
+            }
+            XFree(vinfos);
+        }
+        if (hasArgbVisual_) {
+            colormap_ = XCreateColormap(d, DefaultRootWindow(d), visual_, AllocNone);
+            XSetWindowAttributes swa{};
+            swa.colormap = colormap_;
+            swa.border_pixel = 0;
+            swa.background_pixel = 0;
+            id_ = XCreateWindow(d, DefaultRootWindow(d), 0, 0, size.width, size.height, 0,
+                                depth_, InputOutput, visual_,
+                                CWColormap | CWBorderPixel | CWBackPixel, &swa);
+        } else {
+            id_ = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, size.width, size.height, 0, 0, 0);
+        }
         if (!id_)
             throw std::runtime_error("OneUI XCreateWindow failed");
         c_.windows[id_] = this;
@@ -275,6 +310,7 @@ class X11Window final : public platform::DesktopWindow {
         setTitle(options_.title);
         setBorderless(options_.borderless);
         setMinimumClientSize(minimum_);
+        applyWindowCornerShape();
         initializeIme();
         drop_ = std::make_unique<X11DropTarget>(d, id_, *this);
         fileDropChanged(acceptsFileDrop());
@@ -361,6 +397,10 @@ class X11Window final : public platform::DesktopWindow {
             XDestroyWindow(c_.display, id_);
             id_ = 0;
         }
+        if (colormap_) {
+            XFreeColormap(c_.display, colormap_);
+            colormap_ = 0;
+        }
         for (auto item : cursors_)
             XFreeCursor(c_.display, item.second);
         cursors_.clear();
@@ -415,15 +455,30 @@ class X11Window final : public platform::DesktopWindow {
         initialize();
         maximized_ = !maximized_;
         state("_NET_WM_STATE_MAXIMIZED_VERT", maximized_, "_NET_WM_STATE_MAXIMIZED_HORZ");
+        applyWindowCornerShape();
+        requestRedraw();
     }
     WindowState state() const override { assertUiThread();return queryX11State(c_.display,id_,Window::state()); }
-    bool restore() override { initialize();if(!id_)return false;state("_NET_WM_STATE_FULLSCREEN",false);state("_NET_WM_STATE_MAXIMIZED_VERT",false,"_NET_WM_STATE_MAXIMIZED_HORZ");show();return true; }
-    bool maximize() override { initialize();if(!id_)return false;state("_NET_WM_STATE_MAXIMIZED_VERT",true,"_NET_WM_STATE_MAXIMIZED_HORZ");return true; }
+    bool restore() override { initialize();if(!id_)return false;maximized_=false;state("_NET_WM_STATE_FULLSCREEN",false);state("_NET_WM_STATE_MAXIMIZED_VERT",false,"_NET_WM_STATE_MAXIMIZED_HORZ");applyWindowCornerShape();show();return true; }
+    bool maximize() override { initialize();if(!id_)return false;maximized_=true;state("_NET_WM_STATE_MAXIMIZED_VERT",true,"_NET_WM_STATE_MAXIMIZED_HORZ");applyWindowCornerShape();requestRedraw();return true; }
     bool setTopmost(bool enabled) override { initialize();if(!id_)return false;options_.topmost=enabled;state("_NET_WM_STATE_ABOVE",enabled);return true; }
     bool setResizable(bool enabled) override { assertUiThread();if(isClosed())return false;options_.resizable=enabled;setMinimumClientSize(minimum_);queueStateChange();return true; }
     bool setClientSize(Size size) override {
         if(!std::isfinite(size.width)||!std::isfinite(size.height)||size.width<=0||size.height<=0||size.width>32767||size.height>32767)return false;
-        initialize();if(!id_)return false;XResizeWindow(c_.display,id_,unsigned(size.width*dpiScale()),unsigned(size.height*dpiScale()));return true;
+        initialize();if(!id_)return false;
+        const Size nextLogical{size.width * contentScale_, size.height * contentScale_ + chromeHeight()};
+        resize(nextLogical, scale_);
+        const auto px = clientPixelSize();
+        setX11SizeConstraints(c_.display, id_, minimum_, maximum_, px, dpiScale(), options_.resizable);
+        XResizeWindow(c_.display, id_, std::max(1u, unsigned(px.width)), std::max(1u, unsigned(px.height)));
+        if (restoredPlacement_) {
+            restoredPlacement_->width = std::max(1, int(px.width));
+            restoredPlacement_->height = std::max(1, int(px.height));
+        }
+        applyWindowCornerShape();
+        requestRedraw();
+        XFlush(c_.display);
+        return true;
     }
     bool setMaximumClientSize(Size size) override { assertUiThread();if(!std::isfinite(size.width)||!std::isfinite(size.height))return false;maximum_=size;setMinimumClientSize(minimum_);return true; }
     bool setOwner(Window* owner) override {
@@ -465,18 +520,21 @@ class X11Window final : public platform::DesktopWindow {
             return false;
         initialize();
         restoredPlacement_ = p;
+        resize({p.width / scale_, p.height / scale_}, scale_);
+        setX11SizeConstraints(c_.display, id_, minimum_, maximum_, clientPixelSize(), dpiScale(), options_.resizable);
         XMoveResizeWindow(c_.display, id_, p.x, p.y, p.width, p.height);
-        if (!shown_)
-            resize({p.width / scale_, p.height / scale_}, scale_);
+        applyWindowCornerShape();
         if (maximized_ != p.maximized)
             toggleMaximize();
+        XFlush(c_.display);
         return true;
     }
     void paint() {
         if (!shown_ || !needsPaint() || !id_)
             return;
+        applyWindowCornerShape();
         if (paintGpu()) return;
-        const auto& pixels=render();paintX11Pixels(c_.display,id_,gc_,pixels,clientPixelSize());
+        const auto& pixels=render();paintX11Pixels(c_.display,id_,gc_,pixels,clientPixelSize(),visual_,depth_);
     }
 
     void event(XEvent &event) {
@@ -494,6 +552,7 @@ class X11Window final : public platform::DesktopWindow {
         case ConfigureNotify: {
             const float newScale = c_.scale();
             resize({event.xconfigure.width / newScale, event.xconfigure.height / newScale}, newScale);
+            applyWindowCornerShape();
             break;
         }
         case FocusIn:
@@ -543,8 +602,13 @@ class X11Window final : public platform::DesktopWindow {
 
   protected:
     void wake() override { c_.wake(); }
-    void contentScaleChanged() override { setMinimumClientSize(minimum_); }
+    void contentScaleChanged() override { setMinimumClientSize(minimum_); applyWindowCornerShape(); }
     void fileDropChanged(bool enabled) override { if (drop_) drop_->enableFiles(enabled); }
+    bool isWindowMaximized() const override { return maximized_; }
+    bool transparentClient() const override {
+        return hasArgbVisual_ && options_.borderless && effectiveCornerRadius() > 0.f;
+    }
+    void cornerRadiusChanged() override { applyWindowCornerShape(); }
 
   public:
     bool expireDrop() { return drop_ && drop_->expire(); }
@@ -775,8 +839,99 @@ class X11Window final : public platform::DesktopWindow {
         }
         XDefineCursor(c_.display, id_, it->second);
     }
+    void applyWindowCornerShape() {
+        if (!id_)
+            return;
+        struct XShapeProcs {
+            using QueryFn = Bool (*)(Display *, int *, int *);
+            using RectsFn = void (*)(Display *, ::Window, int, int, int, XRectangle *, int, int, int);
+            using MaskFn = void (*)(Display *, ::Window, int, int, int, Pixmap, int);
+            QueryFn query = nullptr;
+            RectsFn combineRects = nullptr;
+            MaskFn combineMask = nullptr;
+            XShapeProcs() {
+                void *lib = dlopen("libXext.so.6", RTLD_LAZY | RTLD_LOCAL);
+                void *src = lib ? lib : RTLD_DEFAULT;
+                query = reinterpret_cast<QueryFn>(dlsym(src, "XShapeQueryExtension"));
+                combineRects = reinterpret_cast<RectsFn>(dlsym(src, "XShapeCombineRectangles"));
+                combineMask = reinterpret_cast<MaskFn>(dlsym(src, "XShapeCombineMask"));
+            }
+        };
+        static const XShapeProcs xshape;
+        if (!xshape.query || !xshape.combineRects || !xshape.combineMask)
+            return;
+        int evBase = 0, errBase = 0;
+        if (!xshape.query(c_.display, &evBase, &errBase))
+            return;
+
+        const auto px = clientPixelSize();
+        const int w = std::max(1, static_cast<int>(px.width));
+        const int h = std::max(1, static_cast<int>(px.height));
+        const float rLogical = options_.borderless ? effectiveCornerRadius() : 0.f;
+        const float rPx = std::min({rLogical * scale_, w * 0.5f, h * 0.5f});
+        const int rInt = static_cast<int>(std::ceil(rPx));
+
+        const Atom cmAtom =
+            c_.atom(("_NET_WM_CM_S" + std::to_string(DefaultScreen(c_.display))).c_str());
+        const bool composited = hasArgbVisual_ && (XGetSelectionOwner(c_.display, cmAtom) != 0);
+        const bool wantShape = (rInt >= 1) && !composited;
+
+        if (wantShape == shapeApplied_ && (!wantShape || (w == lastShapeW_ && h == lastShapeH_ && rInt == lastShapeR_)))
+            return;
+
+        if (!wantShape) {
+            if (shapeApplied_) {
+                xshape.combineMask(c_.display, id_, 0 /*ShapeBounding*/, 0, 0, 0 /*None*/, 0 /*ShapeSet*/);
+                shapeApplied_ = false;
+            }
+            lastShapeW_ = w;
+            lastShapeH_ = h;
+            lastShapeR_ = 0;
+            return;
+        }
+
+        std::vector<XRectangle> rects;
+        rects.reserve(static_cast<std::size_t>(rInt * 2 + 2));
+        for (int y = 0; y < rInt && y < h; ++y) {
+            const float dy = rPx - (static_cast<float>(y) + 0.5f);
+            const float dx = dy > 0.f ? (rPx - std::sqrt(std::max(0.f, rPx * rPx - dy * dy))) : 0.f;
+            const int x0 = std::clamp(static_cast<int>(std::floor(dx + 0.25f)), 0, w / 2);
+            const int span = std::max(0, w - 2 * x0);
+            if (span > 0)
+                rects.push_back(XRectangle{static_cast<short>(x0), static_cast<short>(y),
+                                           static_cast<unsigned short>(span), 1});
+        }
+        if (h > 2 * rInt) {
+            rects.push_back(XRectangle{0, static_cast<short>(rInt),
+                                       static_cast<unsigned short>(w),
+                                       static_cast<unsigned short>(h - 2 * rInt)});
+        }
+        for (int y = std::max(rInt, h - rInt); y < h; ++y) {
+            const float dy = (static_cast<float>(y) + 0.5f) - (static_cast<float>(h) - rPx);
+            const float dx = dy > 0.f ? (rPx - std::sqrt(std::max(0.f, rPx * rPx - dy * dy))) : 0.f;
+            const int x0 = std::clamp(static_cast<int>(std::floor(dx + 0.25f)), 0, w / 2);
+            const int span = std::max(0, w - 2 * x0);
+            if (span > 0)
+                rects.push_back(XRectangle{static_cast<short>(x0), static_cast<short>(y),
+                                           static_cast<unsigned short>(span), 1});
+        }
+        xshape.combineRects(c_.display, id_, 0 /*ShapeBounding*/, 0, 0,
+                            rects.data(), static_cast<int>(rects.size()),
+                            0 /*ShapeSet*/, 3 /*YXBanded*/);
+        shapeApplied_ = true;
+        lastShapeW_ = w;
+        lastShapeH_ = h;
+        lastShapeR_ = rInt;
+    }
+
     X11Connection &c_;
     ::Window id_ = 0;
+    Visual *visual_ = nullptr;
+    Colormap colormap_ = 0;
+    int depth_ = 0;
+    bool hasArgbVisual_ = false;
+    bool shapeApplied_ = false;
+    int lastShapeW_ = 0, lastShapeH_ = 0, lastShapeR_ = 0;
     GC gc_ = nullptr;
     Atom deleteAtom_ = 0;
     XIC ic_ = nullptr;

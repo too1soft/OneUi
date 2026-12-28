@@ -7,6 +7,7 @@
 #include "include/core/SkColor.h"
 #include "include/core/SkGraphics.h"
 #include "include/core/SkImageInfo.h"
+#include "include/core/SkRRect.h"
 #include "include/core/SkSurface.h"
 #include "oneui/color.h"
 #include "skia_canvas.h"
@@ -570,8 +571,22 @@ DeveloperFrame DesktopWindow::paintScene(SkCanvas& target, bool fullFrame) {
     const Rect dirty = fullFrame || showOverlay ? Rect{0, 0, logicalSize_.width, logicalSize_.height} : *dirty_;
     dirty_.reset(); // Invalidations raised during layout/paint belong to the next frame.
     canvas->clipRect(dirty);
+    const float cornerRadius = effectiveCornerRadius();
     if (transparentClient()) {
         sk->clear(SK_ColorTRANSPARENT);
+        if (cornerRadius > 0.f) {
+            const SkRRect windowClip = SkRRect::MakeRectXY(
+                SkRect::MakeWH(logicalSize_.width, logicalSize_.height),
+                cornerRadius, cornerRadius);
+            sk->clipRRect(windowClip, SkClipOp::kIntersect, true);
+        }
+    } else if (cornerRadius > 0.f) {
+        sk->clear(SK_ColorTRANSPARENT);
+        const SkRRect windowClip = SkRRect::MakeRectXY(
+            SkRect::MakeWH(logicalSize_.width, logicalSize_.height),
+            cornerRadius, cornerRadius);
+        sk->clipRRect(windowClip, SkClipOp::kIntersect, true);
+        canvas->fillRect(dirty, colors::Surface, 0);
     } else {
         canvas->fillRect(dirty, colors::Surface, 0);
     }
@@ -791,6 +806,15 @@ void DesktopWindow::setTitleBarDragMetrics(float h, float r) {
 void DesktopWindow::setTitleBarInteractiveInsets(float l, float r) {
     interactiveLeading_ = l;
     interactiveTrailing_ = r;
+}
+void DesktopWindow::setCornerRadius(float radiusLogical) {
+    assertUiThread();
+    const float next = (std::isfinite(radiusLogical) && radiusLogical > 0.f) ? radiusLogical : 0.f;
+    if (std::fabs(cornerRadiusLogical_ - next) < 0.01f)
+        return;
+    cornerRadiusLogical_ = next;
+    cornerRadiusChanged();
+    requestRedraw();
 }
 bool DesktopWindow::dragRegion(Point p) const {
     // Title-bar metrics arrive in content units, like Win32's normalized scale.

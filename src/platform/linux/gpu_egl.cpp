@@ -68,7 +68,13 @@ public:
             EGLint visual = 0;
             eglGetConfigAttrib(d, configs[i], EGL_NATIVE_VISUAL_ID, &visual);
             auto* x = static_cast<Display*>(nativeDisplay);
-            if (wayland || static_cast<VisualID>(visual) == XVisualIDFromVisual(DefaultVisual(x, DefaultScreen(x)))) {
+            VisualID expectedVisual = wayland ? 0 : XVisualIDFromVisual(DefaultVisual(x, DefaultScreen(x)));
+            if (!wayland && nativeWindow) {
+                XWindowAttributes attr{};
+                if (XGetWindowAttributes(x, reinterpret_cast<::Window>(reinterpret_cast<std::uintptr_t>(nativeWindow)), &attr) && attr.visual)
+                    expectedVisual = XVisualIDFromVisual(attr.visual);
+            }
+            if (wayland || static_cast<VisualID>(visual) == expectedVisual) {
                 config = configs[i]; break;
             }
         }

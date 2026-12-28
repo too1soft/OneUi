@@ -89,6 +89,7 @@ class DesktopWindow : public Window {
     bool isFullscreen() const override { return options_.fullscreen; }
     void setTitleBarDragMetrics(float height, float reserved) override;
     void setTitleBarInteractiveInsets(float leading, float trailing) override;
+    void setCornerRadius(float radiusLogical) override;
 
     void resize(Size logical, float scale);
     void dispatchWork();
@@ -134,6 +135,11 @@ class DesktopWindow : public Window {
     bool paintGpu();
     void setGpuOpaque(bool opaque);
     virtual bool transparentClient() const { return false; }
+    virtual bool isWindowMaximized() const { return false; }
+    virtual void cornerRadiusChanged() {}
+    float effectiveCornerRadius() const {
+        return (!options_.fullscreen && !isWindowMaximized()) ? cornerRadiusLogical_ : 0.f;
+    }
     void releaseGpu();
     bool hasGpu() const { return gpu_ != nullptr; }
     void assertUiThread() const;
@@ -195,5 +201,6 @@ class DesktopWindow : public Window {
     std::optional<Rect> dirty_;
     std::vector<std::uint32_t> pixels_;
     float titleHeight_ = 0, reservedWidth_ = 0, interactiveLeading_ = -1, interactiveTrailing_ = -1;
+    float cornerRadiusLogical_ = 0.0f;
 };
 } // namespace oneui::platform
