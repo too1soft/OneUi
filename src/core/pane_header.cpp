@@ -100,9 +100,16 @@ void PaneHeader::layoutChildren() {
     auto r=frame();float right=r.x+r.width-6;
     buttons_[0]->setVisible(!compact() && config_.canSplit);buttons_[1]->setVisible(!compact() && config_.canMaximize);
     buttons_[3]->setVisible(config_.viewingHistory);buttons_[4]->setVisible(config_.canClose);
+    const bool reveal=hovered_||config_.active||focusVisible()||std::any_of(buttons.begin(),buttons.end(),[](auto& b){return b && b->focusVisible();});
     // Product reference order: broadcast, split, maximize, more, close, live.
-    for(auto i:{3,4,6,1,0,2})if(buttons[i] && buttons[i]->visible()) {
-        right-=24;buttons[i]->setFrame({right,r.y+2.5f,24,24});right-=4;
+    // On inactive panes where secondary actions are hidden, align the active broadcast indicator flush-right.
+    for(auto i:{3,4,6,1,0,2})if(buttons[i]) {
+        const bool shown = buttons[i]->visible() && (reveal || (i==2 && config_.broadcastRole!="none"));
+        if(shown) {
+            right-=24;buttons[i]->setFrame({right,r.y+2.5f,24,24});right-=4;
+        } else {
+            buttons[i]->setFrame({});
+        }
     }
     buttons_[5]->setFrame({r.x+8,r.y+1.5f,36,26});
     if(actions_ && actions_->visible()){right-=actions_->naturalSize().width;actions_->setFrame({right,r.y,actions_->naturalSize().width,29});}
