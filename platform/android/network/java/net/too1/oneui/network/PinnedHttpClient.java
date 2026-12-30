@@ -54,7 +54,8 @@ public final class PinnedHttpClient {
     public String origin() { return origin.toASCIIString(); }
     public Response request(String method, String path, String authorization, String contentType,
                             byte[] body, Cancellation cancellation) throws IOException {
-        if (!(method.equals("GET") || method.equals("POST")) || path == null || !path.startsWith("/") ||
+        if (!(method.equals("GET") || method.equals("POST") || method.equals("PATCH") ||
+              method.equals("PUT") || method.equals("DELETE")) || path == null || !path.startsWith("/") ||
             path.startsWith("//") || path.contains("\\") || path.contains("..") || path.contains("#") ||
             path.contains("?") || path.length() > 2048 || (body != null && body.length > 65536) ||
             (authorization != null && (authorization.contains("\r") || authorization.contains("\n"))))
