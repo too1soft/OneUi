@@ -1,6 +1,7 @@
 #include "oneui/controls/remote_input_region.h"
 
 #include "oneui/color.h"
+#include "paint_invalidation_scope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -226,6 +227,10 @@ void RemoteInputRegion::setOnTextInput(TextInputCallback callback) {
 }
 
 bool RemoteInputRegion::dispatchPointer(Point windowPosition, PointerButton button, bool pressed, int wheelDeltaX, int wheelDeltaY) {
+    return dispatchPointerInternal(windowPosition, button, pressed, wheelDeltaX, wheelDeltaY, nullptr);
+}
+
+bool RemoteInputRegion::dispatchPointerInternal(Point windowPosition, PointerButton button, bool pressed, int wheelDeltaX, int wheelDeltaY, bool* cursorInvalidated) {
     if (!interactive()) {
         return false;
     }
@@ -246,7 +251,10 @@ bool RemoteInputRegion::dispatchPointer(Point windowPosition, PointerButton butt
     hasPointerPosition_ = true;
     remoteCursorPosition_ = remoteEvent.remotePosition;
     hasRemoteCursorPosition_ = true;
-    invalidateCursorTransition(previousCursorRect);
+    const bool cursorDirty = invalidateCursorTransition(previousCursorRect);
+    if (cursorInvalidated) {
+        *cursorInvalidated = cursorDirty;
+    }
 
     if (onPointer_) {
         onPointer_(remoteEvent);
@@ -323,7 +331,11 @@ void RemoteInputRegion::paint(Canvas& canvas) {
 }
 
 bool RemoteInputRegion::onMouseMove(const MouseEvent& event) {
-    return dispatchPointer(event.position, PointerButton::None, false, 0, 0);
+    bool cursorInvalidated = false;
+    if (!dispatchPointerInternal(event.position, PointerButton::None, false, 0, 0, &cursorInvalidated)) {
+        return false;
+    }
+    return cursorInvalidated;
 }
 
 static PointerButton toPointerButton(MouseButton button) {
@@ -449,11 +461,14 @@ Rect RemoteInputRegion::remoteCursorRect() const {
         static_cast<float>(remoteCursorBitmap_.height) * scaleY};
 }
 
-void RemoteInputRegion::invalidateCursorTransition(Rect previousRect) {
+bool RemoteInputRegion::invalidateCursorTransition(Rect previousRect) {
     const Rect dirty = unionRects(previousRect, remoteCursorRect());
     if (dirty.width > 0.0f && dirty.height > 0.0f) {
+        const detail::PaintInvalidationScope paintOnly(true);
         invalidateRect(Rect{dirty.x - 1.0f, dirty.y - 1.0f, dirty.width + 2.0f, dirty.height + 2.0f});
+        return true;
     }
+    return false;
 }
 
 AccessibilityInfo RemoteInputRegion::accessibilityInfo() const {

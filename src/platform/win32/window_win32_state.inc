@@ -229,6 +229,7 @@
         beginWindowStateChange();
         win32::GlGeometryTransitionGuard transitionGuard(glWorker_);
         borderlessMaximized_ = false;
+        lastKnownMaximized_ = false;
         if (!SetWindowPos(
                 hwnd_,
                 nullptr,
@@ -479,6 +480,7 @@
             GetMonitorInfoW(monitor, &monitorInfo);
             const RECT& work = monitorInfo.rcWork;
             borderlessMaximized_ = true;
+            lastKnownMaximized_ = true;
             // When the taskbar is auto-hidden or on another monitor, rcWork equals
             // rcMonitor; engage the DWM composition guard so WGL does not promote
             // the maximized borderless window into Direct Flip and hide the cursor.
@@ -502,6 +504,7 @@
         }
 
         borderlessMaximized_ = false;
+        lastKnownMaximized_ = false;
         syncFullscreenDwmComposition(false);
         SetWindowPos(
             hwnd_,

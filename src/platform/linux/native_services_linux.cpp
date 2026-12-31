@@ -98,6 +98,10 @@ bool gtkReady() {
         const char* backend = std::getenv("ONEUI_LINUX_BACKEND");
         if (backend && (std::string(backend) == "x11" || std::string(backend) == "wayland"))
             gdk_set_allowed_backends(backend);
+        else if (std::getenv("WAYLAND_DISPLAY"))
+            gdk_set_allowed_backends("wayland,x11");
+        else if (std::getenv("DISPLAY"))
+            gdk_set_allowed_backends("x11");
         return gtk_init_check(nullptr, nullptr) != FALSE;
     }();
     return ready;

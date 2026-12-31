@@ -142,6 +142,25 @@ struct TextBlobKeyLess {
     }
 };
 
+struct CellTextBlobKey {
+    using Lookup = std::tuple<std::wstring_view, int, int, int, TextFontFamily, std::wstring_view>;
+    std::wstring text;
+    int size = 0;
+    int cellWidth = 0;
+    int weight = 0;
+    TextFontFamily family = TextFontFamily::Default;
+    std::wstring familyName;
+
+    operator Lookup() const { return {text, size, cellWidth, weight, family, familyName}; }
+};
+
+struct CellTextBlobKeyLess {
+    using is_transparent = void;
+    bool operator()(CellTextBlobKey::Lookup left, CellTextBlobKey::Lookup right) const {
+        return left < right;
+    }
+};
+
 struct TextBlobRun {
     sk_sp<SkTextBlob> blob;
     float x = 0.0f;
@@ -590,7 +609,17 @@ class SkiaCanvasImpl final : public Canvas, public RasterImageCanvas, public Pix
                                                      defaultFontFamily_ && !defaultFontFamily_->empty()
                                                  ? *defaultFontFamily_
                                                  : familyName;
-        const TextBlobEntry &textBlob = cachedTextBlob(text, size, fallbackFamily, resolvedFamily, weight);
+        const bool cellLockedRun =
+            align == TextAlign::Left && fallbackFamily == TextFontFamily::Monospace && text.size() > 1;
+        const TextBlobEntry &textBlob = cellLockedRun
+            ? cachedCellTextBlob(
+                  text,
+                  rect.width / static_cast<float>(text.size()),
+                  size,
+                  fallbackFamily,
+                  resolvedFamily,
+                  weight)
+            : cachedTextBlob(text, size, fallbackFamily, resolvedFamily, weight);
         if (textBlob.runs.empty()) {
             return;
         }
@@ -604,8 +633,16 @@ class SkiaCanvasImpl final : public Canvas, public RasterImageCanvas, public Pix
 
         const float baseline =
             rect.y + (rect.height - textBlob.metrics.fDescent - textBlob.metrics.fAscent) / 2.0f;
+        const float overhang = fallbackFamily == TextFontFamily::Monospace
+            ? std::min(4.0f, size * 0.35f)
+            : 0.0f;
+        const Rect clipRect{
+            rect.x - (overhang > 0.0f ? 1.0f : 0.0f),
+            rect.y,
+            rect.width + overhang + (overhang > 0.0f ? 1.0f : 0.0f),
+            rect.height};
         canvas_.save();
-        canvas_.clipRect(toSkRect(rect));
+        canvas_.clipRect(toSkRect(clipRect));
         for (const auto &run : textBlob.runs) {
             if (run.blob) {
                 canvas_.drawTextBlob(run.blob, x + run.x, baseline, paint);
@@ -952,6 +989,103 @@ class SkiaCanvasImpl final : public Canvas, public RasterImageCanvas, public Pix
         appendRun(runStart, text.size(), runTypeface ? runTypeface : primary);
 
         const auto [it, _] = cache.emplace(TextBlobKey{text, sizeKey, weightKey, family, familyName}, std::move(entry));
+        return it->second;
+    }
+
+    static const TextBlobEntry &cachedCellTextBlob(const std::wstring &text, float cellWidth, float size,
+                                                   TextFontFamily family, const std::wstring &familyName,
+                                                   int weight) {
+        static TextBlobEntry empty;
+        if (text.empty() || cellWidth <= 0.0f) {
+            return empty;
+        }
+
+        const auto sizeKey = static_cast<int>(std::round(size * 10.0f));
+        const auto cellWidthKey = static_cast<int>(std::round(cellWidth * 100.0f));
+        const auto weightKey = std::clamp(weight, 100, 900);
+        const CellTextBlobKey::Lookup key{text, sizeKey, cellWidthKey, weightKey, family, familyName};
+        static thread_local std::map<CellTextBlobKey, TextBlobEntry, CellTextBlobKeyLess> cache;
+        if (auto cached = cache.find(key); cached != cache.end()) {
+            return cached->second;
+        }
+        if (cache.size() > 2048) {
+            cache.clear();
+        }
+
+        TextBlobEntry entry;
+        const auto primary = typeface(family, weight, familyName);
+        std::size_t runStart = 0;
+        sk_sp<SkTypeface> runTypeface;
+        bool hasMetrics = false;
+
+        std::vector<SkGlyphID> glyphs;
+        std::vector<SkScalar> widths;
+        std::vector<SkScalar> xpos;
+
+        auto appendCellRun = [&](std::size_t start, std::size_t end, const sk_sp<SkTypeface> &face) {
+            if (end <= start || !face) {
+                return;
+            }
+            SkFont font(face, size);
+            font.setSubpixel(true);
+            font.setEdging(SkFont::Edging::kAntiAlias);
+
+            const std::size_t count = end - start;
+            glyphs.resize(count);
+            const std::size_t glyphCount =
+                font.textToGlyphs(text.data() + start, count * sizeof(wchar_t), wideEncoding, glyphs);
+            if (glyphCount == 0) {
+                return;
+            }
+            glyphs.resize(glyphCount);
+            widths.resize(glyphCount);
+            font.getWidths(glyphs, widths);
+            xpos.resize(glyphCount);
+            for (std::size_t i = 0; i < glyphCount; ++i) {
+                const float cellLeft = static_cast<float>(start + i) * cellWidth;
+                xpos[i] = cellLeft + (cellWidth - widths[i]) * 0.5f;
+            }
+
+            SkFontMetrics runMetrics{};
+            font.getMetrics(&runMetrics);
+            if (!hasMetrics) {
+                entry.metrics = runMetrics;
+                hasMetrics = true;
+            } else {
+                entry.metrics.fTop = std::min(entry.metrics.fTop, runMetrics.fTop);
+                entry.metrics.fAscent = std::min(entry.metrics.fAscent, runMetrics.fAscent);
+                entry.metrics.fDescent = std::max(entry.metrics.fDescent, runMetrics.fDescent);
+                entry.metrics.fBottom = std::max(entry.metrics.fBottom, runMetrics.fBottom);
+                entry.metrics.fLeading = std::max(entry.metrics.fLeading, runMetrics.fLeading);
+            }
+
+            entry.runs.push_back({SkTextBlob::MakeFromPosHGlyphs(glyphs, xpos, 0.0f, font), 0.0f});
+        };
+
+        for (std::size_t offset = 0; offset < text.size();) {
+            const CodepointSpan span = codepointAt(text, offset);
+            const auto face = typefaceForCodepoint(family, weight, familyName, span.codepoint, primary);
+            if (!runTypeface) {
+                runTypeface = face;
+                runStart = offset;
+            } else if (!face || face->uniqueID() != runTypeface->uniqueID()) {
+                appendCellRun(runStart, offset, runTypeface);
+                runStart = offset;
+                runTypeface = face ? face : primary;
+            }
+            offset += std::max<std::size_t>(span.length, 1);
+        }
+        appendCellRun(runStart, text.size(), runTypeface ? runTypeface : primary);
+        entry.advanceWidth = static_cast<float>(text.size()) * cellWidth;
+        entry.bounds = SkRect::MakeXYWH(
+            0.0f,
+            entry.metrics.fAscent,
+            entry.advanceWidth,
+            entry.metrics.fDescent - entry.metrics.fAscent);
+
+        const auto [it, _] = cache.emplace(
+            CellTextBlobKey{text, sizeKey, cellWidthKey, weightKey, family, familyName},
+            std::move(entry));
         return it->second;
     }
 

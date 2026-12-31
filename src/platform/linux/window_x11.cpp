@@ -385,6 +385,13 @@ class X11Window final : public platform::DesktopWindow {
             return;
         assertUiThread();
         if (hideForTray()) return;
+        if (id_) {
+            options_.fullscreen = state().fullscreen;
+            WindowPlacement current{};
+            if (getWindowPlacement(current)) {
+                restoredPlacement_ = current;
+            }
+        }
         drop_.reset();
         finishClose();
         if (ic_) {
@@ -500,7 +507,7 @@ class X11Window final : public platform::DesktopWindow {
         return Window::prepareContentTransfer(subtree);
     }
     bool getWindowPlacement(WindowPlacement &p) const override {
-        if ((!shown_ || maximized_ || options_.fullscreen) && restoredPlacement_) {
+        if ((!id_ || !shown_ || maximized_ || options_.fullscreen) && restoredPlacement_) {
             p = *restoredPlacement_;
             p.maximized = maximized_;
             return true;

@@ -365,6 +365,16 @@ class CocoaWindow final : public platform::DesktopWindow {
         if (isClosed())
             return;
         if (hideForTray()) return;
+        if (native_) {
+            options_.fullscreen = bool(native_.styleMask & NSWindowStyleMaskFullScreen);
+            WindowPlacement current{};
+            if (hasNormalPlacement_) {
+                closedPlacement_ = lastNormalPlacement_;
+                closedPlacement_->maximized = bool(native_.zoomed);
+            } else if (windowPlacement(nativeHandle(), current)) {
+                closedPlacement_ = current;
+            }
+        }
         finishClose();
         windows.erase(std::remove(windows.begin(), windows.end(), this), windows.end());
         view_.owner = nullptr;
@@ -431,8 +441,20 @@ class CocoaWindow final : public platform::DesktopWindow {
         options_.title = std::move(title);
         native_.title = nativeText(options_.title);
     }
+    bool isFullscreen() const override {
+        if (native_)
+            return bool(native_.styleMask & NSWindowStyleMaskFullScreen);
+        return options_.fullscreen;
+    }
     void setFullscreen(bool value) override {
         assertUiThread();
+        if (native_ && value && !(native_.styleMask & NSWindowStyleMaskFullScreen) && !native_.zoomed && !native_.miniaturized) {
+            WindowPlacement current{};
+            if (windowPlacement(nativeHandle(), current)) {
+                lastNormalPlacement_ = current;
+                hasNormalPlacement_ = true;
+            }
+        }
         options_.fullscreen = value;
         if (native_ && value != bool(native_.styleMask & NSWindowStyleMaskFullScreen))
             [native_ toggleFullScreen:nil];
@@ -461,9 +483,39 @@ class CocoaWindow final : public platform::DesktopWindow {
         if(owner&&(owner->backend()!=backend()||owner->closed()))return false;
         initialize();if(owner)owner->initialize();return ownerWindow(nativeHandle(),owner?owner->nativeHandle():nullptr);
     }
-    bool getWindowPlacement(WindowPlacement& p) const override { assertUiThread();return windowPlacement(nativeHandle(),p); }
-    bool setWindowPlacement(const WindowPlacement& p) override { initialize();return restorePlacement(nativeHandle(),p); }
+    bool getWindowPlacement(WindowPlacement& p) const override {
+        assertUiThread();
+        if (!native_) {
+            if (closedPlacement_) {
+                p = *closedPlacement_;
+                return true;
+            }
+            return false;
+        }
+        if ((bool(native_.styleMask & NSWindowStyleMaskFullScreen) || native_.zoomed) && hasNormalPlacement_) {
+            p = lastNormalPlacement_;
+            p.maximized = bool(native_.zoomed);
+            return true;
+        }
+        return windowPlacement(nativeHandle(), p);
+    }
+    bool setWindowPlacement(const WindowPlacement& p) override {
+        initialize();
+        if (p.width > 0 && p.height > 0) {
+            lastNormalPlacement_ = p;
+            lastNormalPlacement_.maximized = false;
+            hasNormalPlacement_ = true;
+        }
+        return restorePlacement(nativeHandle(), p);
+    }
     void resized() {
+        if (native_ && !(native_.styleMask & NSWindowStyleMaskFullScreen) && !native_.zoomed && !native_.miniaturized) {
+            WindowPlacement current{};
+            if (windowPlacement(nativeHandle(), current)) {
+                lastNormalPlacement_ = current;
+                hasNormalPlacement_ = true;
+            }
+        }
         queueStateChange();
         const NSSize size = view_.bounds.size;
         NSScreen* screen = native_.screen ?: NSScreen.mainScreen;
@@ -516,10 +568,12 @@ class CocoaWindow final : public platform::DesktopWindow {
             [buttons[i] setFrameOrigin:NSMakePoint(kTrafficLightLeading + i * kTrafficLightStep, y)];
     }
     void didEnterFullScreen() {
+        options_.fullscreen = true;
         queueStateChange();
         resized();
     }
     void didExitFullScreen() {
+        options_.fullscreen = false;
         queueStateChange();
         layoutTrafficLights();
         resized();
@@ -785,6 +839,9 @@ class CocoaWindow final : public platform::DesktopWindow {
     std::atomic<bool> wakePending_{false};
     OneUiNativeView *view_ = nil;
     OneUiNativeDelegate *delegate_ = nil;
+    WindowPlacement lastNormalPlacement_{};
+    bool hasNormalPlacement_ = false;
+    std::optional<WindowPlacement> closedPlacement_;
 };
 } // namespace oneui::macos
 

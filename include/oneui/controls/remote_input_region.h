@@ -117,8 +117,9 @@ private:
     };
 
     RemotePointerEvent makePointerEvent(Point windowPosition, PointerButton button, bool pressed, int wheelDeltaX, int wheelDeltaY) const;
+    bool dispatchPointerInternal(Point windowPosition, PointerButton button, bool pressed, int wheelDeltaX, int wheelDeltaY, bool* cursorInvalidated);
     Rect remoteCursorRect() const;
-    void invalidateCursorTransition(Rect previousRect);
+    bool invalidateCursorTransition(Rect previousRect);
     void resetInteractionState() override;
 
     struct RemoteCursorBitmap {

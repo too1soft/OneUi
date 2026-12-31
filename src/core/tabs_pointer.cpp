@@ -58,7 +58,7 @@ bool Tabs::onMouseMove(const MouseEvent& event) {
     }
     hoveredIndex_ = next;
     hoveredCloseIndex_ = nextClose;
-    invalidate();
+    invalidatePaint();
     return true;
 }
 

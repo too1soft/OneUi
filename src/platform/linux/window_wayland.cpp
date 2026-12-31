@@ -278,6 +278,7 @@ class WaylandWindow final : public platform::DesktopWindow {
             return;
         assertUiThread();
         if (hideForTray()) return;
+        options_.fullscreen = actualFullscreen_;
         finishClose();
         if (exported_) { zxdg_exported_v2_destroy(exported_); exported_ = nullptr; }
         if (chrome_)
@@ -327,6 +328,9 @@ class WaylandWindow final : public platform::DesktopWindow {
         if (chrome_)
             chrome_->setTitle(options_.title);
     }
+    bool isFullscreen() const override {
+        return isClosed() ? options_.fullscreen : actualFullscreen_;
+    }
     void setFullscreen(bool value) override {
         options_.fullscreen = value;
         if (toplevel_) {
@@ -360,9 +364,37 @@ class WaylandWindow final : public platform::DesktopWindow {
     bool setClientSize(Size size) override {
         assertUiThread();if(isClosed()||actualFullscreen_||maximized_||!std::isfinite(size.width)||!std::isfinite(size.height)||size.width<=0||size.height<=0||size.width>32767||size.height>32767)return false;
         pendingSize_={size.width*contentScale_,size.height*contentScale_+chromeHeight()};
+        restoredSize_ = size;
         resize(pendingSize_,scale_);
         setMinimumClientSize(minimum_);
         requestRedraw();
+        return true;
+    }
+    bool getWindowPlacement(WindowPlacement& p) const override {
+        const Size cs = (restoredSize_.width > 0.f && restoredSize_.height > 0.f && (maximized_ || actualFullscreen_ || isClosed()))
+            ? restoredSize_
+            : clientSize();
+        if (cs.width <= 0.f || cs.height <= 0.f) return false;
+        p.x = 0;
+        p.y = 0;
+        p.width = std::max(1, static_cast<int>(std::lround(cs.width)));
+        p.height = std::max(1, static_cast<int>(std::lround(cs.height)));
+        p.maximized = maximized_;
+        return true;
+    }
+    bool setWindowPlacement(const WindowPlacement& p) override {
+        if (p.width <= 0 || p.height <= 0) return false;
+        initialize();
+        restoredSize_ = {static_cast<float>(p.width), static_cast<float>(p.height)};
+        if (!actualFullscreen_ && !maximized_) {
+            setClientSize(restoredSize_);
+        }
+        if (p.maximized && !maximized_) {
+            maximize();
+        } else if (!p.maximized && maximized_) {
+            restore();
+            setClientSize(restoredSize_);
+        }
         return true;
     }
     bool setMaximumClientSize(Size size) override { assertUiThread();if(!std::isfinite(size.width)||!std::isfinite(size.height))return false;maximum_=size;setMinimumClientSize(minimum_);return true; }
@@ -573,7 +605,7 @@ class WaylandWindow final : public platform::DesktopWindow {
 #endif
     std::vector<std::unique_ptr<Buffer>> buffers_;
     std::set<wl_output *> entered_;
-    Size pendingSize_{}, minimum_{},maximum_{};
+    Size pendingSize_{}, minimum_{}, maximum_{}, restoredSize_{};
     float fractionalScale_ = 0;
     bool configured_ = false, maximized_ = false, actualFullscreen_=false;
     std::shared_ptr<WindowTitleBar> chrome_;
