@@ -196,6 +196,11 @@ void Runtime::wire(const std::shared_ptr<Instance> &instance) {
                 editor->setOnCompletionAccepted([fire](const std::wstring &id) {
                     Value v; v.tag = 4; v.text = narrow(id); fire({v});
                 });
+            else if (name == "contextMenu")
+                editor->setOnContextMenu([fire](Point point) {
+                    Value x, y; x.tag = y.tag = 3; x.number = point.x; y.number = point.y;
+                    fire({x, y});
+                });
         }
         else if (ONEUI_COMPONENT_IS(element.component, TreeView)) {
             auto tree = element.as<TreeView>();

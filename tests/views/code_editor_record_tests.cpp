@@ -71,6 +71,12 @@ void codeEditorRecordTests(const std::filesystem::path& path) {
     editor->onKeyDown(enter);runtime->flush();
     expect(editor->text()==L"select" && vm.lastCommand==commands.at("accepted").id && vm.lastArgs.size()==1 &&
            vm.lastArgs[0].text=="select","completionAccepted(id) after closing");
+    // Context menu forwards right-click coordinates to @contextMenu(x, y).
+    editor->setFrame({0.0f,0.0f,400.0f,120.0f});
+    oneui::MouseEvent rightClick;rightClick.button=oneui::MouseButton::Right;rightClick.position={64.0f,18.0f};
+    editor->onMouseDown(rightClick);runtime->flush();
+    expect(vm.lastCommand==commands.at("context").id && vm.lastArgs.size()==2 &&
+           vm.lastArgs[0].number==64.0 && vm.lastArgs[1].number==18.0,"contextMenu(x, y)");
     // A Button shortcut clicks the button wherever focus is in the view.
     oneui::KeyEvent ctrlS;ctrlS.virtualKey='S';ctrlS.control=true;
     auto rootWidget=runtime->root->element.widget;

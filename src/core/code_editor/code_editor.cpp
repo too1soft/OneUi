@@ -573,6 +573,7 @@ void CodeEditor::insertText(const std::wstring& text) {
 
 void CodeEditor::setOnChanged(std::function<void(std::uint64_t)> callback) { impl_->onChanged = std::move(callback); }
 void CodeEditor::setOnCursorChanged(std::function<void(const CodeEditorState&)> callback) { impl_->onCursor = std::move(callback); }
+void CodeEditor::setOnContextMenu(std::function<void(Point)> callback) { impl_->onContextMenu = std::move(callback); }
 void CodeEditor::setNotifyThrottle(double milliseconds) { impl_->throttle = std::max(0.0, milliseconds); }
 void CodeEditor::flushNotifications() { impl_->notify(true); }
 
@@ -684,7 +685,7 @@ bool CodeEditor::onMouseDown(const MouseEvent& event) {
     focusChild(nullptr);
     const Rect v = d.verticalThumb();
     const Rect f = frame();
-    if (event.position.x >= f.x + f.width - 10.0f && d.maxScroll() > 0.0f) {
+    if (event.button == MouseButton::Left && event.position.x >= f.x + f.width - 10.0f && d.maxScroll() > 0.0f) {
         if (v.contains(event.position)) {
             d.drag = CodeEditorImpl::Drag::VerticalBar;
             d.dragGrab = event.position.y - v.y;
@@ -694,7 +695,7 @@ bool CodeEditor::onMouseDown(const MouseEvent& event) {
         return true;
     }
     const Rect h = d.horizontalThumb();
-    if (h.width > 0.0f && event.position.y >= f.y + f.height - 10.0f) {
+    if (event.button == MouseButton::Left && h.width > 0.0f && event.position.y >= f.y + f.height - 10.0f) {
         if (h.contains(event.position)) {
             d.drag = CodeEditorImpl::Drag::HorizontalBar;
             d.dragGrab = event.position.x - h.x;
@@ -712,6 +713,8 @@ bool CodeEditor::onMouseDown(const MouseEvent& event) {
             d.primary = 0;
             d.cursorMoved();
         }
+        d.notify(true);
+        if (d.onContextMenu) d.onContextMenu(event.position);
         return true;
     }
     if (event.button != MouseButton::Left) return true;
@@ -915,6 +918,15 @@ bool CodeEditor::onKeyDown(const KeyEvent& event) {
         }
         return false;
     default: break;
+    }
+    constexpr unsigned appsKey = 0x5d, f10Key = 0x79;
+    if ((event.virtualKey == appsKey && !ctrl && !alt && !shift) ||
+        (event.virtualKey == f10Key && shift && !ctrl && !alt)) {
+        if (!d.onContextMenu) return false;
+        d.notify(true);
+        const Rect caret = textInputCaretRect();
+        d.onContextMenu(Point{caret.x + 4.0f, caret.y + caret.height});
+        return true;
     }
     if (event.virtualKey == f3Key && !ctrl && !alt) {
         if (d.query.empty()) return false;

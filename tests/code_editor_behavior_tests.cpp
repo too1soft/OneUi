@@ -566,6 +566,30 @@ void testFindBarTextIsLocalized() {
     oneui::setBuiltinText(oneui::BuiltinText::FindMatchCount, std::nullopt);
 }
 
+void testContextMenuPreservesSelection() {
+    oneui::CodeEditor editor;
+    editor.setFrame({0.0f, 0.0f, 500.0f, 200.0f});
+    editor.setText(L"SELECT 1;\nSELECT 2;");
+    editor.setSelection(0, 8);
+    std::vector<oneui::Point> points;
+    editor.setOnContextMenu([&](oneui::Point p) { points.push_back(p); });
+    oneui::MouseEvent rightInside;
+    rightInside.button = oneui::MouseButton::Right;
+    rightInside.position = {45.0f, 10.0f};
+    editor.onMouseDown(rightInside);
+    expectTrue("context menu: right-click inside selection preserves selection",
+               editor.state().anchor == 0 && editor.state().caret == 8);
+    expectTrue("context menu: callback fires at mouse position",
+               points.size() == 1 && points[0].x == 45.0f && points[0].y == 10.0f);
+    oneui::MouseEvent rightOutside;
+    rightOutside.button = oneui::MouseButton::Right;
+    rightOutside.position = {45.0f, 36.0f};
+    editor.onMouseDown(rightOutside);
+    expectTrue("context menu: right-click outside selection collapses caret",
+               editor.state().anchor == editor.state().caret && editor.state().line == 2);
+    expectTrue("context menu: callback fires again", points.size() == 2);
+}
+
 } // namespace
 
 int main() {
@@ -573,6 +597,7 @@ int main() {
     testCommands();
     testStyleFromStyleSheet();
     testFindBarTextIsLocalized();
+    testContextMenuPreservesSelection();
     testDocumentOffsets();
     testLanguageAndTokens();
     testIncrementalLexing();

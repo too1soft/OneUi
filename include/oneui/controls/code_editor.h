@@ -290,6 +290,7 @@ public:
     // reported at once and further ones at most every `throttleMs`.
     void setOnChanged(std::function<void(std::uint64_t)> callback);
     void setOnCursorChanged(std::function<void(const CodeEditorState&)> callback);
+    void setOnContextMenu(std::function<void(Point point)> callback);
     void setNotifyThrottle(double milliseconds);
     // Delivers pending throttled notifications now (tests and teardown).
     void flushNotifications();

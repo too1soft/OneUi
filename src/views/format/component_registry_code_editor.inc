@@ -30,5 +30,6 @@ r.at("CodeEditor").events={
     {2,"cursor",{{"caret",2},{"anchor",2},{"line",2},{"column",2},{"cursors",2}}},
     {3,"completionRequested",{{"offset",2},{"trigger",2}}},
     {4,"completionClosed",{}},
-    {5,"completionAccepted",{{"id",4}}}
+    {5,"completionAccepted",{{"id",4}}},
+    {6,"contextMenu",{{"x",3},{"y",3}}}
 };

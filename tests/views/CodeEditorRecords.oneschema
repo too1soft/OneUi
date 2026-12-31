@@ -28,5 +28,6 @@ model Script {
     command complete(offset:i64,trigger:i64)
     command closed()
     command accepted(id:utf8)
+    command context(x:f64,y:f64)
     command save()
 }

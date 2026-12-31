@@ -148,6 +148,7 @@ struct CodeEditorImpl {
     // Throttled notifications.
     std::function<void(std::uint64_t)> onChanged;
     std::function<void(const CodeEditorState&)> onCursor;
+    std::function<void(Point)> onContextMenu;
     double throttle = 150.0;
     double lastChanged = -1e18;
     double lastCursor = -1e18;
